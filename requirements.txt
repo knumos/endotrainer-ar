@@ -2,3 +2,4 @@ opencv-python>=4.8
 numpy>=1.24
 pyyaml>=6.0
 # servidores sin pantalla: usar opencv-python-headless en lugar de opencv-python
+pillow>=10.0  # texto con acentos (opcional)

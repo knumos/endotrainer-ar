@@ -14,17 +14,19 @@ pip install -r requirements.txt
 - Sin camara: `python main.py --test` (imagen sintetica). Si la camara no abre, pasa a modo prueba automaticamente.
 - Renderizar todos los modos a PNG: `python main.py --render-all out/`
 
-Los overlays de `endotrainer/overlays/` reproducen exactamente la geometria y los colores del original (pixeles fijos, centrados en 1280x720). Unico cambio: textos sin acentos, porque `cv2.putText` los muestra como `??`. `docs/legacy_rebuild_prototype.py` es una reconstruccion previa que se conserva solo como referencia.
+La version modular parte de la geometria del original y la mejora (ver Changelog). El original no se modifica. `docs/legacy_rebuild_prototype.py` es una reconstruccion previa que se conserva solo como referencia.
 
 ## Controles
 | Tecla | Accion |
 |---|---|
 | 1 | Anastomosis manual (trayectoria de sutura) |
-| 2 | Linfadenectomia (zonas 4R/Iliaca, 7/Obturatriz, 10/Paraortica + vaso/nervio) |
+| 2 | Linfadenectomia pelvica/paraortica (iliaca, obturatriz, paraortica + vaso/nervio) |
 | 3 | TAMIS (plataforma, margen, sutura de cierre) |
 | 4 | VATS (estaciones 4R/4L, 7, 10/11 + estructuras hiliares) |
 | 5 | VATS Uniportal (campo, anastomosis sleeve, zona de conflicto) |
 | 0 | Sin overlay |
+| n / b | Paso siguiente / anterior (puntos de aguja en anastomosis, pasos en los demas modos) |
+| h | Mostrar/ocultar leyenda y ayuda |
 | t | Tracking por marcador de color (solo main.py) |
 | s | Captura (original: `capture_<epoch>.png` en la carpeta actual; modular: `screenshots/`) |
 | q / ESC | Salir |
@@ -41,7 +43,19 @@ Los overlays de `endotrainer/overlays/` reproducen exactamente la geometria y lo
 3. Assets precisos: zonas en JSON/PNG revisadas por cirujanos, en lugar de coordenadas fijas.
 4. Metricas para residentes: tiempo, longitud de trayectoria, entradas a zonas de peligro, precision de puntos de sutura, puntuacion y registro de sesiones.
 
-## Pendientes conocidos del original (sin corregir aun)
-- Las leyendas no coinciden con algunos colores (OpenCV usa BGR): TAMIS "Amarillo: plataforma" se ve celeste y "Cyan: margen" se ve amarillo; Uniportal "Naranja: campo" se ve azul; VATS "Azul: estructuras hiliares" se ve rojo-naranja.
-- Sutura de cierre TAMIS: falta el ultimo segmento (el anillo queda abierto).
-- Geometria en pixeles fijos: no escala con otras resoluciones.
+## Codigo de colores (todos los modos)
+Verde = trayectoria / zona segura · Amarillo = objetivos (puntos, estaciones, margen) · Rojo = peligro / estructura critica · Azul = referencia (plataforma, campo) · Magenta = paso actual · Gris = completado. Editable en `config.yaml` (`colors_rgb`, en RGB).
+
+## Changelog
+### 0.2.0 (version modular)
+- Texto con acentos via Pillow (fuente DejaVu incluida en `endotrainer/assets/fonts/`) con contorno negro; si falta Pillow, ASCII con cv2.
+- Colores por nombre semantico, conversion BGR centralizada; leyenda por modo que coincide con lo dibujado.
+- Anillo de sutura TAMIS cerrado.
+- Rellenos translucidos en una sola capa y un solo blend; contornos y textos nitidos encima.
+- Geometria escalada al tamano del frame (referencia 1280x720), independiente de resolucion.
+- Linfadenectomia = pelvica/paraortica; estaciones toracicas solo en VATS (4R/4L, 7, 10/11).
+- Pasos pedagogicos con instruccion en pantalla (n/b); en anastomosis, 8 puntos numerados con el siguiente resaltado en magenta y los completados en gris.
+- Leyenda/ayuda conmutable con h.
+- Camara multiplataforma (auto: DSHOW/MSMF en Windows, AVFoundation en macOS, V4L2 en Linux) con reintentos y reapertura en lugar de salir.
+### 0.1.0
+- Prototipo original del usuario (`endotrainer_ar_prototype.py`, sin cambios) + estructura modular.

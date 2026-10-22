@@ -1,10 +1,14 @@
-"""Registro de overlays (fiel al prototipo original). Para agregar un modo: modulo con draw_x(frame) y registrarlo aqui."""
-from .anastomosis import draw_anastomosis
-from .lymphadenectomy import draw_lymphadenectomy
-from .tamis import draw_tamis
-from .vats import draw_vats
-from .uniportal import draw_uniportal
+"""Registro de modos. Para agregar uno: subclase de Overlay en un modulo nuevo y registrarla aqui."""
+from .base import Overlay
+from .anastomosis import Anastomosis
+from .lymphadenectomy import Lymphadenectomy
+from .tamis import Tamis
+from .vats import Vats
+from .uniportal import Uniportal
 
-MODES = {0: ("Sin overlay", None), 1: ("Anastomosis", draw_anastomosis),
-         2: ("Linfadenectomia", draw_lymphadenectomy), 3: ("TAMIS", draw_tamis),
-         4: ("VATS", draw_vats), 5: ("VATS Uniportal", draw_uniportal)}
+MODE_CLASSES = {1: Anastomosis, 2: Lymphadenectomy, 3: Tamis, 4: Vats, 5: Uniportal}
+
+
+def build_modes(cfg=None):
+    cfg = cfg or {}
+    return {k: c(cfg.get(c.__name__.lower(), {})) for k, c in MODE_CLASSES.items()}

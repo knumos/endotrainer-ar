@@ -1,16 +1,30 @@
 camera:
-  index: 0          # cambia a 1, 2... si no detecta tu camara USB
+  index: 0              # cambia a 1, 2... si no detecta tu camara USB
   width: 1280
   height: 720
   fps: 30
-  backend: auto     # auto (DSHOW en Windows, como el original) | dshow | msmf | v4l2
-start_mode: 0       # como el original: arranca sin overlay
-hud:
-  status_suffix: "Camara USB 30 grados"
-  show_help: true
-# Geometria y colores de los overlays: fieles al original, en endotrainer/overlays/*.py (pixeles fijos, BGR)
+  backend: auto         # auto (Windows: dshow->msmf, macOS: avfoundation, Linux: v4l2) | dshow | msmf | v4l2 | avfoundation | any
+  max_failures: 15      # lecturas fallidas seguidas antes de reabrir la camara
+  reopen_interval_s: 2.0
+start_mode: 0
+overlay:
+  alpha: 0.25           # opacidad de los rellenos (una sola capa)
+ui:
+  show_help: true       # leyenda + ayuda de teclas (tecla h)
+  use_pil_text: true    # texto con acentos via Pillow; false = ASCII con cv2
+  status_suffix: "Cámara USB 30°"
+colors_rgb:             # semantica comun (RGB; la conversion a BGR es central)
+  trayectoria: [40, 220, 90]
+  objetivo: [255, 210, 0]
+  peligro: [240, 40, 40]
+  referencia: [60, 170, 255]
+  siguiente: [255, 0, 220]
+  hecho: [150, 150, 150]
+overlays:
+  anastomosis:
+    needle_points: 8    # numero de puntos de aguja (pasos)
 tracking:
-  enabled: false    # tecla 't' lo activa en vivo
+  enabled: false        # tecla 't' lo activa en vivo
   min_area: 80
   markers:
     verde: {lower: [40, 80, 60], upper: [85, 255, 255]}

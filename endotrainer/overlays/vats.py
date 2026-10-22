@@ -1,40 +1,25 @@
-"""Overlay vats: geometria, colores y textos fieles a endotrainer_ar_prototype.py (draw_vats_guide).
-Unico cambio: textos en ASCII (cv2.putText no dibuja acentos). Dibuja in-place sobre el frame."""
-import cv2
-import numpy as np
+"""VATS: linfadenectomia mediastinica (estaciones 4R/4L, 7, 10/11) y estructuras hiliares."""
+from .base import Overlay
 
 
-def draw_vats_guide(frame):
-    """Guia para VATS (linfadenectomia mediastinica y estructuras hiliares)"""
-    h, w = frame.shape[:2]
-    center_x, center_y = w // 2, h // 2
+class Vats(Overlay):
+    name, title = "VATS", "VATS · LINFADENECTOMÍA MEDIASTÍNICA"
+    legend = [("objetivo", "Estaciones ganglionares"), ("peligro", "Estructuras hiliares (AP / bronquio)")]
+    STATIONS = [((-220, -160), (-60, -40), "4R / 4L"), ((40, -140), (200, -20), "7 (subcarinal)"),
+                ((-100, 20), (80, 140), "10 / 11")]
+    steps = ["Identifica arteria pulmonar y bronquio (rojo) antes de disecar.",
+             "Estación 4R/4L: paratraqueal baja; cuidado con la vena ácigos / nervio recurrente.",
+             "Estación 7: subcarinal, en bloque, controla arterias bronquiales.",
+             "Estaciones 10/11: hiliares e interlobares, tracción del pulmón hacia fuera.",
+             "Hemostasia y control aerostático."]
 
-    # Estaciones mediastinicas tipicas
-    stations = [
-        ((center_x - 220, center_y - 160), (center_x - 60, center_y - 40), "4R / 4L"),
-        ((center_x + 40, center_y - 140), (center_x + 200, center_y - 20), "7 (Subcarinal)"),
-        ((center_x - 100, center_y + 20), (center_x + 80, center_y + 140), "10 / 11"),
-    ]
-    colors = [(255, 120, 80), (80, 180, 255), (80, 255, 160)]
-
-    for (p1, p2, label), color in zip(stations, colors):
-        overlay = frame.copy()
-        cv2.rectangle(overlay, p1, p2, color, -1)
-        cv2.addWeighted(overlay, 0.22, frame, 0.78, 0, frame)
-        cv2.rectangle(frame, p1, p2, color, 2)
-        cv2.putText(frame, label, (p1[0] + 8, p1[1] + 22),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1)
-
-    # Estructuras hiliares criticas
-    cv2.circle(frame, (center_x - 30, center_y - 10), 28, (0, 80, 255), 2)
-    cv2.putText(frame, "PA / Bronquio", (center_x - 70, center_y - 45),
-                cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 80, 255), 1)
-
-    cv2.putText(frame, "VATS - Linfadenectomia mediastinica", (20, 40),
-                cv2.FONT_HERSHEY_SIMPLEX, 0.75, (80, 180, 255), 2)
-    cv2.putText(frame, "Estaciones 4 / 7 / 10-11 | Azul: estructuras hiliares",
-                (20, 70), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (200, 200, 200), 1)
-    return frame
-
-
-draw_vats = draw_vats_guide
+    def draw(self, cv, step):
+        for i, (a, b, lab) in enumerate(self.STATIONS):
+            p1, p2 = cv.pt(*a), cv.pt(*b)
+            active = step == i + 1
+            cv.fill_rect(p1, p2, "siguiente" if active else "objetivo")
+            cv.rect(p1, p2, "siguiente" if active else "objetivo", 3 if active else 2)
+            cv.text(lab, (p1[0] + cv.sc(6), p2[1] - cv.sc(6)) if lab == "10 / 11" else (p1[0] + cv.sc(6), p1[1] + cv.sc(6)), "texto", 15, True, "lb" if lab == "10 / 11" else "lt")
+        c = cv.pt(-30, -10)
+        cv.circle(c, 28, "peligro", 4 if step == 0 else 2)
+        cv.text("AP / Bronquio", (c[0] - cv.sc(34), c[1]), "peligro", 14, True, "rm")

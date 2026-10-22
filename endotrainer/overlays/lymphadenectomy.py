@@ -1,39 +1,25 @@
-"""Overlay lymphadenectomy: geometria, colores y textos fieles a endotrainer_ar_prototype.py (draw_lymphadenectomy_guide).
-Unico cambio: textos en ASCII (cv2.putText no dibuja acentos). Dibuja in-place sobre el frame."""
-import cv2
-import numpy as np
+"""Linfadenectomia pelvica / paraortica (estaciones toracicas solo en modo VATS)."""
+from .base import Overlay
 
 
-def draw_lymphadenectomy_guide(frame):
-    """Guia para diseccion ganglionar"""
-    h, w = frame.shape[:2]
-    
-    # Zonas de diseccion (ejemplo mediastinica / pelvica)
-    zones = [
-        ((w//2 - 200, h//2 - 150), (w//2 - 50, h//2 - 30), "Estacion 4R / Iliaca"),
-        ((w//2 + 20, h//2 - 120), (w//2 + 180, h//2 + 20), "Estacion 7 / Obturatriz"),
-        ((w//2 - 80, h//2 + 40), (w//2 + 100, h//2 + 160), "Estacion 10 / Paraortica"),
-    ]
-    
-    colors = [(255, 100, 100), (100, 100, 255), (100, 255, 100)]
-    for (p1, p2, label), color in zip(zones, colors):
-        overlay = frame.copy()
-        cv2.rectangle(overlay, p1, p2, color, -1)
-        cv2.addWeighted(overlay, 0.25, frame, 0.75, 0, frame)
-        cv2.rectangle(frame, p1, p2, color, 2)
-        cv2.putText(frame, label, (p1[0]+5, p1[1]+20), 
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.45, color, 1)
-    
-    # Estructuras criticas a preservar
-    cv2.circle(frame, (w//2, h//2 - 40), 25, (0, 0, 255), 2)
-    cv2.putText(frame, "Vaso / Nervio", (w//2 - 40, h//2 - 50), 
-                cv2.FONT_HERSHEY_SIMPLEX, 0.4, (0, 0, 255), 1)
-    
-    cv2.putText(frame, "LINFADENECTOMIA", (20, 40), 
-                cv2.FONT_HERSHEY_SIMPLEX, 0.8, (100, 100, 255), 2)
-    cv2.putText(frame, "Zonas de diseccion | Rojo: estructura critica", 
-                (20, 70), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (200, 200, 200), 1)
-    return frame
+class Lymphadenectomy(Overlay):
+    name, title = "Linfadenectomía", "LINFADENECTOMÍA PÉLVICA / PARAÓRTICA"
+    legend = [("objetivo", "Zonas de disección"), ("peligro", "Estructura crítica: vaso / nervio")]
+    ZONES = [((-200, -150), (-50, -30), "Ilíaca"), ((20, -120), (180, 20), "Obturatriz"),
+             ((-80, 40), (100, 160), "Paraórtica")]
+    steps = ["Identifica y marca la estructura crítica (vaso / nervio) antes de disecar.",
+             "Zona ilíaca: disección de lateral a medial, tracción suave del tejido ganglionar.",
+             "Zona obturatriz: mantén visible el nervio; no coagules a ciegas.",
+             "Zona paraórtica: disección en bloque siguiendo el plano vascular.",
+             "Revisa hemostasia y recuento de piezas."]
 
-
-draw_lymphadenectomy = draw_lymphadenectomy_guide
+    def draw(self, cv, step):
+        for i, (a, b, lab) in enumerate(self.ZONES):
+            p1, p2 = cv.pt(*a), cv.pt(*b)
+            active = step == i + 1
+            cv.fill_rect(p1, p2, "siguiente" if active else "objetivo")
+            cv.rect(p1, p2, "siguiente" if active else "objetivo", 3 if active else 2)
+            cv.text(lab, (p1[0] + cv.sc(6), p1[1] + cv.sc(6)), "texto", 15, True, "lt")
+        c = cv.pt(0, -40)
+        cv.circle(c, 25, "peligro", 4 if step == 0 else 2)
+        cv.text("Vaso / Nervio", (c[0], c[1] - cv.sc(30)), "peligro", 14, True, "mb")
