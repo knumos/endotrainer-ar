@@ -13,5 +13,5 @@ a = ap.parse_args()
 with open(a.config) as f:
     cfg = yaml.safe_load(f) or {}
 if a.render_all:
-    c = cfg.get("camera", {}); render_all(a.render_all, c.get("width", 1280), c.get("height", 720)); sys.exit(0)
+    c = cfg.get("camera", {}); render_all(a.render_all, c.get("width", 1280), c.get("height", 720), cfg.get("hud")); sys.exit(0)
 run(cfg, a.camera, a.test)

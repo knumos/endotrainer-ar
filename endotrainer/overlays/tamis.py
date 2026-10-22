@@ -1,27 +1,40 @@
-"""Overlay: tamis."""
-import math
-import numpy as np
+"""Overlay tamis: geometria, colores y textos fieles a endotrainer_ar_prototype.py (draw_tamis_guide).
+Unico cambio: textos en ASCII (cv2.putText no dibuja acentos). Dibuja in-place sobre el frame."""
 import cv2
-from endotrainer.core.drawing import *
+import numpy as np
 
 
-def draw_tamis(frame):
+def draw_tamis_guide(frame):
+    """Guia para TAMIS"""
     h, w = frame.shape[:2]
-    layer = np.zeros_like(frame)
-    c = (w // 2, h // 2)
-    r = int(min(w, h) * 0.38)
-    cv2.circle(layer, c, r, C_INFO, 3)                          # plataforma/puerto
-    cv2.circle(layer, (c[0] + r // 4, c[1] - r // 5), r // 4, C_DANGER, 2)  # lesion
-    cv2.circle(layer, (c[0] + r // 4, c[1] - r // 5), r // 4 + 18, C_SAFE, 1)  # margen 1 cm
-    lc = (c[0] + r // 4, c[1] - r // 5)
-    for k in range(12):
-        a = 2 * math.pi * k / 12
-        pt = (int(lc[0] + (r // 4 + 18) * math.cos(a)), int(lc[1] + (r // 4 + 18) * math.sin(a)))
-        cv2.circle(layer, pt, 3, C_GUIDE, -1)
-    for k, txt in enumerate(["12", "3", "6", "9"]):
-        a = -math.pi / 2 + k * math.pi / 2
-        label(layer, txt, (int(c[0] + (r + 15) * math.cos(a)) - 8, int(c[1] + (r + 15) * math.sin(a)) + 5), C_INFO)
-    out = blend(frame, layer)
-    label(out, "TAMIS - marcado de margen y reseccion", (20, 70), C_INFO, 0.6)
-    label(out, "Lesion (rojo) / margen 1 cm (verde, puntos de marcado)", (20, 95))
-    return out
+    center_x, center_y = w // 2, h // 2 + 30
+    
+    # Plataforma / canal anal simulado
+    cv2.ellipse(frame, (center_x, center_y), (160, 100), 0, 0, 360, (255, 200, 0), 2)
+    
+    # Margenes de reseccion
+    cv2.ellipse(frame, (center_x, center_y), (90, 55), 0, 0, 360, (0, 255, 255), 2)
+    cv2.putText(frame, "Margen", (center_x + 50, center_y - 30), 
+                cv2.FONT_HERSHEY_SIMPLEX, 0.4, (0, 255, 255), 1)
+    
+    # Linea de sutura de cierre
+    suture_pts = []
+    for angle in range(0, 360, 15):
+        rad = np.radians(angle)
+        x = int(center_x + 70 * np.cos(rad))
+        y = int(center_y + 40 * np.sin(rad))
+        suture_pts.append((x, y))
+    
+    for i in range(len(suture_pts)):
+        cv2.circle(frame, suture_pts[i], 4, (0, 255, 0), -1)
+        if i < len(suture_pts) - 1:
+            cv2.line(frame, suture_pts[i], suture_pts[i+1], (0, 255, 0), 1)
+    
+    cv2.putText(frame, "TAMIS", (20, 40), 
+                cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 200, 0), 2)
+    cv2.putText(frame, "Amarillo: plataforma | Cyan: margen | Verde: cierre", 
+                (20, 70), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (200, 200, 200), 1)
+    return frame
+
+
+draw_tamis = draw_tamis_guide

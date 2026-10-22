@@ -1,27 +1,40 @@
-"""Overlay: anastomosis."""
-import math
-import numpy as np
+"""Overlay anastomosis: geometria, colores y textos fieles a endotrainer_ar_prototype.py (draw_anastomosis_guide).
+Unico cambio: textos en ASCII (cv2.putText no dibuja acentos). Dibuja in-place sobre el frame."""
 import cv2
-from endotrainer.core.drawing import *
+import numpy as np
 
 
-def draw_anastomosis(frame):
+def draw_anastomosis_guide(frame):
+    """Guia para anastomosis manual intracorporea"""
     h, w = frame.shape[:2]
-    layer = np.zeros_like(frame)
-    cx, cy = w // 2, h // 2
-    ax, ay = int(w * 0.18), int(h * 0.12)
-    # Bocas intestinales (dos asas enfrentadas)
-    cv2.ellipse(layer, (cx - ax - 20, cy), (int(w * .05), ay), 0, 0, 360, C_INFO, 2)
-    cv2.ellipse(layer, (cx + ax + 20, cy), (int(w * .05), ay), 0, 0, 360, C_INFO, 2)
-    cv2.line(layer, (cx, cy - ay - 30), (cx, cy + ay + 30), C_GUIDE, 1)
-    n = 8
-    for i in range(n):
-        y = cy - ay + int(2 * ay * i / (n - 1))
-        a, b = (cx - 40, y), (cx + 40, y)
-        cv2.circle(layer, a, 5, C_SAFE, -1)
-        cv2.circle(layer, b, 5, C_DANGER, -1)
-        cv2.arrowedLine(layer, a, b, C_GUIDE, 2, tipLength=0.15)
-    out = blend(frame, layer)
-    label(out, "ANASTOMOSIS MANUAL - trayectoria de sutura", (20, 70), C_GUIDE, 0.6)
-    label(out, "Entrada (verde) -> Salida (rojo), 4-5 mm entre puntos", (20, 95))
-    return out
+    center_x, center_y = w // 2, h // 2
+    
+    # Linea de sutura ideal (curva suave)
+    points = []
+    for i in range(-150, 151, 10):
+        x = center_x + i
+        y = center_y + int(40 * np.sin(i * 0.03))
+        points.append((x, y))
+    
+    for i in range(len(points) - 1):
+        cv2.line(frame, points[i], points[i+1], (0, 255, 0), 2)
+    
+    # Puntos de entrada/salida de aguja
+    for i, pt in enumerate(points[::8]):
+        color = (0, 255, 255) if i % 2 == 0 else (255, 255, 0)
+        cv2.circle(frame, pt, 6, color, -1)
+        cv2.putText(frame, str(i+1), (pt[0]+8, pt[1]-8), 
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.4, color, 1)
+    
+    # Zona de tension recomendada
+    cv2.rectangle(frame, (center_x - 180, center_y - 80), 
+                  (center_x + 180, center_y + 80), (0, 200, 0), 1)
+    
+    cv2.putText(frame, "ANASTOMOSIS MANUAL", (20, 40), 
+                cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 0), 2)
+    cv2.putText(frame, "Verde: trayectoria ideal | Amarillo/Cyan: puntos de aguja", 
+                (20, 70), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (200, 200, 200), 1)
+    return frame
+
+
+draw_anastomosis = draw_anastomosis_guide

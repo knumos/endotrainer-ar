@@ -1,17 +1,16 @@
 camera:
-  index: 0
+  index: 0          # cambia a 1, 2... si no detecta tu camara USB
   width: 1280
   height: 720
-overlay:
-  alpha: 0.45        # transparencia de las guias
-  start_mode: 1
-colors_bgr:          # referencia; los modulos usan core/drawing.py
-  guide: [0, 255, 255]
-  safe: [0, 200, 0]
-  danger: [0, 0, 255]
-  info: [255, 200, 0]
+  fps: 30
+  backend: auto     # auto (DSHOW en Windows, como el original) | dshow | msmf | v4l2
+start_mode: 0       # como el original: arranca sin overlay
+hud:
+  status_suffix: "Camara USB 30 grados"
+  show_help: true
+# Geometria y colores de los overlays: fieles al original, en endotrainer/overlays/*.py (pixeles fijos, BGR)
 tracking:
-  enabled: false     # tecla 't' lo activa en vivo
+  enabled: false    # tecla 't' lo activa en vivo
   min_area: 80
   markers:
     verde: {lower: [40, 80, 60], upper: [85, 255, 255]}

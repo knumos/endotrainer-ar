@@ -1,4 +1,4 @@
-"""Registro de overlays. Para agregar un modo: crea un modulo con draw_x(frame) y registralo aqui."""
+"""Registro de overlays (fiel al prototipo original). Para agregar un modo: modulo con draw_x(frame) y registrarlo aqui."""
 from .anastomosis import draw_anastomosis
 from .lymphadenectomy import draw_lymphadenectomy
 from .tamis import draw_tamis

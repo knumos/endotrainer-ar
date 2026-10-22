@@ -1,26 +1,39 @@
-"""Overlay: lymphadenectomy."""
-import math
-import numpy as np
+"""Overlay lymphadenectomy: geometria, colores y textos fieles a endotrainer_ar_prototype.py (draw_lymphadenectomy_guide).
+Unico cambio: textos en ASCII (cv2.putText no dibuja acentos). Dibuja in-place sobre el frame."""
 import cv2
-from endotrainer.core.drawing import *
+import numpy as np
 
 
-def draw_lymphadenectomy(frame):
+def draw_lymphadenectomy_guide(frame):
+    """Guia para diseccion ganglionar"""
     h, w = frame.shape[:2]
-    layer = np.zeros_like(frame)
-    zone = np.array([P(w, h, .30, .25), P(w, h, .70, .25), P(w, h, .75, .70), P(w, h, .25, .70)])
-    cv2.fillPoly(layer, [zone], (0, 120, 0))
-    cv2.polylines(layer, [zone], True, C_SAFE, 2)
-    # Estructuras criticas: arteria y vena
-    art = np.array([P(w, h, .20, .80), P(w, h, .45, .55), P(w, h, .55, .30), P(w, h, .60, .10)])
-    ven = np.array([P(w, h, .80, .85), P(w, h, .62, .55), P(w, h, .58, .30)])
-    cv2.polylines(layer, [art], False, C_DANGER, 6)
-    cv2.polylines(layer, [ven], False, (255, 80, 0), 6)
-    for fx, fy in [(.40, .40), (.62, .45), (.48, .62)]:
-        cv2.circle(layer, P(w, h, fx, fy), int(w * .025), C_GUIDE, 2)
-    out = blend(frame, layer)
-    label(out, "LINFADENECTOMIA - zona de diseccion", (20, 70), C_SAFE, 0.6)
-    label(out, "ARTERIA", P(w, h, .12, .78), C_DANGER)
-    label(out, "VENA", P(w, h, .80, .82), (255, 80, 0))
-    label(out, "Ganglios (amarillo)", P(w, h, .32, .22), C_GUIDE)
-    return out
+    
+    # Zonas de diseccion (ejemplo mediastinica / pelvica)
+    zones = [
+        ((w//2 - 200, h//2 - 150), (w//2 - 50, h//2 - 30), "Estacion 4R / Iliaca"),
+        ((w//2 + 20, h//2 - 120), (w//2 + 180, h//2 + 20), "Estacion 7 / Obturatriz"),
+        ((w//2 - 80, h//2 + 40), (w//2 + 100, h//2 + 160), "Estacion 10 / Paraortica"),
+    ]
+    
+    colors = [(255, 100, 100), (100, 100, 255), (100, 255, 100)]
+    for (p1, p2, label), color in zip(zones, colors):
+        overlay = frame.copy()
+        cv2.rectangle(overlay, p1, p2, color, -1)
+        cv2.addWeighted(overlay, 0.25, frame, 0.75, 0, frame)
+        cv2.rectangle(frame, p1, p2, color, 2)
+        cv2.putText(frame, label, (p1[0]+5, p1[1]+20), 
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.45, color, 1)
+    
+    # Estructuras criticas a preservar
+    cv2.circle(frame, (w//2, h//2 - 40), 25, (0, 0, 255), 2)
+    cv2.putText(frame, "Vaso / Nervio", (w//2 - 40, h//2 - 50), 
+                cv2.FONT_HERSHEY_SIMPLEX, 0.4, (0, 0, 255), 1)
+    
+    cv2.putText(frame, "LINFADENECTOMIA", (20, 40), 
+                cv2.FONT_HERSHEY_SIMPLEX, 0.8, (100, 100, 255), 2)
+    cv2.putText(frame, "Zonas de diseccion | Rojo: estructura critica", 
+                (20, 70), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (200, 200, 200), 1)
+    return frame
+
+
+draw_lymphadenectomy = draw_lymphadenectomy_guide

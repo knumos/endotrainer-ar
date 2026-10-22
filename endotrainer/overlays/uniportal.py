@@ -1,29 +1,43 @@
-"""Overlay: uniportal."""
-import math
-import numpy as np
+"""Overlay uniportal: geometria, colores y textos fieles a endotrainer_ar_prototype.py (draw_uniportal_vats_guide).
+Unico cambio: textos en ASCII (cv2.putText no dibuja acentos). Dibuja in-place sobre el frame."""
 import cv2
-from endotrainer.core.drawing import *
+import numpy as np
 
 
-def draw_uniportal(frame):
+def draw_uniportal_vats_guide(frame):
+    """Guia para VATS Uniportal (sleeve y conflicto de instrumentos)"""
     h, w = frame.shape[:2]
-    layer = np.zeros_like(frame)
-    port = P(w, h, .50, .95)
-    # Bronquio y lineas de seccion (sleeve)
-    cv2.line(layer, P(w, h, .25, .40), P(w, h, .75, .40), C_INFO, 18)
-    for fx in (.42, .58):
-        cv2.line(layer, P(w, h, fx, .30), P(w, h, fx, .50), C_DANGER, 2)
-    cv2.rectangle(layer, P(w, h, .42, .34), P(w, h, .58, .46), (0, 0, 160), -1)
-    # Zona de conflicto de instrumentos cerca del puerto
-    cone = np.array([port, P(w, h, .30, .60), P(w, h, .70, .60)])
-    cv2.fillPoly(layer, [np.array([port, P(w, h, .42, .80), P(w, h, .58, .80)])], (0, 0, 200))
-    cv2.polylines(layer, [cone], True, C_GUIDE, 2)
-    for fx in (.38, .50, .62):  # ejes de camara e instrumentos
-        cv2.line(layer, port, P(w, h, fx, .45), C_SAFE, 1)
-    cv2.circle(layer, port, int(w * .04), C_WHITE, 2)
-    out = blend(frame, layer)
-    label(out, "VATS UNIPORTAL - reseccion en manguito (sleeve)", (20, 70), C_GUIDE, 0.6)
-    label(out, "Lineas de seccion bronquial", P(w, h, .40, .27), C_DANGER)
-    label(out, "Zona de conflicto de instrumentos", P(w, h, .36, .86), C_DANGER)
-    label(out, "Puerto unico", (port[0] + 30, port[1] - 5), C_WHITE)
-    return out
+    center_x, center_y = w // 2, h // 2 + 20
+
+    # Zona de trabajo uniportal (mas estrecha)
+    cv2.ellipse(frame, (center_x, center_y), (200, 130), 0, 0, 360, (255, 160, 0), 2)
+    cv2.putText(frame, "Campo uniportal", (center_x - 70, center_y - 145),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 160, 0), 1)
+
+    # Linea de anastomosis bronquial / vascular (sleeve)
+    pts = []
+    for i in range(-120, 121, 8):
+        x = center_x + i
+        y = center_y + int(25 * np.sin(i * 0.04))
+        pts.append((x, y))
+    for i in range(len(pts) - 1):
+        cv2.line(frame, pts[i], pts[i+1], (0, 255, 180), 2)
+
+    # Puntos de sutura
+    for i, pt in enumerate(pts[::6]):
+        cv2.circle(frame, pt, 5, (0, 255, 255), -1)
+
+    # Zona de posible conflicto de instrumentos
+    cv2.rectangle(frame, (center_x - 60, center_y - 90),
+                  (center_x + 60, center_y - 20), (0, 0, 255), 1)
+    cv2.putText(frame, "Conflicto instrumentos", (center_x - 85, center_y - 100),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.4, (0, 0, 255), 1)
+
+    cv2.putText(frame, "VATS UNIPORTAL - Sleeve", (20, 40),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.75, (255, 160, 0), 2)
+    cv2.putText(frame, "Naranja: campo | Cyan: anastomosis | Rojo: zona de conflicto",
+                (20, 70), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (200, 200, 200), 1)
+    return frame
+
+
+draw_uniportal = draw_uniportal_vats_guide
