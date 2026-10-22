@@ -1,0 +1,18 @@
+camera:
+  index: 0
+  width: 1280
+  height: 720
+overlay:
+  alpha: 0.45        # transparencia de las guias
+  start_mode: 1
+colors_bgr:          # referencia; los modulos usan core/drawing.py
+  guide: [0, 255, 255]
+  safe: [0, 200, 0]
+  danger: [0, 0, 255]
+  info: [255, 200, 0]
+tracking:
+  enabled: false     # tecla 't' lo activa en vivo
+  min_area: 80
+  markers:
+    verde: {lower: [40, 80, 60], upper: [85, 255, 255]}
+screenshots_dir: screenshots

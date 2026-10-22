@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+screenshots/*
+!screenshots/.gitkeep
+out/
+*.mp4
