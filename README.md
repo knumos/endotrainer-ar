@@ -154,6 +154,10 @@ La anatomia es **esquematica y aproximada** (posiciones, trayectos y grosores el
 ## Changelog
 ### 1.3.1 (referencias verificadas)
 - Citas de v1.3.0 comprobadas en línea (DOI, autores, páginas). Estaciones corregidas según la fuente: JES 3 → 3a (11.ª ed.), JSCCR 222 → 222-rt. Sin cambios de geometría ni de motor.
+- **Corrección de fallo:** en v1.3.0 el simulador 3D con tracker real se cerraba en el primer cierre de pinza (`GraspMonitor.update` con `T=None`). Está corregido y hay una prueba de regresión.
+- **Pinza:** antirrebote de cierre de 80 ms y retención por oclusión de hasta 0,3 s; pasado ese tiempo el tejido se suelta (APROXIMADO). Python y web usan los mismos valores (`grasp.close_debounce_s` y `grasp.occlusion_hold_s` en el JSON compartido).
+- **Tracking opcional, desactivado por defecto:** filtro One-Euro (`tracking.one_euro`, Casiez et al. CHI 2012) y apertura de mordazas independiente de la distancia (`tracking.jaw_scale_norm`, recalibrar con `j`). `roll_proxy` es solo visual.
+- **Uniportal:** el choque de ejes mueve siempre la mano derecha, y el recuento de choques tiene histéresis de 0,1 s (APROXIMADO).
 ### 1.3.0 (Ivor Lewis y hemicolectomías D2)
 - **Seis modos nuevos** (menú E–J): Ivor Lewis abdominal, torácico y anastomosis; hemicolectomía derecha e izquierda con disección D2; anastomosis ileocólica. Mismo motor XPBD, tracking, avisos junto a estructuras críticas, pasos guiados, puntuación e informe CSV.
 - **D2 = ganglios pericólicos + intermedios (JSCCR).** Los principales (D3/CME) solo aparecen como contexto en los pasos, no como objetivo.
