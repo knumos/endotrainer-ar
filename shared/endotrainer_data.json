@@ -2401,6 +2401,11 @@
       "rho": 1100.0
      },
      "_nota": "Bronquio principal izquierdo: diametro interno ~11-12 mm, longitud ~5 cm (TC); pared ~1,5 mm (bronquios grandes 1-2 mm). E efectivo 0,3 MPa APROXIMADO (anillos cartilaginosos no modelados por separado)."
+    },
+    "recto": {
+     "r_out": 0.02,
+     "wall": 0.003,
+     "_nota": "Pared rectal ~3 mm (APROXIMADO; endosonografia: 5 capas, 2-4 mm)."
     }
    },
    "mesentery": {
@@ -3039,6 +3044,65 @@
      "Puntos cada 4-5 mm, transmurales, sin desgarrar el cartílago.",
      "Avanza hacia la pared cartilaginosa (anterior).",
      "Tracción del hilo suave y nudo de cirujano 2-1-1 (tecla k)."
+    ]
+   },
+   "tamis_cierre": {
+    "title": "TAMIS · cierre del defecto (sutura continua transversal)",
+    "engine": "anastomosis",
+    "side": "pared posterior",
+    "anastomosis": {
+     "segment": "recto",
+     "gap": 0.01,
+     "air_z": 0.05,
+     "max_edge_m": 0.012,
+     "_nota": "Tras la escision de espesor completo, los bordes proximal y distal del defecto se aproximan con sutura continua transversal (barbada 3-0 o V-Loc). Modelo: los dos bordes del defecto como dos cabos de pared rectal separados 10 mm, con el motor de sutura y nudo. Geometria y fuerzas APROXIMADO.",
+     "plan": {
+      "theta_deg": [
+       200,
+       180,
+       160,
+       140,
+       120
+      ],
+      "edge_m": 0.005
+     },
+     "mesentery": {
+      "enabled": false,
+      "label": "Angulo del defecto",
+      "theta_deg": 200
+     },
+     "colors": {
+      "serosa": [
+       0.82,
+       0.55,
+       0.45
+      ],
+      "mucosa": [
+       0.8,
+       0.42,
+       0.42
+      ],
+      "corte": [
+       0.85,
+       0.25,
+       0.25
+      ]
+     },
+     "demo_pull_N": [
+      0.6,
+      0.7,
+      0.6,
+      0.8,
+      0.7
+     ],
+     "demo_drive_s": 1.0
+    },
+    "hints": [
+     "Comprueba que el lecho esta seco antes de cerrar.",
+     "Cierre TRANSVERSAL: aproxima borde proximal y distal para no estenosar la luz.",
+     "Empieza en un angulo del defecto y avanza cada 5 mm, bocados de espesor completo.",
+     "Tensión moderada: la pared rectal se corta con tracción brusca.",
+     "Cierra con nudo 2-1-1 (tecla k) y revisa que no quede hueco."
     ]
    }
   }

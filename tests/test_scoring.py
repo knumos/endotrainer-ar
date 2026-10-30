@@ -45,5 +45,5 @@ class TestScoring(unittest.TestCase):
 
     def test_pasos_por_procedimiento(self):
         P = shared.data()["sim3d_gpu"]["procedures"]
-        for k in ("pelvis", "anastomosis", "anastomosis_colon", "vats", "tamis", "uniportal"):
+        for k in ("pelvis", "anastomosis", "anastomosis_colon", "vats", "tamis", "uniportal", "tamis_cierre"):
             self.assertGreaterEqual(len(P[k]["hints"]), 4, k)

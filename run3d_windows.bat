@@ -2,7 +2,7 @@
 REM ======================================================================
 REM  Endotrainer 3D - lanzador para Windows + NVIDIA
 REM  Uso: run3d_windows.bat                 (menu)
-REM       run3d_windows.bat pelvis|anastomosis|anastomosis_colon|vats|tamis|uniportal [opciones]
+REM       run3d_windows.bat pelvis|anastomosis|anastomosis_colon|vats|tamis|uniportal|tamis_cierre [opciones]
 REM       run3d_windows.bat --setup         asistente de primer uso (camara, colores, ArUco)
 REM       run3d_windows.bat --check         diagnostico rapido + elige calidad por FPS
 REM       run3d_windows.bat --selftest      autodiagnostico completo -> carpeta informes\
@@ -105,7 +105,7 @@ if not exist ".primer_uso_ok" if "%~1"=="" (
 
 REM ---- 5. Procedimiento ----
 set "PROC="
-for %%P in (pelvis anastomosis anastomosis_colon vats tamis uniportal) do (
+for %%P in (pelvis anastomosis anastomosis_colon vats tamis uniportal tamis_cierre) do (
   if /i "%~1"=="%%P" set "PROC=%%P"
 )
 if defined PROC (
@@ -131,7 +131,8 @@ echo    6 Uniportal (sleeve bronquial)
 echo    7 Version 2D (sin GPU)
 echo    8 Asistente de camara y colores
 echo    9 Autodiagnostico (informe para enviar)
-choice /c 123456789 /n /m "Numero: "
+echo    C TAMIS: cierre del defecto (sutura)
+choice /c 123456789C /n /m "Numero: "
 set "OPT=%errorlevel%"
 if "%OPT%"=="1" set "PROC=pelvis"
 if "%OPT%"=="2" set "PROC=anastomosis"
@@ -141,5 +142,6 @@ if "%OPT%"=="5" set "PROC=tamis"
 if "%OPT%"=="6" set "PROC=uniportal"
 if "%OPT%"=="7" set "PROC=__2d"
 if "%OPT%"=="8" ( "%VPY%" main3d.py --setup & goto :menu )
+if "%OPT%"=="10" set "PROC=tamis_cierre"
 if "%OPT%"=="9" ( "%VPY%" main3d.py --selftest & start "" "%~dp0informes" & goto :menu )
 exit /b 0
