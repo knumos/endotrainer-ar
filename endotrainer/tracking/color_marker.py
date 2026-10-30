@@ -5,6 +5,7 @@ from collections import deque
 import cv2
 import numpy as np
 from .base import InstrumentTracker, TipDetection
+from .filters import OneEuro
 
 from endotrainer import shared
 # valores por defecto compartidos con la web; config.yaml (tracking.markers) los sobrescribe por maquina
@@ -19,7 +20,10 @@ def hsv_from_sample(frame, x, y, k=7, dh=10, ds=70, dv=70):
 
 
 class ColorMarkerTracker(InstrumentTracker):
-    def __init__(self, markers=None, min_area=80, trail_len=40, smoothing=0.5, hold_frames=5, min_step_px=1.5):
+    def __init__(self, markers=None, min_area=80, trail_len=40, smoothing=0.5, hold_frames=5, min_step_px=1.5, one_euro=None):
+        """one_euro: None = EMA clasico (smoothing); dict {min_cutoff, beta, d_cutoff} = filtro One-Euro (opcional)."""
+        self.one_euro = dict(one_euro) if one_euro else None
+        self._f = {}
         self.markers = {k: dict(v) for k, v in (markers or DEFAULT_MARKERS).items()}
         self.min_area, self.smoothing, self.hold, self.min_step = min_area, smoothing, hold_frames, min_step_px
         self.trails = {k: deque(maxlen=trail_len) for k in self.markers}
@@ -61,7 +65,13 @@ class ColorMarkerTracker(InstrumentTracker):
                 break
         return x, y, a, opening
 
-    def update(self, frame, max_jaw_px=None, second_ratio=0.25):
+    def _filt(self, name, x, y, op, now):
+        f = self._f.get(name)
+        if f is None:
+            f = self._f[name] = [OneEuro(**self.one_euro) for _ in range(3)]
+        return f[0](x, now), f[1](y, now), f[2](op, now)
+
+    def update(self, frame, max_jaw_px=None, second_ratio=0.25, now=None):
         hsv = cv2.cvtColor(cv2.GaussianBlur(frame, (5, 5), 0), cv2.COLOR_BGR2HSV)
         dets = []
         for name, r in self.markers.items():
@@ -73,13 +83,19 @@ class ColorMarkerTracker(InstrumentTracker):
                     dets.append(TipDetection(name, int(prev[0]), int(prev[1]), 0.5, 0))
                 else:
                     self.state[name] = None; self.trails[name].clear(); self.opening[name] = None
+                    for f in self._f.get(name, []):
+                        f.reset()
                 continue
             self.lost[name] = 0
             x, y, a, op = d
+            if self.one_euro is not None:
+                import time as _t
+                x, y, op = self._filt(name, x, y, op, _t.perf_counter() if now is None else now)
             self.opening[name] = op
             if prev is not None:
-                k = self.smoothing
-                x, y = k * prev[0] + (1 - k) * x, k * prev[1] + (1 - k) * y
+                if self.one_euro is None:
+                    k = self.smoothing
+                    x, y = k * prev[0] + (1 - k) * x, k * prev[1] + (1 - k) * y
                 step = float(np.hypot(x - prev[0], y - prev[1]))
                 if step >= self.min_step:
                     self.path_length[name] += step

@@ -193,7 +193,7 @@ class Sim3D:
         from endotrainer.tracking.color_marker import ColorMarkerTracker
         from endotrainer.core.grasp import GraspMonitor
         t = tracking_cfg or {}
-        self.tracker = ColorMarkerTracker(markers, t.get("min_area", 80), t.get("trail_len", 40), t.get("smoothing", 0.5), t.get("hold_frames", 5))
+        self.tracker = ColorMarkerTracker(markers, t.get("min_area", 80), t.get("trail_len", 40), t.get("smoothing", 0.5), t.get("hold_frames", 5), one_euro=t.get("one_euro"))
         self.grasp = GraspMonitor(shared.data()["grasp"])
 
     # ---------------------------------------------------------------- pose
