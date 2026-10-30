@@ -163,19 +163,23 @@
     "pts": [
      [
       -1.05,
-      -0.4
+      0.6
      ],
      [
-      -0.55,
-      -0.32
+      -0.5,
+      0.62
      ],
      [
-      0.05,
-      -0.5
+      0.45,
+      0.5
      ],
      [
-      0.55,
-      -0.75
+      0.62,
+      -0.1
+     ],
+     [
+      0.6,
+      -0.78
      ]
     ],
     "width": 0.04,
@@ -688,7 +692,7 @@
    "id": 4,
    "key": "vats",
    "name": "VATS",
-   "title": "VATS · LINFADENECTOMÍA MEDIASTÍNICA",
+   "title": "VATS IZQUIERDA · LINFADENECTOMÍA MEDIASTÍNICA",
    "legend": [
     [
      "objetivo",
@@ -712,9 +716,9 @@
     ]
    ],
    "steps": [
-    "Identifica AP, bronquio, recurrente y frénico (halo rojo) antes de disecar.",
-    "Estación 4R/4L: paratraqueal baja; cuidado con el nervio laríngeo recurrente.",
-    "Estación 7: subcarinal, en bloque, controla arterias bronquiales.",
+    "Identifica AP izquierda, bronquio principal izquierdo, recurrente izquierdo y frénico (halo rojo) antes de disecar.",
+    "Estación 4L/5: ventana aortopulmonar bajo el cayado; cuidado con el laríngeo recurrente izquierdo (rodea el ligamento arterioso).",
+    "Estación 7: subcarinal, posterior e inferior a la carina, en bloque; controla arterias bronquiales.",
     "Estaciones 10/11: hiliares e interlobares, tracción del pulmón hacia fuera.",
     "Hemostasia y control aerostático."
    ],
@@ -772,7 +776,7 @@
      ]
     },
     {
-     "name": "N. laríngeo recurrente",
+     "name": "N. laríngeo recurrente izq.",
      "kind": "nervio",
      "pts": [
       [
@@ -826,7 +830,7 @@
      ]
     },
     {
-     "name": "Ganglio 4",
+     "name": "Ganglio 4L",
      "kind": "ganglio",
      "pts": [
       [
@@ -849,8 +853,8 @@
      "kind": "ganglio",
      "pts": [
       [
-       0.33,
-       -0.22
+       -0.4,
+       0.3
       ]
      ],
      "width": 0.055,
@@ -864,12 +868,12 @@
      ]
     },
     {
-     "name": "Ganglio 10",
+     "name": "Ganglio 10L",
      "kind": "ganglio",
      "pts": [
       [
-       0.1,
-       0.28
+       0.02,
+       0.12
       ]
      ],
      "width": 0.045,
@@ -893,27 +897,27 @@
       -60,
       -40
      ],
-     "label": "4R / 4L"
+     "label": "4L / 5"
     },
     {
      "a": [
-      40,
-      -140
+      -200,
+      40
      ],
      "b": [
-      200,
-      -20
+      -45,
+      160
      ],
      "label": "7 (subcarinal)"
     },
     {
      "a": [
-      -100,
-      20
+      -40,
+      0
      ],
      "b": [
-      80,
-      140
+      120,
+      120
      ],
      "label": "10 / 11"
     }
@@ -1580,7 +1584,7 @@
   }
  },
  "sim3d_gpu": {
-  "_nota": "Simulador 3D Python (principal). Unidades SI (m, Pa, kg/m3). Anatomia y propiedades APROXIMADAS para entrenamiento, ver docs/REFERENCES.md. Campo = pared pelvica izquierda vista desde el laparoscopio; x craneal->caudal, y lateral->medial, z hacia la camara.",
+  "_nota": "Simulador 3D Python (principal). Unidades SI (m, Pa, kg/m3). Anatomia y propiedades APROXIMADAS para entrenamiento, ver docs/REFERENCES.md. Campo = pared pelvica izquierda vista desde el laparoscopio; x craneal->caudal (x=0 en la bifurcacion iliaca comun), y lateral->medial, z hacia la camara.",
   "backend_order": [
    "cuda",
    "vulkan",
@@ -1667,22 +1671,22 @@
     "name": "A. iliaca externa",
     "kind": "arteria",
     "critical": true,
-    "radius": 0.0038,
+    "radius": 0.0045,
     "pts": [
      [
       0.0,
       0.012,
-      0.01
+      0.011
      ],
      [
       0.05,
       0.016,
-      0.01
+      0.0105
      ],
      [
       0.1,
       0.022,
-      0.009
+      0.0095
      ]
     ]
    },
@@ -1694,13 +1698,13 @@
     "pts": [
      [
       0.0,
-      0.026,
-      0.007
+      0.024,
+      0.0035
      ],
      [
       0.05,
       0.03,
-      0.007
+      0.0065
      ],
      [
       0.1,
@@ -1717,18 +1721,18 @@
     "pts": [
      [
       0.0,
-      0.044,
-      0.003
+      0.034,
+      0.0018
      ],
      [
       0.05,
-      0.046,
-      0.0025
+      0.042,
+      0.0018
      ],
      [
       0.1,
-      0.05,
-      0.002
+      0.048,
+      0.0018
      ]
     ]
    },
@@ -1740,16 +1744,26 @@
     "pts": [
      [
       0.0,
-      0.06,
-      0.006
+      0.01,
+      0.019
      ],
      [
-      0.03,
-      0.063,
-      0.007
+      0.008,
+      0.026,
+      0.0205
      ],
      [
-      0.06,
+      0.02,
+      0.045,
+      0.0135
+     ],
+     [
+      0.04,
+      0.062,
+      0.009
+     ],
+     [
+      0.07,
       0.068,
       0.008
      ]
@@ -1764,17 +1778,91 @@
      [
       0.035,
       0.069,
-      0.01
+      0.015
      ],
      [
       0.07,
       0.064,
-      0.011
+      0.012
      ],
      [
       0.1,
       0.06,
       0.012
+     ]
+    ]
+   },
+   {
+    "name": "A. iliaca interna",
+    "kind": "arteria",
+    "critical": true,
+    "radius": 0.0035,
+    "pts": [
+     [
+      0.0,
+      0.014,
+      0.0095
+     ],
+     [
+      0.008,
+      0.026,
+      0.0145
+     ],
+     [
+      0.02,
+      0.046,
+      0.0065
+     ],
+     [
+      0.045,
+      0.062,
+      0.0025
+     ]
+    ]
+   },
+   {
+    "name": "N. genitofemoral",
+    "kind": "nervio",
+    "critical": true,
+    "radius": 0.001,
+    "pts": [
+     [
+      0.0,
+      0.002,
+      0.008
+     ],
+     [
+      0.05,
+      0.004,
+      0.008
+     ],
+     [
+      0.1,
+      0.007,
+      0.0075
+     ]
+    ]
+   },
+   {
+    "name": "Vasos obturadores",
+    "kind": "vena",
+    "critical": true,
+    "radius": 0.0015,
+    "pts": [
+     [
+      0.045,
+      0.058,
+      0.0018
+     ],
+     [
+      0.07,
+      0.055,
+      0.0016
+     ],
+     [
+      0.1,
+      0.053,
+      0.0016
      ]
     ]
    }
@@ -1784,8 +1872,8 @@
     "name": "Ganglio obturador 1",
     "c": [
      0.035,
-     0.042,
-     0.01
+     0.043,
+     0.0085
     ],
     "r": 0.0045
    },
@@ -1793,8 +1881,8 @@
     "name": "Ganglio obturador 2",
     "c": [
      0.06,
-     0.046,
-     0.009
+     0.047,
+     0.008
     ],
     "r": 0.004
    },
@@ -1802,8 +1890,8 @@
     "name": "Ganglio iliaco ext.",
     "c": [
      0.075,
-     0.02,
-     0.016
+     0.026,
+     0.015
     ],
     "r": 0.0035
    }

@@ -43,7 +43,7 @@ class TestGrasp(unittest.TestCase):
     def test_pipeline_grasp_on_critical(self):
         st = State(yaml.safe_load(open("config.yaml"))); st.mode = 2; T = st.transform(1280, 720)
         ure = next(s for s in st.modes[2].anatomy if s.name.startswith("Uréter"))
-        free, crit = T.to_px(0.45, 0.35), T.to_px(*ure.pts[2])
+        free, crit = T.to_px(-0.05, 0.32), T.to_px(*ure.pts[2])  # punto libre lejos del nuevo trayecto del ureter
         now = 0.0
         for p, op in [(free, 50), (free, 0), (free, 50), (crit, 50), (crit, 0), (crit, 0)]:
             for _ in range(3):
