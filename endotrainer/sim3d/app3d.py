@@ -156,6 +156,9 @@ def shared_ascii(s):
     return "".join(c for c in unicodedata.normalize("NFKD", s) if not unicodedata.combining(c))
 
 
+PORT_REARM_S = 0.1   # APROXIMADO: tiempo sin contacto para contar un nuevo choque de ejes
+
+
 class Sim3D:
     def __init__(self, w=1280, h=720, preset="auto", backend_name=None, local_cfg=None, calib=None, verbose=True, procedure="pelvis"):
         self.c = proc_cfg(procedure); local_cfg = local_cfg or {}
@@ -172,7 +175,7 @@ class Sim3D:
             self.tissue = Tissue3D(self.c, self.preset)
         self.title = self.c.get("title", procedure)
         self.hints = list(self.c.get("hints", [])); self.hint_i = 0
-        self.port = self.c.get("port"); self.port_hits = 0; self.port_conflict_s = 0.0; self._port_in = False; self.port_min_mm = None
+        self.port = self.c.get("port"); self.port_hits = 0; self.port_conflict_s = 0.0; self._port_in = False; self._port_last_hit = -1e9; self.port_min_mm = None
         self.max_sub = self.tissue.substeps
         self.w, self.h = w, h
         self.renderer = LapRenderer(self.tissue, w, h, self.c, self.c["colors"])
@@ -320,7 +323,10 @@ class Sim3D:
                 self.port_hits += 1
                 self.tissue.events.append({"t": round(now - (self.t_start or 0), 2), "tipo": "choque_instrumentos"})
                 self.tissue.banner, self.tissue.banner_until = "CHOQUE DE INSTRUMENTOS EN EL PUERTO (cambia de plano)", self.tissue.t + 1.2
-        self._port_in = hit
+        if hit:
+            self._port_last_hit = now
+        # histeresis temporal: un roce que parpadea cuenta una vez; se re-arma tras PORT_REARM_S sin contacto
+        self._port_in = hit or (self._port_in and now - self._port_last_hit < PORT_REARM_S)
 
     def _adapt(self):
         """Calidad adaptativa: baja/sube subpasos segun el presupuesto de simulacion (ms)."""
