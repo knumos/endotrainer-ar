@@ -5,7 +5,7 @@ import os
 import sys
 import numpy as np
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from endotrainer.sim3d.app3d import proc_cfg  # noqa: E402
+from endotrainer.sim3d.app3d import PROCEDURES, engine_of, proc_cfg  # noqa: E402
 
 
 def _pts(P, n=60):
@@ -33,7 +33,7 @@ def conflicts(proc):
 
 
 if __name__ == "__main__":
-    for proc in sys.argv[1:] or ["pelvis", "vats", "tamis"]:
+    for proc in sys.argv[1:] or [p for p in PROCEDURES if engine_of(p) == "tissue"]:
         print("==", proc)
         for a, b, g, ok in clearances(proc):
             if g < 3e-3:

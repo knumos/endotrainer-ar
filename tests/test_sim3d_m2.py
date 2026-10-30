@@ -19,7 +19,8 @@ class TestAnatomia(unittest.TestCase):
             from check_anatomy3d import conflicts
         except Exception as e:      # numpy u otra dependencia ausente
             self.skipTest(str(e))
-        for proc in ("vats", "tamis"):     # pelvis: contactos de la v0.9 revisados aparte (bifurcaciones/cruces)
+        from endotrainer.sim3d.app3d import PROCEDURES, engine_of
+        for proc in [p for p in PROCEDURES if engine_of(p) == "tissue"]:
             self.assertEqual(conflicts(proc), [], proc)
 
     def test_procedimientos_y_json(self):

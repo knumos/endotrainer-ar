@@ -2480,6 +2480,20 @@
      "Libera los ganglios obturadores: respeta el nervio obturador en el fondo de la fosa.",
      "Libera el ganglio ilíaco externo entre arteria y vena.",
      "Revisa hemostasia: coagula los sangrados (pedal) antes de terminar."
+    ],
+    "contacts_intended": [
+     [
+      "A. iliaca externa",
+      "A. iliaca interna"
+     ],
+     [
+      "A. iliaca interna",
+      "Vasos obturadores"
+     ],
+     [
+      "Lig. umbilical medial",
+      "Ureter"
+     ]
     ]
    },
    "anastomosis": {
