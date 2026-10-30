@@ -111,3 +111,19 @@ class TestSesionYPasos(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             s = app3d.save_report(sim, d)
             self.assertIsNotNone(s); self.assertTrue(os.path.exists(os.path.join(d, "progreso.csv")))
+
+
+class TestRecurrente3D(unittest.TestCase):
+    def test_asa_bajo_el_cayado(self):
+        """El recurrente izq. pasa caudal al cayado, lo rodea por debajo y asciende por detras (z menor que el cayado)."""
+        from endotrainer.sim3d.app3d import proc_cfg
+        S = {s["name"]: s for s in proc_cfg("vats")["structures"]}
+        R = np.array(S["N. laríngeo recurrente izq."]["pts"]); A = np.array(S["Cayado aórtico"]["pts"])
+        y_bajo = A[:, 1].min() - S["Cayado aórtico"]["radius"]
+        self.assertLess(R[:, 1].min(), y_bajo)                       # pasa caudal al cayado
+        self.assertGreater(R[-1, 1], A[:, 1].max())                  # termina craneal al cayado
+        self.assertLess(R[-1, 2], A[:, 2].mean() - S["Cayado aórtico"]["radius"] * 0.9)   # asciende por detras
+        self.assertEqual(int(np.argmin(R[:, 1])) not in (0, len(R) - 1), True)
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "tools"))
+        from check_anatomy3d import conflicts
+        self.assertEqual(conflicts("vats"), [])

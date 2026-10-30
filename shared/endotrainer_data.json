@@ -2591,26 +2591,42 @@
       "radius": 0.0009,
       "pts": [
        [
-        0.004,
-        0.0465,
-        0.0012
+        0.0082,
+        0.05,
+        0.0133
        ],
        [
-        0.015,
-        0.0472,
-        0.0012
+        0.016,
+        0.0458,
+        0.0065
        ],
        [
         0.026,
-        0.0476,
-        0.0012
+        0.0448,
+        0.0008
        ],
        [
-        0.036,
-        0.047,
-        0.0012
+        0.0325,
+        0.0478,
+        -0.0055
+       ],
+       [
+        0.031,
+        0.057,
+        -0.0105
+       ],
+       [
+        0.027,
+        0.066,
+        -0.0115
+       ],
+       [
+        0.024,
+        0.076,
+        -0.011
        ]
-      ]
+      ],
+      "_nota": "Nace del vago a nivel del borde inferior del cayado, pasa caudal y por detras del lig. arterioso, rodea la concavidad del cayado por debajo y asciende por detras (surco traqueoesofagico). Trazado 3D APROXIMADO (Gray's Anatomy; Netter)."
      },
      {
       "name": "N. vago izq.",
@@ -2723,6 +2739,10 @@
      [
       "Bronquio principal izq.",
       "Arteria pulmonar"
+     ],
+     [
+      "N. laríngeo recurrente izq.",
+      "N. vago izq."
      ]
     ],
     "colors": {

@@ -23,7 +23,7 @@ No se incluye ningun video ni imagen con copyright en el entregable; las referen
 - Bronquio principal izquierdo: diametro ~11-12 mm, longitud ~48-52 mm (PLoS One, doi:10.1371/journal.pone.0123177; Eur Rev Med Pharmacol Sci, pp. 3351-3357). Pared ~0,8-1,4 mm (Radiopaedia); lobares ~1,5 mm.
 - Arteria pulmonar izquierda ~17,6-20 mm (doi:10.2399/ana.20.013; doi:10.1080/02841850701545755).
 - Cayado aortico ~26 mm; n. laringeo recurrente izquierdo ~1,75 mm; ligamento arterioso ~16 x 2,8 mm (PMC6682338).
-- Estaciones IASLC (Rusch 2009, arriba). Modelo: cayado apoyado en el suelo de la caja, el recurrente cruza la ventana aortopulmonar por debajo del ligamento (no rodea el cayado en 3D).
+- Estaciones IASLC (Rusch 2009, arriba). Modelo (v1.2.0): el recurrente nace del vago al borde inferior del cayado, pasa caudal y por detras del ligamento arterioso, rodea la concavidad del cayado y asciende por detras de el (surco traqueoesofagico), comprobado con tools/check_anatomy3d.py (holguras >= 0,8 mm). Recorrido clasico segun Gray's Anatomy y Netter; coordenadas APROXIMADO.
 ### TAMIS (escision local de espesor completo)
 - Margen lateral de 1 cm y espesor completo hasta la grasa perirrectal (SAGES TAMIS spotlight; PMC4593921; e-emj 2023.e26).
 - Grosor de pared rectal 2,57 mm (2,28-3,55) (doi:10.1159/000544043).
