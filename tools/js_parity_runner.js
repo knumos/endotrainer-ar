@@ -19,12 +19,17 @@ const st6 = C.structuresFor(data, 6);
 cases.dissection_path.forEach((p, i) => d.clear(p[0], p[1], 1000 + i * 0.25, data.dissection.radius));
 out.dissection = { metrics: d.metrics(st6, 1000 + cases.dissection_path.length * 0.25), exposure: Object.fromEntries(st6.map((s) => [s.name, d.exposure(s)])) };
 if (cases.grasp_seq) {
-  const g = new C.GraspMonitor(data.grasp); out.grasp = { states: [] };
+  const g = new C.GraspMonitor({ ...data.grasp, close_debounce_s: 0, occlusion_hold_s: 0 }); out.grasp = { states: [] };
   cases.grasp_seq.forEach((o, i) => { g.update({ izquierda: o }, {}, [], null, i * 0.1); out.grasp.states.push(g.state.izquierda); });
   out.grasp.report = g.report();
   // agarre sobre estructura critica con la misma Transform/anatomia
   const T = C.bevelTransform(1280, 720, 30, false, 1, data.optic.bevel_offset), A = C.structuresFor(data, 2), g2 = new C.GraspMonitor(data.grasp);
-  out.grasp.crit = cases.grasp_pts.map((p, i) => { g2.reset(); g2.update({ izquierda: 0.1 }, { izquierda: p }, A, T, 0); g2.update({ izquierda: 0.0 }, { izquierda: p }, A, T, 0.1); return g2.events[0].estructura_critica; });
+  out.grasp.crit = cases.grasp_pts.map((p, i) => { g2.reset(); g2.update({ izquierda: 0.1 }, { izquierda: p }, A, T, 0); g2.update({ izquierda: 0.0 }, { izquierda: p }, A, T, 0.1); g2.update({ izquierda: 0.0 }, { izquierda: p }, A, T, 0.2); return g2.events[0].estructura_critica; });
+}
+if (cases.grasp_db_seq) {
+  const g = new C.GraspMonitor(data.grasp); out.grasp_db = { states: [] };
+  cases.grasp_db_seq.forEach((o, i) => { g.update({ izquierda: o }, {}, [], null, i / 30); out.grasp_db.states.push(g.state.izquierda ?? null); });
+  out.grasp_db.report = g.report();
 }
 if (cases.tissue_seq) {
   const fatBox = (x, y) => x >= -0.6 && x <= 0.6 && y >= -0.6 && y <= 0.8;

@@ -67,6 +67,9 @@ class TestJsParity(unittest.TestCase):
         cases["dissection_path"] = cls.path
         from tests.test_grasp import HYST_SEQ
         cases["grasp_seq"] = HYST_SEQ
+        # antirrebote + oclusion con los valores por defecto (dt 33 ms): rebote corto, cierre real, perdida breve y larga
+        cls.db_seq = [0.08] * 3 + [0.02, 0.08] + [0.08] * 2 + [0.02] * 5 + [None] * 4 + [0.02] * 3 + [None] * 12 + [0.08] * 2
+        cases["grasp_db_seq"] = cls.db_seq
         Tg = bevel_transform(1280, 720, 30, False, 1.0, shared.data()["optic"]["bevel_offset"])
         cls.Tg = Tg
         cls.grasp_pts = [list(Tg.to_px_f(*p)) for s in modes[2].anatomy for p in s.pts] + rng.uniform([0, 0], [1280, 720], (30, 2)).tolist()
@@ -126,11 +129,21 @@ class TestJsParity(unittest.TestCase):
         self.assertEqual(g.report(), self.js["grasp"]["report"])
         A, crit = self.modes[2].anatomy, []
         for p in self.grasp_pts:
-            g2 = GraspMonitor({**shared.data()["grasp"], "close_debounce_s": 0.0})   # web aun sin antirrebote (pendiente)
-            g2.update({"izquierda": 0.1}, {"izquierda": p}, A, self.Tg, 0); g2.update({"izquierda": 0.0}, {"izquierda": p}, A, self.Tg, 0.1)
+            g2 = GraspMonitor(shared.data()["grasp"])   # valores por defecto compartidos (antirrebote 0,08 s: el cierre se confirma en el 3.er frame)
+            g2.update({"izquierda": 0.1}, {"izquierda": p}, A, self.Tg, 0); g2.update({"izquierda": 0.0}, {"izquierda": p}, A, self.Tg, 0.1); g2.update({"izquierda": 0.0}, {"izquierda": p}, A, self.Tg, 0.2)
             crit.append(g2.events[0]["estructura_critica"])
         self.assertEqual(crit, self.js["grasp"]["crit"])
         self.assertTrue(any(crit) and not all(crit))
+
+    def test_grasp_debounce_parity(self):
+        from endotrainer.core.grasp import GraspMonitor
+        g = GraspMonitor(shared.data()["grasp"]); st = []
+        for i, o in enumerate(self.db_seq):
+            g.update({"izquierda": o}, {}, [], None, i / 30); st.append(g.state["izquierda"])
+        self.assertEqual(st, self.js["grasp_db"]["states"])
+        self.assertEqual(g.report(), self.js["grasp_db"]["report"])
+        self.assertEqual(g.grasps["izquierda"], 1)   # el rebote de 1 frame no cuenta; la oclusion breve mantiene; la larga suelta (None)
+        self.assertIn(None, st)
 
     def test_suture_parity(self):
         from tests.test_suture import suture_seq, run_seq

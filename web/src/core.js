@@ -453,8 +453,11 @@
   /** Pinza ABIERTA/CERRADA con histeresis + agarres + 'pinza sobre estructura critica' (= core/grasp.py) */
   const OPEN = "ABIERTA", CLOSED = "CERRADA";
   class GraspMonitor {
-    constructor(cfg) { this.cfg = { ...cfg }; this.thr = {}; this.reset(); }
-    reset() { this.state = {}; this.opening = {}; this.grasps = {}; this.closedTime = {}; this.critical = 0; this.perStructure = {}; this.events = []; this.banner = null; this.bannerUntil = -1e9; this._last = null; }
+    constructor(cfg) { this.cfg = { ...cfg }; this.thr = {};
+      // antirrebote de cierre y retencion por oclusion (APROXIMADO; igual que endotrainer/core/grasp.py)
+      this.debounce = Math.max(0, Number(this.cfg.close_debounce_s ?? 0.08));
+      this.holdS = Math.min(0.3, Math.max(0, Number(this.cfg.occlusion_hold_s ?? 0.3))); this.reset(); }
+    reset() { this.state = {}; this.opening = {}; this.grasps = {}; this.closedTime = {}; this.critical = 0; this.perStructure = {}; this.events = []; this.banner = null; this.bannerUntil = -1e9; this._last = null; this._pending = {}; this._lostT0 = {}; this.holding = {}; }
     thresholds(h) { return this.thr[h] || [this.cfg.close_threshold, this.cfg.open_threshold]; }
     calibrate(closed, opened) {
       const out = {};
@@ -467,15 +470,26 @@
       const dt = this._last === null ? 0 : Math.max(0, now - this._last); this._last = now; const ev = [];
       for (const [hand, o] of Object.entries(openings)) {
         const prev = this.state[hand] ?? null; this.opening[hand] = o;
-        if (o == null) { this.state[hand] = null; continue; }
+        if (o == null) {
+          delete this._pending[hand]; if (!(hand in this._lostT0)) this._lostT0[hand] = now; const t0 = this._lostT0[hand];
+          if (prev === CLOSED && this.holdS > 0 && now - t0 < this.holdS) { this.holding[hand] = true; this.closedTime[hand] = (this.closedTime[hand] || 0) + dt; }
+          else { this.state[hand] = null; this.holding[hand] = false; }
+          continue;
+        }
+        delete this._lostT0[hand]; this.holding[hand] = false;
         const [c, op] = this.thresholds(hand);
         let nw = prev;
-        if (prev === null) nw = o < (c + op) / 2 ? CLOSED : OPEN; else if (prev === OPEN && o < c) nw = CLOSED; else if (prev === CLOSED && o > op) nw = OPEN;
+        if (prev === null) nw = o < (c + op) / 2 ? CLOSED : OPEN;
+        else if (prev === OPEN && (o < c || hand in this._pending)) {
+          if (o > op) { delete this._pending[hand]; nw = OPEN; }
+          else { if (!(hand in this._pending)) this._pending[hand] = now;
+            nw = now - this._pending[hand] >= this.debounce - 1e-9 ? CLOSED : OPEN; if (nw === CLOSED) delete this._pending[hand]; }
+        } else if (prev === CLOSED && o > op) nw = OPEN;
         if (prev === CLOSED && nw === CLOSED) this.closedTime[hand] = (this.closedTime[hand] || 0) + dt;
         if (prev === OPEN && nw === CLOSED) {
           this.grasps[hand] = (this.grasps[hand] || 0) + 1;
           let hit = null; const p = tips[hand];
-          if (p) { let best = null; for (const s of structures) if (s.critical) { const d = distancePx(s, p, T); if (!best || d < best[0]) best = [d, s.name]; }
+          if (p && T && structures && structures.length) { let best = null; for (const s of structures) if (s.critical) { const d = distancePx(s, p, T); if (!best || d < best[0]) best = [d, s.name]; }
             if (best && best[0] <= this.cfg.critical_distance * T.u) hit = best[1]; }
           if (hit) { this.critical++; this.perStructure[hit] = (this.perStructure[hit] || 0) + 1; this.banner = `PINZA SOBRE ESTRUCTURA CRÍTICA: ${hit}`; this.bannerUntil = now + this.cfg.banner_s; }
           const e = { t: Math.round(now * 100) / 100, mano: hand, estructura_critica: hit }; this.events.push(e); ev.push(e);

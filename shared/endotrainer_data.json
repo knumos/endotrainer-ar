@@ -1340,7 +1340,9 @@
   "banner_s": 2.0,
   "calib_close_frac": 0.35,
   "calib_open_frac": 0.65,
-  "calib_min_span": 0.02
+  "calib_min_span": 0.02,
+  "close_debounce_s": 0.08,
+  "occlusion_hold_s": 0.3
  },
  "tissue": {
   "enabled": true,

@@ -51,9 +51,15 @@ test("tracker mide la apertura de dos mordazas del mismo color", () => {
   assert.equal(t.opening.izquierda, 40); assert.deepEqual(tips.izquierda, [102, 82]);
 });
 test("histeresis de la pinza", () => {
-  const g = new C.GraspMonitor(data.grasp), seq = [0.08, 0.04, 0.03, 0.05, 0.07], out = [];
+  const g = new C.GraspMonitor({ ...data.grasp, close_debounce_s: 0, occlusion_hold_s: 0 }), seq = [0.08, 0.04, 0.03, 0.05, 0.07], out = [];
   seq.forEach((o, i) => { g.update({ izquierda: o }, {}, [], null, i); out.push(g.state.izquierda); });
   assert.deepEqual(out, ["ABIERTA", "ABIERTA", "CERRADA", "CERRADA", "ABIERTA"]); assert.equal(g.grasps.izquierda, 1);
+});
+test("antirrebote 80 ms y oclusion <= 300 ms (valores por defecto)", () => {
+  const g = new C.GraspMonitor(data.grasp), at = (o, t) => { g.update({ izquierda: o }, {}, [], null, t); return g.state.izquierda; };
+  at(0.08, 0); assert.equal(at(0.02, 0.033), "ABIERTA"); assert.equal(at(0.08, 0.066), "ABIERTA");   // rebote de 1 frame
+  at(0.02, 0.1); at(0.02, 0.133); assert.equal(at(0.02, 0.2), "CERRADA"); assert.equal(g.grasps.izquierda, 1);
+  assert.equal(at(null, 0.3), "CERRADA"); assert.equal(at(null, 0.55), "CERRADA"); assert.equal(at(null, 0.61), null);  // tope 0,3 s
 });
 test("mascara de hilo violeta con apertura 3x3 elimina ruido de 1 px", () => {
   const w = 30, h = 20, px = new Uint8ClampedArray(w * h * 4);
