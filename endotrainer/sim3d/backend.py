@@ -3,6 +3,7 @@ ENDO_BACKEND=cuda|vulkan|cpu fuerza uno. Devuelve el nombre del backend realment
 import os, time
 
 _ACTIVE = None
+ERRORS = {}      # backend -> motivo del fallo (para --check / --selftest)
 
 
 def init(order=None, debug=False, verbose=True):
@@ -14,14 +15,16 @@ def init(order=None, debug=False, verbose=True):
     order = [forced] if forced else list(order or ["cuda", "vulkan", "cpu"])
     if "cpu" not in order:
         order.append("cpu")
-    errors = {}
+    errors = ERRORS; errors.clear()
     for name in order:
         arch = {"cuda": ti.cuda, "vulkan": ti.vulkan, "metal": ti.metal, "cpu": ti.cpu}[name]
         try:
             ti.reset()
             kw = {"cpu_max_num_threads": 1} if name == "cpu" and os.environ.get("ENDO_SINGLE_THREAD") else {}
             ti.init(arch=arch, default_fp=ti.f32, offline_cache=True, log_level=ti.WARN, random_seed=1, **kw)
-            got = str(ti.lang.impl.current_cfg().arch).split(".")[-1]
+            got = str(ti.lang.impl.current_cfg().arch).split(".")[-1].lower()
+            if got.startswith("x64") or got.startswith("arm64"):
+                got = "cpu"
             if got != name and name != "cpu":      # Taichi cae a CPU en silencio si el arch no existe
                 errors[name] = f"no disponible (Taichi usa {got})"; continue
             _ACTIVE = name
@@ -51,3 +54,9 @@ def nvidia_info():
         return out or None
     except Exception:
         return None
+
+
+def describe():
+    """Texto claro en espanol del backend activo (CUDA = GPU NVIDIA nativa, Vulkan = GPU generica, CPU = sin GPU)."""
+    return {"cuda": "CUDA (GPU NVIDIA, optimo)", "vulkan": "Vulkan (GPU, sin CUDA)", "metal": "Metal (GPU Apple)",
+            "cpu": "CPU (SIN GPU: funcionara lento; revisa driver NVIDIA)"}.get(_ACTIVE, str(_ACTIVE))

@@ -52,11 +52,62 @@ def seg_seg_dist(p1, q1, p2, q2, n=24):
     return float(D[i, j]), A[i], B[j]
 
 
+PRESET_CACHE = "preset_medido.json"     # escrito por --check / --selftest (preset elegido por FPS medido en ESTA maquina)
+PRESET_LADDER = ["ultra", "alta", "media", "baja"]
+
+
+def _cache_key(active):
+    return f"{active}|{backend.nvidia_info() or 'sin-nvidia'}"
+
+
+def cached_preset(active, path=PRESET_CACHE):
+    try:
+        with open(path, encoding="utf-8") as f:
+            d = json.load(f)
+        if d.get("clave") == _cache_key(active) and d.get("preset") in PRESET_LADDER:
+            return d["preset"]
+    except Exception:
+        pass
+    return None
+
+
 def choose_preset(active, requested=None):
+    """Orden: preset pedido > preset medido en esta maquina (preset_medido.json) > tabla por backend."""
     c = cfg3d()
     if requested and requested != "auto":
         return requested
-    return c["auto_preset"].get(active, "baja")
+    return cached_preset(active) or c["auto_preset"].get(active, "baja")
+
+
+def pick_by_fps(results, target_ms):
+    """results: [(preset, frame_ms)] en orden de calidad descendente -> el mejor que cumple el objetivo (o el mas ligero)."""
+    for name, ms in results:
+        if ms is not None and ms <= target_ms:
+            return name
+    return results[-1][0] if results else "baja"
+
+
+def measure_preset(active, procedure="pelvis", target_fps=30, frames=45, path=PRESET_CACHE, log=print):
+    """Mide frame_ms real con escena sintetica bajando por PRESET_LADDER desde el preset de la tabla; guarda el elegido."""
+    start = PRESET_LADDER.index(cfg3d()["auto_preset"].get(active, "baja")) if cfg3d()["auto_preset"].get(active) in PRESET_LADDER else 3
+    target_ms = 1000.0 / target_fps; res = []
+    for name in PRESET_LADDER[start:]:
+        try:
+            b = bench(name, active, frames=frames, procedure=procedure); ms = b["frame_ms"]
+        except Exception as e:      # noqa
+            log(f"  preset {name}: ERROR {e!r}"[:200]); ms = None
+        res.append((name, ms))
+        log(f"  preset {name}: " + ("-" if ms is None else f"{ms:.1f} ms/frame ({1000 / ms:.0f} FPS)"))
+        if ms is not None and ms <= target_ms:
+            break
+    best = pick_by_fps(res, target_ms)
+    try:
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"clave": _cache_key(active), "preset": best, "medidas_ms": dict(res), "objetivo_fps": target_fps,
+                       "fecha": datetime.now().strftime("%Y-%m-%d %H:%M")}, f, indent=1)
+    except OSError:
+        pass
+    return best, res
 
 
 class HUD:

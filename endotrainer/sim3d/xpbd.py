@@ -38,8 +38,8 @@ class XPBDSolver:
         self.tip = ti.Vector.field(3, ti.f32, 2); self.tip_prev = ti.Vector.field(3, ti.f32, 2)
         self.tip_r = ti.field(ti.f32, 2)
         B = scene.blocks
-        self.cube_tets = ti.Vector.field(5, ti.i32, len(B["cube_tets"])); self.cube_tets.from_numpy(B["cube_tets"])
-        self.cs = ti.field(ti.i32, 9); self.cs.from_numpy(B["starts"])
+        self.cube_tets = ti.Vector.field(5, ti.i32, len(B["cube_tets"])); self.cube_tets.from_numpy(np.ascontiguousarray(B["cube_tets"], np.int32))
+        self.cs = ti.field(ti.i32, 9); self.cs.from_numpy(np.ascontiguousarray(B["starts"], np.int32))
         self.tet.from_numpy(scene.T.astype(np.int32)); self.Dmi.from_numpy(scene.Dm_inv.astype(np.float32))
         self.vol.from_numpy(scene.vol.astype(np.float32)); self.mu.from_numpy(scene.mu.astype(np.float32))
         self.lam.from_numpy(scene.lam.astype(np.float32))

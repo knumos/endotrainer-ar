@@ -7,3 +7,7 @@ screenshots/*
 out/
 *.mp4
 sessions/
+preset_medido.json
+informes/
+config.yaml.bak*
+.primer_uso_ok
