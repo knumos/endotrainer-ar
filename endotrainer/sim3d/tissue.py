@@ -247,7 +247,9 @@ class Tissue3D:
         ex = self.cfg["excision"]; S = self.ex; les = self.cfg["nodes"][0]
         c = np.asarray(les["c"]); r = les["r"]; P = self.cent0[sel]
         rho = np.linalg.norm(P[:, :2] - c[:2], axis=1) - r
-        m = float(np.linalg.norm(np.asarray(tip)[:2] - c[:2]) - r)      # margen = punta del cauterio al borde de la lesion
+        # margen = punto de contacto 3D del cauterio (coord. del modelo) al borde de la lesion en el plano mucoso:
+        # no depende de la optica 0/30 grados ni del horizonte (test TestMargen30)
+        m = float(np.linalg.norm(np.asarray(tip)[:2] - c[:2]) - r)
         S["margin_min"] = m if S["margin_min"] is None else min(S["margin_min"], m)
         if m < ex["margin_m"] - 0.002 and now - S["_last"] > 1.0:
             S["close"] += 1; S["_last"] = now

@@ -127,3 +127,20 @@ class TestRecurrente3D(unittest.TestCase):
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "tools"))
         from check_anatomy3d import conflicts
         self.assertEqual(conflicts("vats"), [])
+
+
+class TestMargen30(unittest.TestCase):
+    def test_margen_independiente_de_la_optica(self):
+        """Mismo corte visto con 0 y 30 grados (rayo oblicuo) -> mismo margen medido sobre el tejido cortado."""
+        from endotrainer.sim3d.tissue import Tissue3D
+        c = app3d.proc_cfg("tamis"); les = c["nodes"][0]; cx, cy = les["c"][:2]
+        x = cx + les["r"] + c["excision"]["margin_m"]; out = []
+        zs = Tissue3D(c, "baja").surface_point(np.array([x, cy, 0.2]), np.array([0, 0, -1.0]))[2]   # mucosa
+        for d in (np.array([0, 0, -1.0]), np.array([-np.sin(np.pi / 6), 0, -np.cos(np.pi / 6)])):
+            T = Tissue3D(c, "baja")
+            o = np.array([x, cy, zs]) - 0.2 * d
+            p = T.surface_point(o, d)
+            T.step(1 / 20, {"izquierda": {"pos": p, "jaw": 0.0, "cautery": True}}, 1.0)
+            out.append(T.excision_report()["margen_lateral_min_mm"])
+        self.assertIsNotNone(out[0]); self.assertAlmostEqual(out[0], out[1], delta=1.0)
+        self.assertGreater(out[0], 8.0)
