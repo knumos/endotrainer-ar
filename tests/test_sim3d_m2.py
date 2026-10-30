@@ -157,3 +157,17 @@ class TestColoresTejido(unittest.TestCase):
         self.assertTrue(np.isclose(cB[ext], cart, atol=1e-3).all(1).any())     # anillos
         self.assertTrue(np.isclose(cB[ext], memb, atol=1e-3).all(1).any())     # pared membranosa
         self.assertFalse(np.isclose(cI, cart, atol=1e-3).all(1).any())         # el intestino no tiene cartilago
+
+
+class TestRectoTubular(unittest.TestCase):
+    def test_canal_estable(self):
+        from endotrainer.sim3d.tissue import Tissue3D
+        T = Tissue3D(app3d.proc_cfg("tamis"), "baja"); X0 = T.scene.X.copy()
+        self.assertGreater(np.ptp(X0[:, 2]), 0.025)                       # pared curvada (canal), no losa plana
+        for i in range(60):
+            T.step(1 / 30, {}, i / 30)
+        X = T.positions(); self.assertTrue(np.isfinite(X).all())
+        d = np.linalg.norm(X - X0, axis=1); les = np.asarray(app3d.proc_cfg("tamis")["nodes"][0]["c"])
+        near = np.linalg.norm(X0[:, :2] - les[:2], axis=1) < 0.02
+        self.assertLess(np.percentile(d, 95), 0.01)                        # igual que la losa plana (~7 mm, bordes libres)
+        self.assertLess(np.median(d[near]), 0.0025)                        # zona de la lesion: no se aplana ni colapsa

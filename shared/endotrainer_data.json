@@ -2912,7 +2912,13 @@
      "Pared anterior: cuidado, por delante está la próstata/vagina (zona roja).",
      "Libera la pieza manteniendo el margen y comprueba el lecho.",
      "Cierra el defecto (si el modo lo ofrece) con sutura transversal."
-    ]
+    ],
+    "tubular": {
+     "lumen_r_m": 0.04,
+     "axis_x_m": 0.05,
+     "surface_z_m": 0.014,
+     "_nota": "Recto distendido por el neumorrecto (~8 cm de diametro con insuflacion 10-15 mmHg) visto desde la luz: pared posterior como canal concavo. Radio APROXIMADO."
+    }
    },
    "uniportal": {
     "title": "VATS uniportal · sleeve bronquial (sutura continua, pared membranosa primero)",

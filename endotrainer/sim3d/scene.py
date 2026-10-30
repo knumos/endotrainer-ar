@@ -121,6 +121,14 @@ class Scene:
         edge = (self.X[:, 0] < 1e-9) | (self.X[:, 0] > W - 1e-9) | (self.X[:, 1] < 1e-9) | (self.X[:, 1] > H - 1e-9)
         self.pinned = zb | (edge & (self.X[:, 2] < 0.5 * cfg["fat_thickness_m"]))
         self.inv_mass = np.where(self.pinned, 0.0, 1.0 / np.maximum(mass, 1e-12))
+        # luz tubular (TAMIS): la pared se curva como un canal concavo hacia la optica (vista desde la luz rectal).
+        # Isometrico en el eje x = cx (lesion); el reposo (Dm_inv, vol) se recalcula en la forma curvada.
+        tub = cfg.get("tubular")
+        if tub:
+            self.X = bend_tubular(self.X, tub)
+            for st in self.structures:
+                st["pts"] = bend_tubular(st["pts"], tub)
+            D = self._Ds(self.X); self.vol = np.linalg.det(D) / 6.0; self.Dm_inv = np.linalg.inv(D)
         # colores por bloque: cubos con la misma paridad (i%2,j%2,k%2) no comparten vertices -> 8 colores;
         # un hilo resuelve en serie los <=5 tets de su cubo (Gauss-Seidel paralelo, determinista)
         nc = len(self.cube_class)
@@ -139,6 +147,14 @@ class Scene:
     @property
     def n_tets(self):
         return len(self.T)
+
+
+def bend_tubular(X, tub):
+    """(x,y,z) plano -> canal de radio R (centro de curvatura sobre la pared, eje paralelo a y)."""
+    X = np.array(X, float); R = float(tub["lumen_r_m"]); cx = float(tub.get("axis_x_m", 0.05)); z0 = float(tub.get("surface_z_m", 0.0))
+    phi = (X[:, 0] - cx) / R; rho = R + (z0 - X[:, 2])         # superficie (z=z0) a radio R, la grasa hacia fuera
+    out = X.copy(); out[:, 0] = cx + rho * np.sin(phi); out[:, 2] = z0 + R - rho * np.cos(phi)
+    return out
 
 
 def color_tets(T, n_verts):
