@@ -23,7 +23,9 @@ def build():
     data = json.loads(read(DATA))
     html = read(os.path.join(SRC, "template.html"))
     for key, val in (("VERSION", data["version"]), ("CSS", read(os.path.join(SRC, "style.css"))),
-                     ("CORE", read(os.path.join(SRC, "core.js"))), ("APP", read(os.path.join(SRC, "app.js"))),
+                     ("CORE", read(os.path.join(SRC, "core.js"))),
+                     ("THREE", read(os.path.join(ROOT, "web", "vendor", "three.min.js")).replace("</script", "<\\/script")),
+                     ("SIM3D", read(os.path.join(SRC, "sim3d.js"))), ("VIEW3D", read(os.path.join(SRC, "view3d.js"))), ("APP", read(os.path.join(SRC, "app.js"))),
                      ("DATA", embedded_json(data))):
         html = html.replace("{{" + key + "}}", val)
     return html

@@ -22,6 +22,42 @@ window.EndoApp = function () {
   };
   const modes = {}; const anatomy = {};
   for (const m of DATA.modes) { modes[m.id] = m; st.steps[m.id] = 0; anatomy[m.id] = C.structuresFor(DATA, m.id); }
+  // ---------------- 3D (modo 7, solo web) ----------------
+  const S3 = window.EndoSim3D, C3 = DATA.sim3d;
+  if (C3 && S3) { modes[7] = C3.mode; st.steps[7] = 0; anatomy[7] = C.structuresFor(DATA, 6); }
+  let sim3 = null, view3 = null; const perf3 = { sim: [], render: [], frame: [] };
+  const REG_KEY = "endotrainer_reg3d_v1";
+  st.reg = { manual: C3 ? JSON.parse(JSON.stringify(C3.manual_corners_default)) : null, det: null, lost: 999, src: "manual", place: false, useMarkers: true, cal: false,
+    range: C3 ? { lower: C3.markers.lower, upper: C3.markers.upper } : null, H: null, Hi: null, pose: null, blobs: 0 };
+  try { const r = JSON.parse(localStorage.getItem(REG_KEY)); if (r && r.manual) st.reg.manual = r.manual; if (r && r.range) st.reg.range = r.range; } catch (e) {}
+  const saveReg = () => { try { localStorage.setItem(REG_KEY, JSON.stringify({ manual: st.reg.manual, range: st.reg.range })); } catch (e) {} };
+  const quality = C3 && S3 ? new S3.AdaptiveQuality(C3.quality_levels, C3.budget_ms.sim + C3.budget_ms.render) : null;
+  st.demoMarkers = true; st.forceQuality = null;
+  function ensure3d() {
+    if (!sim3) sim3 = new S3.SoftBody3D(C3, anatomy[7], DATA.dissection.target);
+    if (!view3 && window.THREE) { try { view3 = window.EndoView3D(DATA, sim3); } catch (e) { view3 = { available: () => false, error: () => String(e) }; } }
+    return sim3;
+  }
+  function demoPadCorners() { const T0 = C.bevelTransform(W, H, 0, false, 1, st.bevelOffset); return C3.manual_corners_default.map((p) => T0.toPxF(p[0], p[1])); }
+  function register3d(T) {
+    const g = st.reg, pad = S3.rectCorners(C3.markers.pad_rect);
+    if (g.useMarkers) {
+      sctx.drawImage(disp, 0, 0, small.width, small.height);
+      const f = W / small.width, bl = S3.colorBlobs(sctx.getImageData(0, 0, small.width, small.height).data, small.width, small.height, g.range, C3.markers.min_area / (f * f) * 4, C.rgbToHsvCv);
+      g.blobs = bl.length;
+      if (bl.length >= 4) {
+        const c = S3.orderCorners(bl.slice(0, 4).map((b) => [(b.x + 0.5) * f, (b.y + 0.5) * f])), a = C3.markers.smoothing;
+        g.det = g.det && g.lost < C3.markers.lost_frames ? g.det.map((p, i) => [a * p[0] + (1 - a) * c[i][0], a * p[1] + (1 - a) * c[i][1]]) : c; g.lost = 0;
+      } else g.lost++;
+    } else g.lost = 999;
+    const useDet = g.det && g.lost < C3.markers.lost_frames;
+    g.src = useDet ? "marcas" : "manual";
+    const scr = useDet ? g.det : g.manual.map((p) => T.toPxF(p[0], p[1]));
+    g.screen = scr; g.H = S3.homography(pad, scr) || g.H; g.Hi = S3.invH(g.H);
+    // focal: estimada de la perspectiva de las 4 marcas si es fiable (0.4-3 x ancho), si no la de la configuracion
+    const fe = S3.focalFromH(g.H, W / 2, H / 2), f = fe && fe > 0.4 * W && fe < 3 * W ? fe : C3.focal_per_width * W;
+    g.fsm = g.fsm ? 0.8 * g.fsm + 0.2 * f : f; g.pose = { ...S3.poseFromH(g.H, g.fsm, W / 2, H / 2), f: g.fsm };
+  }
   const handName = (k) => (st.markers[k] && st.markers[k].label) || k;
   const handNames = () => Object.fromEntries(HANDS.map((k) => [k, handName(k)]));
   const newTracker = () => new C.ColorTracker(st.markers, { second_blob_min_ratio: DATA.grasp.second_blob_min_ratio });
@@ -106,6 +142,7 @@ window.EndoApp = function () {
     if (st.demoThread && st.demoThread.length > 1) { const b = DATA.suture.colors[st.threadColor].bgr_demo;
       c.strokeStyle = `rgb(${b[2]},${b[1]},${b[0]})`; c.lineWidth = Math.max(6, Math.trunc(W / 200)); c.lineJoin = "round";
       c.beginPath(); c.moveTo(...st.demoThread[0]); for (const p of st.demoThread.slice(1)) c.lineTo(...p); c.stroke(); }
+    if (st.mode === 7 && st.demoMarkers && C3) { c.fillStyle = "rgb(255,215,0)"; for (const p of demoPadCorners()) { c.beginPath(); c.arc(p[0], p[1], Math.max(8, W / 70), 0, 7); c.fill(); } }
     for (const [hand, p] of Object.entries(tips || {})) if (p) drawInstrument(c, [p[0], p[1]], hand, p[2]);
   }
 
@@ -220,6 +257,23 @@ window.EndoApp = function () {
       const pts = []; for (let i = -120; i <= 120; i += 8) pts.push(cv.T.pt(i, 20 + Math.trunc(25 * Math.sin(i * 0.04))));
       cv.polyline(pts, step === 2 || step === 3 ? "siguiente" : "trayectoria", 3);
       pts.filter((_, i) => i % 6 === 0).forEach((p) => cv.circle(p, 5, "objetivo"));
+    },
+    7(cv) {
+      cv.postFill.push((c) => {
+        const t0 = performance.now(), q = st.q3 || C3.quality_levels[0];
+        const img = view3 && view3.available() ? view3.render(st.reg.pose, W, H, q.pixel_ratio, Object.fromEntries(Object.entries(st.padTips || {}).map(([k, p]) => [k, p ? [p[0], p[1], grasp.state[k]] : null])), st.session.last ?? 0) : null;
+        if (img) c.drawImage(img, 0, 0, W, H);
+        else { c.fillStyle = "rgba(0,0,0,0.6)"; c.fillRect(0, H / 2 - 30, W, 60); c.fillStyle = "#fff"; c.font = `bold 18px ${FONT}`; c.textAlign = "center"; c.fillText("WebGL no disponible: usa el modo 6 (2D) " + (view3 && view3.error ? view3.error() || "" : ""), W / 2, H / 2 + 6); c.textAlign = "left"; }
+        const ms = performance.now() - t0; perf3.render.push(ms); if (perf3.render.length > 120) perf3.render.shift();
+        if (st.forceQuality === null) quality.push(avg(perf3.sim.slice(-1)) + ms);
+        // marcas / esquinas
+        const g = st.reg, P = g.screen || [];
+        c.lineWidth = 2; c.strokeStyle = g.src === "marcas" ? "rgba(80,255,120,0.9)" : st.reg.place ? "rgba(255,210,0,0.95)" : "rgba(255,255,255,0.35)";
+        c.beginPath(); P.forEach((p, i) => (i ? c.lineTo(...p) : c.moveTo(...p))); c.closePath(); c.stroke();
+        P.forEach((p) => { c.beginPath(); c.arc(p[0], p[1], st.reg.place ? 16 : 7, 0, 7); c.stroke(); });
+        if (sim3 && sim3.bannerUntil > (st.session.last ?? 0)) { c.fillStyle = "rgba(170,0,0,0.85)"; c.fillRect(0, 60, W, 44); c.fillStyle = "#fff"; c.font = `bold 22px ${FONT}`; c.textAlign = "center"; c.fillText(sim3.banner, W / 2, 90); c.textAlign = "left"; }
+        else if (sim3) { const tr = Math.max(0, ...Object.values(sim3.traction)); if (tr > C3.warn_traction) { c.fillStyle = "rgba(230,140,0,0.85)"; c.fillRect(0, 60, W, 40); c.fillStyle = "#000"; c.font = `bold 20px ${FONT}`; c.textAlign = "center"; c.fillText(`TRACCIÓN ALTA ${tr.toFixed(2)} (desgarro > ${C3.tear_threshold})`, W / 2, 87); c.textAlign = "left"; } }
+      });
     },
     6(cv) {
       const T = cv.T;
@@ -385,9 +439,23 @@ window.EndoApp = function () {
       const rec = suture.update(st.threadPts, st.steps[1], now);
       if (rec) { st.msg = suture.lastFeedback; toast(st.msg); if (DATA.suture.auto_advance && st.steps[1] + 1 < C.nSteps(m)) st.steps[1]++; }
     } else st.threadPts = null;
+    let atips = tips, padTips = null; st.padTips = null;
+    if (m && m.id === 7) {   // registro AR -> puntas en coords del pad -> puntas "virtuales" en px del modelo 2D (alertas/pinza coherentes con modo 6)
+      ensure3d(); register3d(T);
+      padTips = Object.fromEntries(Object.entries(tips).map(([k, p]) => [k, p ? S3.applyH(st.reg.Hi, p[0], p[1]) : null]));
+      st.padTips = padTips;
+      atips = Object.fromEntries(Object.entries(padTips).map(([k, p]) => [k, p ? T.toPx(p[0], p[1]) : null]));
+    }
     if (m) {
-      st.alerts.update(tips, anatomy[m.id], T, now, !!m.collision, handNames());
-      grasp.update(openings, tips, anatomy[m.id], T, now);
+      st.alerts.update(atips, anatomy[m.id], T, now, !!m.collision, handNames());
+      grasp.update(openings, atips, anatomy[m.id], T, now);
+      if (m.id === 7) {
+        const q = st.forceQuality !== null ? C3.quality_levels[st.forceQuality] : quality.q, t0 = performance.now();
+        st.q3 = q; st.f3 = (st.f3 || 0) + 1;
+        if (st.f3 % q.sim_every === 0) for (const e of sim3.step(padTips, { ...grasp.state }, now, q.iterations)) toast(sim3.banner);
+        for (const s of anatomy[7]) if (s.kind === "ganglio") { const i = sim3.nodes.findIndex((n) => n.name === s.name); if (i >= 0) { const p = sim3.nodePos(i); s.pts = [[p[0], p[1]]]; } }
+        perf3.sim.push(performance.now() - t0); if (perf3.sim.length > 120) perf3.sim.shift();
+      }
       const want = { closed: C.CLOSED, open: C.OPEN }[DATA.dissection.require_jaw || "any"];
       if (m.id === 6) for (const [k, p] of Object.entries(tips)) if (p && (!want || grasp.state[k] === want)) {
         const n = T.toNorm(p[0], p[1]), [mx, my, r] = diss.clear(n[0], n[1], now, DATA.dissection.radius);
@@ -415,13 +483,19 @@ window.EndoApp = function () {
     const cv = new Layered(T); let metrics = null;
     if (m) {
       SCHEMA[m.id](cv, m, st.steps[m.id]);
-      for (const s of anatomy[m.id]) { const vis = m.id === 6 ? diss.exposure(s) > DATA.dissection.label_visible_fraction : true; drawStructure(cv, s, st.alerts.levels[s.name] || 0, vis, vis); }
+      if (m.id === 7) for (const s of anatomy[7]) { const lv = st.alerts.levels[s.name] || 0, lp = C.labelPoint(s, T), n = T.toNorm(lp[0], lp[1]), q = S3.applyH(st.reg.H, n[0], n[1]);
+        if (s.kind !== "ganglio" || sim3.exposure(sim3.nodes.findIndex((x) => x.name === s.name)) >= C3.node_exposed_fraction || lv) cv.text(s.name + (lv === 2 ? " ⚠" : ""), q, lv === 2 ? "peligro" : lv ? "objetivo" : "texto", 14, true, "lm"); }
+      else for (const s of anatomy[m.id]) { const vis = m.id === 6 ? diss.exposure(s) > DATA.dissection.label_visible_fraction : true; drawStructure(cv, s, st.alerts.levels[s.name] || 0, vis, vis); }
       const a = st.alerts;
       metrics = [`Invasiones: ${a.invasions}` + (m.collision ? ` · Choques: ${a.collisions}` : "")];
       for (const [k, v] of Object.entries(a.perStructure)) metrics.push(`  ${k}: ${v}`);
       if (Object.keys(st.path).length) metrics.push("Recorrido " + Object.entries(st.path).map(([k, v]) => `${handName(k)} ${v.toFixed(2)}`).join(" · "));
       if (Object.keys(grasp.grasps).length) metrics.push("Agarres " + Object.entries(grasp.grasps).map(([k, v]) => `${handName(k)} ${v}`).join(" · ") + (Object.keys(grasp.closedTime).length ? " · cerrada " + Object.values(grasp.closedTime).map((v) => v.toFixed(1) + "s").join(" · ") : ""));
       if (grasp.critical) metrics.push(`Pinza sobre crítica: ${grasp.critical}`);
+      if (m.id === 7) { const r = sim3.report(), tr = Math.max(0, ...Object.values(sim3.traction));
+        metrics.push(`Zona despejada: ${r.zona_objetivo_despejada_pct} % · Ganglios expuestos: ${r.ganglios_expuestos}/${r.ganglios_total}`,
+          `Tracciones: ${r.agarres_grasa} · ahora ${tr.toFixed(2)} / ${C3.tear_threshold} · Desgarros: ${r.desgarros} (junto a crítica ${r.desgarros_cerca_de_critica})`,
+          `Registro: ${st.reg.src === "marcas" ? "4 marcas" : "manual"} (${st.reg.blobs} manchas) · calidad ${st.q3.name} · 3D ${avg(perf3.sim).toFixed(1)}+${avg(perf3.render).toFixed(1)} ms`); }
       if (m.id === 6) { const d = diss.metrics(anatomy[6], now); metrics.push(`Zona despejada: ${d.zona_objetivo_despejada_pct} %`, `Ganglios expuestos: ${d.ganglios_expuestos}/${d.ganglios_total}`, `Tiempo: ${d.tiempo_s} s`);
         if (tissue) { const tj = tissue.report(); metrics.push(`Tracciones: ${tj.agarres_grasa} · máx ${tj.traccion_max.toFixed(2)} · Desgarros: ${tj.desgarros}`); } }
     }
@@ -448,6 +522,7 @@ window.EndoApp = function () {
     syncUi();
   }
   const mk1 = mk(1280, 720);
+  const avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0);
 
   let running = true;
   function loop(ts) {
@@ -491,8 +566,29 @@ window.EndoApp = function () {
         try { localStorage.setItem("endotrainer_jaw_thr_v1", JSON.stringify(grasp.thr)); } catch (e) {} } catch (e) { st.msg = e.message; } st.jawCal = null; }
     toast(st.msg);
   }
-  function resetCounters() { suture.reset(); grasp.reset(); st.alerts.reset(); st.path = {}; resetFat(); }
+  function resetCounters() { if (sim3) sim3.reset(); suture.reset(); grasp.reset(); st.alerts.reset(); st.path = {}; resetFat(); }
   function toCanvas(ev) { const r = canvas.getBoundingClientRect(); return [Math.round(((ev.clientX - r.left) / r.width) * W), Math.round(((ev.clientY - r.top) / r.height) * H)]; }
+  // colocacion manual del modelo 3D: arrastra una esquina, arrastra dentro para mover, pellizca para escalar/rotar
+  const ptrs = new Map(); let drag = null;
+  function placeAnchor() { const T = transform(); drag = { corners: st.reg.manual.map((q) => T.toPxF(q[0], q[1])), pts: new Map([...ptrs].map(([k, v]) => [k, [...v]])) };
+    if (ptrs.size === 1) { const p = [...ptrs.values()][0]; let best = -1, bd = 60 * (W / 1280); drag.corners.forEach((c, i) => { const d = Math.hypot(c[0] - p[0], c[1] - p[1]); if (d < bd) { bd = d; best = i; } }); drag.corner = best; } }
+  function placeDown(ev, p) { ptrs.set(ev.pointerId, p); placeAnchor(); }
+  function placeMove(ev, p) {
+    ptrs.set(ev.pointerId, p); if (!drag) return; const T = transform(), ids = [...drag.pts.keys()].filter((k) => ptrs.has(k)); let out;
+    if (ids.length >= 2) { const [a0, b0] = ids.slice(0, 2).map((k) => drag.pts.get(k)), [a1, b1] = ids.slice(0, 2).map((k) => ptrs.get(k));
+      const c0 = [(a0[0] + b0[0]) / 2, (a0[1] + b0[1]) / 2], c1 = [(a1[0] + b1[0]) / 2, (a1[1] + b1[1]) / 2];
+      const s = Math.hypot(b1[0] - a1[0], b1[1] - a1[1]) / Math.max(1, Math.hypot(b0[0] - a0[0], b0[1] - a0[1])), r = Math.atan2(b1[1] - a1[1], b1[0] - a1[0]) - Math.atan2(b0[1] - a0[1], b0[0] - a0[0]);
+      out = drag.corners.map(([x, y]) => { const dx = (x - c0[0]) * s, dy = (y - c0[1]) * s; return [c1[0] + dx * Math.cos(r) - dy * Math.sin(r), c1[1] + dx * Math.sin(r) + dy * Math.cos(r)]; }); }
+    else if (ids.length === 1) { const p0 = drag.pts.get(ids[0]), d = [p[0] - p0[0], p[1] - p0[1]];
+      out = drag.corners.map((c, i) => (drag.corner < 0 || drag.corner === i ? [c[0] + d[0], c[1] + d[1]] : c)); }
+    if (out) st.reg.manual = out.map((q) => T.toNorm(q[0], q[1]));
+  }
+  function calibrateMarkerAt(p) {
+    const x = Math.max(0, Math.min(W - 1, Math.round(p[0]))), y = Math.max(0, Math.min(H - 1, Math.round(p[1]))), k = 7;
+    const x0 = Math.max(0, x - k), y0 = Math.max(0, y - k), img = dctx.getImageData(x0, y0, Math.min(W, x + k + 1) - x0, Math.min(H, y + k + 1) - y0);
+    st.reg.range = C.hsvFromSample(img.data, img.width, img.height, x - x0, y - y0, k, 8, 70, 70); saveReg();
+    toast(`Marcas 3D calibradas: H ${st.reg.range.lower[0]}–${st.reg.range.upper[0]}`); return st.reg.range;
+  }
   function calibrateThreadAt(p) {
     const x = Math.max(0, Math.min(W - 1, Math.round(p[0]))), y = Math.max(0, Math.min(H - 1, Math.round(p[1]))), k = 7;
     const x0 = Math.max(0, x - k), y0 = Math.max(0, y - k), img = dctx.getImageData(x0, y0, Math.min(W, x + k + 1) - x0, Math.min(H, y + k + 1) - y0);
@@ -513,10 +609,12 @@ window.EndoApp = function () {
     ev.preventDefault(); const p = toCanvas(ev);
     if (st.calibrating) { calibrateAt(st.calibrating, p); st.calibrating = null; return; }
     if (st.threadCal) { calibrateThreadAt(p); st.threadCal = false; return; }
+    if (st.reg.cal) { calibrateMarkerAt(p); st.reg.cal = false; return; }
+    if (st.mode === 7 && st.reg.place) { placeDown(ev, p); canvas.setPointerCapture(ev.pointerId); return; }
     canvas.setPointerCapture(ev.pointerId); st.touchTip = p;
   });
-  canvas.addEventListener("pointermove", (ev) => { if (st.touchTip) { ev.preventDefault(); st.touchTip = toCanvas(ev); } });
-  const up = () => { st.touchTip = null; st.prevTips[st.touchHand] = null; };
+  canvas.addEventListener("pointermove", (ev) => { if (ptrs.has(ev.pointerId)) { ev.preventDefault(); placeMove(ev, toCanvas(ev)); return; } if (st.touchTip) { ev.preventDefault(); st.touchTip = toCanvas(ev); } });
+  const up = (ev) => { if (ev && ptrs.delete(ev.pointerId)) { placeAnchor(); saveReg(); return; } st.touchTip = null; st.prevTips[st.touchHand] = null; };
   canvas.addEventListener("pointerup", up); canvas.addEventListener("pointercancel", up);
   let toastT = null;
   function toast(msg) { const t = $("toast"); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => (t.hidden = true), 3500); }
@@ -530,7 +628,8 @@ window.EndoApp = function () {
       invasiones_total: st.alerts.invasions, invasiones_por_estructura: { ...st.alerts.perStructure }, colisiones_instrumentos: st.alerts.collisions,
       recorrido_por_mano_unidades: Object.fromEntries(Object.entries(st.path).map(([k, v]) => [k, Math.round(v * 100) / 100])),
       nota_recorrido: "unidades normalizadas (1.0 = media altura del campo); independiente de la resolución",
-      diseccion: { ...diss.metrics(anatomy[6], now), ...(tissue ? { tejido: tissue.report() } : {}) }, pinza: grasp.report(), sutura: suture.report(), bisel_deg: st.bevel, horizonte_bloqueado: st.lock };
+      diseccion: { ...diss.metrics(anatomy[6], now), ...(tissue ? { tejido: tissue.report() } : {}) }, pinza: grasp.report(), sutura: suture.report(), ...(sim3 ? { diseccion_3d: { ...sim3.report(), registro: st.reg.src, calidad: st.q3 ? st.q3.name : null,
+        ms_medio: { sim: Math.round(avg(perf3.sim) * 100) / 100, render: Math.round(avg(perf3.render) * 100) / 100 } } } : {}), bisel_deg: st.bevel, horizonte_bloqueado: st.lock };
   }
   function summaryCanvas(rep) {
     const pw = Math.trunc(W * 0.42), out = mk(W + pw, H), c = out.getContext("2d"), s = Math.min(W / 1280, H / 720), sc = (v) => Math.max(1, Math.round(v * s));
@@ -540,6 +639,7 @@ window.EndoApp = function () {
     lines.push([`Choques de instrumentos: ${rep.colisiones_instrumentos}`, 16, true]);
     lines.push([`Agarres: ${Object.entries(rep.pinza.agarres_por_mano).map(([k, v]) => k + " " + v).join(", ") || 0}`, 15, false], [`Pinza sobre estructura crítica: ${rep.pinza.pinza_sobre_critica_total}`, 15, true]);
     if (rep.sutura.puntos_hechos) lines.push([`Sutura: ${rep.sutura.puntos_hechos}/${rep.sutura.puntos_total} puntos · espaciado CV ${rep.sutura.espaciado_cv}`, 15, true], [`Tensión: ${Object.entries(rep.sutura.tension).map(([k, v]) => k + " " + v).join(", ") || "-"}`, 15, false]);
+    if (rep.diseccion_3d) { const e = rep.diseccion_3d; lines.push([`Disección 3D: despejada ${e.zona_objetivo_despejada_pct} % · ganglios ${e.ganglios_expuestos}/${e.ganglios_total}`, 15, true], [`Tracción máx ${e.traccion_max} · desgarros ${e.desgarros} (junto a crítica ${e.desgarros_cerca_de_critica}) · sangrados ${e.sangrados_menores}`, 15, false]); }
     for (const [k, v] of Object.entries(rep.recorrido_por_mano_unidades)) lines.push([`Recorrido ${k}: ${v}`, 15, false]);
     const d = rep.diseccion; lines.push(["", 8, false], ["Disección linfática", 16, true], [`Zona objetivo despejada: ${d.zona_objetivo_despejada_pct} %`, 15, false], [`Ganglios expuestos: ${d.ganglios_expuestos}/${d.ganglios_total}`, 15, false], [`Tiempo: ${d.tiempo_s} s`, 15, false]);
     let y = sc(24); c.textBaseline = "top"; c.fillStyle = "#fff";
@@ -557,7 +657,7 @@ window.EndoApp = function () {
   // ---------------- barra de controles ----------------
   function buildUi() {
     const mb = $("modes");
-    mb.innerHTML = '<button data-mode="0" title="Sin overlay (0)">Off</button>' + DATA.modes.map((m) => `<button data-mode="${m.id}" title="${m.title} (${m.id})"><b>${m.id}</b> ${m.name}</button>`).join("");
+    mb.innerHTML = '<button data-mode="0" title="Sin overlay (0)">Off</button>' + [...DATA.modes, ...(modes[7] ? [modes[7]] : [])].map((m) => `<button data-mode="${m.id}" title="${m.title} (${m.id})"><b>${m.id}</b> ${m.name}</button>`).join("");
     mb.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => setMode(+b.dataset.mode)));
     const on = (id, f) => $(id).addEventListener("click", f);
     on("prev", () => step(-1)); on("next", () => step(1));
@@ -565,6 +665,10 @@ window.EndoApp = function () {
     on("bevm", () => (st.bevel -= st.bevelStep)); on("bevp", () => (st.bevel += st.bevelStep)); on("bev0", () => (st.bevel = 0));
     on("lock", () => (st.lock = !st.lock));
     on("track", () => (st.tracking = !st.tracking));
+    on("place3d", () => { st.reg.place = !st.reg.place; if (st.reg.place) toast("Colocar 3D: arrastra esquinas, mueve o pellizca. Vuelve a pulsar para terminar."); });
+    on("markers3d", () => { st.reg.useMarkers = !st.reg.useMarkers; });
+    on("cal3d", () => (st.reg.cal = !st.reg.cal));
+    on("reset3d", () => { st.reg.manual = JSON.parse(JSON.stringify(C3.manual_corners_default)); saveReg(); });
     on("thread", () => { const ks = Object.keys(st.threadRanges); st.threadColor = ks[(ks.indexOf(st.threadColor) + 1) % ks.length]; });
     on("threadcal", () => (st.threadCal = !st.threadCal));
     on("jaw", () => (st.fingerJawClosed = !st.fingerJawClosed)); on("jawcal", jawCalStep);
@@ -579,13 +683,14 @@ window.EndoApp = function () {
     window.addEventListener("keydown", (e) => {
       if (e.target.tagName === "SELECT" || e.target.tagName === "INPUT") return;
       const k = e.key;
-      if (/^[0-6]$/.test(k)) setMode(+k);
+      if (/^[0-7]$/.test(k) && modes[+k] !== undefined || k === "0") setMode(+k);
       else if (k === "n") step(1); else if (k === "b") step(-1); else if (k === "h") st.showLegend = !st.showLegend;
       else if (k === "[") st.bevel -= st.bevelStep; else if (k === "]") st.bevel += st.bevelStep; else if (k === "r") st.bevel = 0;
       else if (k === "l") st.lock = !st.lock; else if (k === "t") st.tracking = !st.tracking; else if (k === "c") resetCounters();
       else if (k === "e") saveSession(); else if (k === "+" || k === "=") st.alpha = Math.min(0.9, st.alpha + 0.05); else if (k === "-") st.alpha = Math.max(0.05, st.alpha - 0.05);
       else if (k === "v") st.threadCal = !st.threadCal; else if (k === "o") $("thread").click();
       else if (k === "g") st.fingerJawClosed = !st.fingerJawClosed; else if (k === "j") jawCalStep();
+      else if (k === "p" && st.mode === 7) $("place3d").click();
       else if (k === "k") st.calibrating = st.calibrating ? null : "izquierda";
     });
   }
@@ -598,6 +703,9 @@ window.EndoApp = function () {
     $("hand").textContent = `Dedo: ${handName(st.touchHand)}`;
     $("jaw").textContent = st.fingerJawClosed ? "Pinza dedo: CERRADA" : "Pinza dedo: abierta"; $("jaw").classList.toggle("on", st.fingerJawClosed);
     $("jawcal").classList.toggle("on", st.jawCal !== null);
+    $("place3d").classList.toggle("on", st.reg.place); $("markers3d").classList.toggle("on", st.reg.useMarkers); $("cal3d").classList.toggle("on", st.reg.cal);
+    $("markers3d").textContent = st.reg.useMarkers ? `Marcas 3D: ${st.reg.src === "marcas" ? "OK" : "buscando"}` : "Marcas 3D: off";
+    document.querySelectorAll(".only3d").forEach((b) => (b.hidden = st.mode !== 7));
     $("thread").textContent = `Hilo: ${st.threadColor}`; $("threadcal").classList.toggle("on", st.threadCal);
     $("calL").classList.toggle("on", st.calibrating === "izquierda"); $("calR").classList.toggle("on", st.calibrating === "derecha");
     $("bevval").textContent = `${st.bevel >= 0 ? "+" : ""}${st.bevel}°`;
@@ -607,9 +715,11 @@ window.EndoApp = function () {
 
   // ---------------- API para pruebas (playwright) ----------------
   window.endo = {
+    padToNorm(x, y) { const T = transform(); if (!st.reg.H) register3d(T); const q = S3.applyH(st.reg.H, x, y); return T.toNorm(q[0], q[1]); },
+    tracker: () => tracker, sim3d: () => sim3, view3d: () => view3, perf3, quality, ensure3d,
     state: st, data: DATA, modes, anatomy, diss, grasp, tissue, tissueFrameMs, suture,
     setDemoThreadNorm(poly) { const T = transform(); st.demoThread = poly ? poly.map((p) => T.toPx(p[0], p[1])) : null; },
-    setMode, step, resetCounters, report, saveSession, calibrateAt,
+    setMode, step, resetCounters, report, saveSession, calibrateAt, calibrateMarkerAt, demoPadCorners,
     pause() { running = false; }, resume() { running = true; },
     /** dibuja instrumentos sinteticos con marcadores en estas posiciones normalizadas (o null) */
     setDemoTipsNorm(t) { const T = transform(); st.demoTips = t ? Object.fromEntries(Object.entries(t).map(([k, p]) => [k, p ? [...T.toPx(p[0], p[1]), p.length > 2 ? p[2] * T.u : 0] : null])) : null; },

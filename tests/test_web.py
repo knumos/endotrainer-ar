@@ -153,6 +153,20 @@ class TestJsParity(unittest.TestCase):
         self.assertEqual(t.report(), j["report"])
         np.testing.assert_allclose(t.disp_at(0.05, 0.25), j["dispAt"], atol=1e-9)
 
+    def test_sim3d_js_tests(self):
+        r = subprocess.run([NODE, "--test", os.path.join(ROOT, "tests", "js", "sim3d.test.js")], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout[-2000:])
+
+    def test_sim3d_config_and_bundle(self):
+        d = shared.data(); c = d["sim3d"]
+        self.assertEqual(c["mode"]["id"], 7); self.assertNotIn(7, [m["id"] for m in d["modes"]])   # Python no ve el modo 3D
+        nx, ny, nz = c["grid"]; self.assertTrue(1500 <= 5 * nx * ny * nz <= 3000)
+        self.assertLess(c["warn_traction"], c["tear_threshold"]); self.assertEqual(c["node_exposed_fraction"], d["dissection"]["node_exposed_fraction"])
+        self.assertEqual(c["require_jaw"], d["dissection"]["require_jaw"])
+        b = c["budget_ms"]; self.assertEqual(b["tracking"] + b["sim"] + b["render"] + b["margin"], b["frame"])
+        html = open(build_web.OUT, encoding="utf-8").read()
+        self.assertIn("Copyright 2010-2023 Three.js Authors", html); self.assertIn("EndoSim3D", html); self.assertNotIn("<script src", html)
+
     def test_js_unit_tests(self):
         r = subprocess.run([NODE, "--test", os.path.join(ROOT, "tests", "js", "core.test.js")], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout[-2000:])

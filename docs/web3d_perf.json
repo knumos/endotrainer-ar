@@ -1,0 +1,127 @@
+{
+ "seq": "ok",
+ "trac": {
+  "traccion": {
+   "izquierda": 0.13486500115151914
+  },
+  "agarres": 1,
+  "desgarros": 0
+ },
+ "tear": [
+  {
+   "t": 1001.86,
+   "mano": "izquierda",
+   "x": 0.15,
+   "y": 0.397,
+   "traccion": 0.253,
+   "tetraedros": 7,
+   "estructura_cercana": "N. obturador",
+   "dist_estructura": 0.063,
+   "cerca_estructura_critica": true
+  }
+ ],
+ "clear": {
+  "despejada": 11.3,
+  "ganglios": {
+   "Ganglio obturador 1": 0,
+   "Ganglio obturador 2": 1,
+   "Ganglio ilíaco ext.": 0
+  },
+  "retirados": 103
+ },
+ "report": {
+  "malla": {
+   "nodos": 832,
+   "tetraedros": 2700,
+   "aristas": 4053
+  },
+  "zona_objetivo_despejada_pct": 11.3,
+  "ganglios_expuestos": 1,
+  "ganglios_total": 3,
+  "exposicion_por_ganglio": {
+   "Ganglio obturador 1": 0,
+   "Ganglio obturador 2": 1,
+   "Ganglio ilíaco ext.": 0
+  },
+  "agarres_grasa": 1,
+  "traccion_max": 0.253,
+  "umbral_desgarro": 0.25,
+  "desgarros": 1,
+  "desgarros_cerca_de_critica": 1,
+  "eventos_desgarro": [
+   {
+    "t": 1001.86,
+    "mano": "izquierda",
+    "x": 0.15,
+    "y": 0.397,
+    "traccion": 0.253,
+    "tetraedros": 7,
+    "estructura_cercana": "N. obturador",
+    "dist_estructura": 0.063,
+    "cerca_estructura_critica": true
+   }
+  ],
+  "sangrados_menores": 1,
+  "tetraedros_retirados": 103,
+  "tiempo_s": 14.7,
+  "limites": "Simulacion 3D aproximada (PBD): rigidez, umbral de desgarro y sangrado no estan calibrados con tejido real.",
+  "registro": "marcas",
+  "calidad": "alta",
+  "ms_medio": {
+   "sim": 2.14,
+   "render": 0.51
+  }
+ },
+ "bevel": "manual",
+ "manual": "manual",
+ "perf": {
+  "cpu_x1_alta": {
+   "frame_ms": 60.7,
+   "frame_p95": 68.9,
+   "sim_ms": 2.1,
+   "render3d_ms": 0.6,
+   "nivel_final": "alta"
+  },
+  "cpu_x1_adaptativa": {
+   "frame_ms": 60.6,
+   "frame_p95": 65.8,
+   "sim_ms": 2,
+   "render3d_ms": 0.5,
+   "nivel_final": "alta"
+  },
+  "cpu_x4_alta": {
+   "frame_ms": 94.6,
+   "frame_p95": 108.4,
+   "sim_ms": 9.4,
+   "render3d_ms": 2.3,
+   "nivel_final": "alta"
+  },
+  "cpu_x4_adaptativa": {
+   "frame_ms": 80.6,
+   "frame_p95": 98.2,
+   "sim_ms": 2.4,
+   "render3d_ms": 2.4,
+   "nivel_final": "baja"
+  },
+  "cpu_x6_alta": {
+   "frame_ms": 106.7,
+   "frame_p95": 127.6,
+   "sim_ms": 12.3,
+   "render3d_ms": 3.4,
+   "nivel_final": "alta"
+  },
+  "cpu_x6_adaptativa": {
+   "frame_ms": 91.1,
+   "frame_p95": 104.5,
+   "sim_ms": 3.2,
+   "render3d_ms": 3.5,
+   "nivel_final": "baja"
+  }
+ },
+ "desglose_x1": {
+  "modo6_2d": 39.7,
+  "modo7": 54.4,
+  "modo7_sin_lectura_de_pixeles": 3.1
+ },
+ "errors": []
+}
