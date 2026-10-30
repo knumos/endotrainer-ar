@@ -189,12 +189,13 @@ class Sim3D:
         self.frame_ms = []; self.render_ms = []; self.t_start = None; self.last_pose_src = "virtual"
         self._slow = self._fast = 0
 
-    def setup_tracking(self, markers, tracking_cfg=None):
+    def setup_tracking(self, markers, tracking_cfg=None, grasp_cfg=None):
         from endotrainer.tracking.color_marker import ColorMarkerTracker
         from endotrainer.core.grasp import GraspMonitor
         t = tracking_cfg or {}
         self.tracker = ColorMarkerTracker(markers, t.get("min_area", 80), t.get("trail_len", 40), t.get("smoothing", 0.5), t.get("hold_frames", 5), one_euro=t.get("one_euro"))
-        self.grasp = GraspMonitor(shared.data()["grasp"])
+        self.grasp = GraspMonitor({**shared.data()["grasp"], **(grasp_cfg or {})})   # mismo merge que la app 2D
+        self._last_px = {}
 
     # ---------------------------------------------------------------- pose
     def pose(self, frame):
@@ -215,6 +216,7 @@ class Sim3D:
         if self.t_start is None:
             self.t_start = now
         R, tv = self.pose(raw)
+        scripted = bool(tips_px)
         tips_px = dict(tips_px or {}); jaws = dict(jaws or {}); cautery = dict(cautery or {})
         if self.tracker is not None and not tips_px:
             hu = self.h / 2
@@ -223,7 +225,10 @@ class Sim3D:
             openings = {k: (None if (self.tracker.opening.get(k) is None or tips.get(k) is None) else self.tracker.opening[k] / hu) for k in tips}
             self.grasp.update(openings, tips, [], None, now)
             for k, p in tips.items():
+                if p is None and self.grasp.holding.get(k) and k in self._last_px:
+                    p = self._last_px[k]               # oclusion breve con pinza cerrada: ultima posicion conocida
                 if p is not None:
+                    self._last_px[k] = p
                     tips_px[k] = p; jaws[k] = self.grasp.state.get(k)
                     cautery[k] = now < self.pedal_until and k == self.mouse["hand"]
         m = self.mouse
@@ -249,10 +254,14 @@ class Sim3D:
             if hand == m["hand"] and m["px"] is not None:
                 p = p + np.array([0, 0, m["lift"]])
             tools[hand] = {"pos": p, "jaw": jaws.get(hand), "cautery": bool(cautery.get(hand))}
+        step_tools = tools
+        if self.tracker is not None and not scripted and any(h not in tools for h in getattr(self.tissue, "grab", {})):
+            # marcador perdido (tras el tope de oclusion): soltar, nunca pegado (solo para la fisica; no se dibuja)
+            step_tools = {**tools, **{h: {"pos": None, "jaw": None, "cautery": False} for h in self.tissue.grab if h not in tools}}
         dt = 1.0 / 60.0
         if self.port:
             self._port_collide(tools, dt, now)
-        self.tissue.step(dt, tools, now - self.t_start)
+        self.tissue.step(dt, step_tools, now - self.t_start)
         self._adapt()
         r0 = time.perf_counter()
         draw_tools = [{"pos": tl["pos"] + (np.array([0, 0, self.c["grasp"]["lift_m"]]) if hand in self.tissue.grab else 0),
@@ -609,7 +618,7 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
     t = local_cfg.get("tracking", {})
     markers = {k: {**DEFAULT_MARKERS.get(k, {}), **v} for k, v in (t.get("markers") or DEFAULT_MARKERS).items()}
     if t.get("enabled", True):
-        sim.setup_tracking(markers, t)
+        sim.setup_tracking(markers, t, local_cfg.get("grasp"))
     nv = backend.nvidia_info()
     print(f"=== Endotrainer 3D v{__version__} · backend {sim.active} · preset {sim.preset} ({sim.tissue.scene.n_tets} tets) · GL {sim.renderer.info}")
     print(f"    GPU NVIDIA: {nv or 'no detectada (nvidia-smi)'}")
