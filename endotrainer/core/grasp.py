@@ -1,14 +1,21 @@
 """Estado de la pinza (ABIERTA / CERRADA) por mano a partir de la apertura de las mordazas, con histeresis.
 Metricas: agarres, tiempo cerrada y 'pinza sobre estructura critica' (cerrar con la punta dentro de la zona critica).
-Apertura en unidades normalizadas (1.0 = media altura del campo). Umbrales APROXIMADOS (shared JSON / calibracion)."""
+Apertura en unidades normalizadas (1.0 = media altura del campo). Umbrales APROXIMADOS (shared JSON / calibracion).
+Antirrebote temporal (close_debounce_s, APROXIMADO 0.08 s): el cierre se confirma tras ese tiempo sin reabrir (> umbral de apertura).
+Oclusion (occlusion_hold_s, APROXIMADO, tope 0.3 s): si se pierde el marcador con la pinza CERRADA, se mantiene CERRADA
+como mucho ese tiempo y luego pasa a None (sin dato) -> el tejido se suelta; nunca queda pegado. 0 = comportamiento v1.3.0."""
 
 OPEN, CLOSED = "ABIERTA", "CERRADA"
+DEBOUNCE_S = 0.08          # APROXIMADO (antirrebote de cierre)
+OCCLUSION_HOLD_S = 0.3     # APROXIMADO; tambien es el tope maximo permitido
 
 
 class GraspMonitor:
     def __init__(self, cfg):
         self.cfg = dict(cfg)
         self.thr = {}          # mano -> (cierre, apertura) tras calibrar
+        self.debounce = max(0.0, float(self.cfg.get("close_debounce_s", DEBOUNCE_S)))
+        self.hold_s = min(OCCLUSION_HOLD_S, max(0.0, float(self.cfg.get("occlusion_hold_s", OCCLUSION_HOLD_S))))
         self.reset()
 
     def reset(self):
@@ -16,6 +23,7 @@ class GraspMonitor:
         self.grasps, self.closed_time = {}, {}
         self.critical, self.per_structure, self.events = 0, {}, []
         self.banner, self.banner_until, self._last = None, -1e9, None
+        self._pending, self._lost_t0, self.holding = {}, {}, {}
 
     def thresholds(self, hand):
         return self.thr.get(hand, (self.cfg["close_threshold"], self.cfg["open_threshold"]))
@@ -42,13 +50,26 @@ class GraspMonitor:
             prev = self.state.get(hand)
             self.opening[hand] = o
             if o is None:
-                self.state[hand] = None
+                self._pending.pop(hand, None)
+                t0 = self._lost_t0.setdefault(hand, now)
+                if prev == CLOSED and self.hold_s > 0 and now - t0 < self.hold_s:
+                    self.holding[hand] = True        # oclusion breve: se mantiene el agarre
+                    self.closed_time[hand] = self.closed_time.get(hand, 0.0) + dt
+                else:
+                    self.state[hand] = None; self.holding[hand] = False
                 continue
+            self._lost_t0.pop(hand, None); self.holding[hand] = False
             c_thr, o_thr = self.thresholds(hand)
             if prev is None:
                 new = CLOSED if o < (c_thr + o_thr) / 2 else OPEN
-            elif prev == OPEN and o < c_thr:
-                new = CLOSED
+            elif prev == OPEN and (o < c_thr or hand in self._pending):
+                if o > o_thr:
+                    self._pending.pop(hand, None); new = OPEN
+                else:
+                    t0 = self._pending.setdefault(hand, now)
+                    new = CLOSED if now - t0 >= self.debounce - 1e-9 else OPEN
+                    if new == CLOSED:
+                        self._pending.pop(hand, None)
             elif prev == CLOSED and o > o_thr:
                 new = OPEN
             else:

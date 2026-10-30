@@ -10,10 +10,12 @@ from endotrainer.tracking import ColorMarkerTracker
 HYST_SEQ = [0.08, 0.05, 0.04, 0.03, 0.04, 0.05, 0.07, 0.05, 0.02, None, 0.02, 0.09]
 
 
-def hyst_states(seq):
-    g = GraspMonitor(shared.data()["grasp"]); out = []
+def hyst_states(seq, dt=0.1, **over):
+    # sin antirrebote ni retencion por oclusion = logica de histeresis v1.3.0 (umbrales sin cambios)
+    over = {"close_debounce_s": 0.0, "occlusion_hold_s": 0.0, **over}
+    g = GraspMonitor({**shared.data()["grasp"], **over}); out = []
     for i, o in enumerate(seq):
-        g.update({"izquierda": o}, {}, [], None, i * 0.1); out.append(g.state["izquierda"])
+        g.update({"izquierda": o}, {}, [], None, i * dt); out.append(g.state["izquierda"])
     return out, g
 
 
