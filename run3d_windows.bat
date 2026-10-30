@@ -96,7 +96,7 @@ if /i "%~1"=="--selftest" (
 if /i "%~1"=="--2d" ( "%VPY%" main.py & pause & exit /b 0 )
 
 REM ---- 4. Primer uso: asistente + diagnostico (solo la primera vez) ----
-if not exist ".primer_uso_ok" (
+if not exist ".primer_uso_ok" if "%~1"=="" (
   echo.
   echo === PRIMER USO: asistente de camara y colores, despues diagnostico ===
   "%VPY%" main3d.py --setup

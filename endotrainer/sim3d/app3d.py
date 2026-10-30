@@ -341,7 +341,7 @@ class Sim3D:
             lines.insert(4, f"Escisión: anillo marcado {ex['anillo_marcado_pct']:.0f}% · espesor completo {ex['espesor_completo_pct']:.0f}% · margen mín "
                             + ("-" if ex["margen_lateral_min_mm"] is None else f"{ex['margen_lateral_min_mm']:.0f} mm") + f" · avisos {ex['avisos_margen']}")
         if self.port:
-            lines.append(f"Puerto único: choques {self.port_hits} · conflicto {self.port_conflict_s:.1f} s · separación mín ejes {self.port_min_mm} mm")
+            lines.append(f"Puerto único: choques {self.port_hits} · conflicto {self.port_conflict_s:.1f} s · separación mín ejes {'-' if self.port_min_mm is None else self.port_min_mm} mm")
         for hand, tl in tools.items():
             lines.append(f"{hand}: {tl['jaw'] or '?'}{' + ENERGÍA' if tl['cautery'] else ''}" + (" · AGARRANDO" if hand in T.grab else ""))
         if worst and not hasattr(T, "hud_lines"):
@@ -556,12 +556,15 @@ def run_demo_anastomosis(outdir, w=1280, h=720, preset="auto", backend_name=None
     return sim, rep, shots
 
 
-def bench(preset="auto", backend_name=None, frames=180, w=1280, h=720, procedure="pelvis"):
+def bench(preset="auto", backend_name=None, frames=180, w=1280, h=720, procedure="pelvis", warmup=10):
     sim = Sim3D(w, h, preset, backend_name, verbose=False, procedure=procedure)
     sim.max_sub = sim.tissue.substeps   # sin adaptacion durante la medida
     sim._adapt = lambda: None
     R0, t0 = sim.scope.pose(); raw = synthetic_box_frame(sim, R0, t0, w, h)
-    for i in range(frames):
+    for i in range(warmup):                 # compilacion JIT de kernels / shaders fuera de la medida
+        sim.frame(raw, i / 60)
+    sim.frame_ms.clear(); sim.render_ms.clear(); sim.tissue.sim_ms.clear()
+    for i in range(warmup, warmup + frames):
         sim.frame(raw, i / 60)
     r = sim.report(); d = r[report_key(procedure)]
     return {"backend": sim.active, "preset": sim.preset, "tets": d["tets"], "subpasos": d["subpasos"],
