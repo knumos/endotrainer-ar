@@ -3978,7 +3978,7 @@
     "side": "izquierda",
     "fat_thickness_m": 0.024,
     "_mapa": "x = medial (aorta/AMI) -> lateral (colon descendente), y = craneal (ángulo esplénico) -> caudal (sigma), z hacia la óptica. APROXIMADO.",
-    "_fuentes": "D2 JSCCR = pericólicos (231, 241) + intermedios (232, 242; el 252 del tronco de la AMI también es intermedio y no se modela, simplificación); principales 253 en la raíz de la AMI = D3 (contexto). Nervios hipogástricos por debajo de la bifurcación aórtica (Gray's Anatomy). APROXIMADO.",
+    "_fuentes": "D2 JSCCR = pericólicos (231, 241) + intermedios (232, 242; el 252 del tronco de la AMI también es intermedio y no se modela, simplificación); principales 253 en la raíz de la AMI = D3 (contexto). Nervios hipogástricos por debajo de la bifurcación aórtica (Gray's Anatomy). APROXIMADO. D2 JSCCR = pericólicos + intermedios (232, 242, 252); D3 = además los principales (253, de la raíz de la AMI al origen de la cólica izquierda) (J Anus Rectum Colon 2019, PMC6845287).",
     "structures": [
      {
       "name": "Aorta",
@@ -4169,6 +4169,24 @@
         0.01
        ]
       ]
+     },
+     {
+      "name": "Flexura duodenoyeyunal (Treitz) / borde inferior del páncreas",
+      "kind": "nogo",
+      "critical": true,
+      "radius": 0.004,
+      "pts": [
+       [
+        0.028,
+        0.0,
+        0.012
+       ],
+       [
+        0.03,
+        0.008,
+        0.012
+       ]
+      ]
      }
     ],
     "nodes": [
@@ -4241,7 +4259,7 @@
     ],
     "hints": [
      "Abre el peritoneo medial bajo la AMI; identifica uréter izquierdo, gonadales y nervios hipogástricos (rojo).",
-     "Diseca la VMI y lígala a la altura de la cólica izquierda (o bajo el páncreas si se baja el ángulo).",
+     "Diseca la VMI lateral a la flexura duodenoyeyunal (Treitz): en D2 lígala a la altura de la cólica izquierda; si se moviliza el ángulo esplénico, en el borde inferior del páncreas.",
      "D2: liga cólica izquierda y sigmoideas con sus ganglios pericólicos e intermedios (231, 232, 241, 242), preservando el tronco de la AMI y la rectal superior.",
      "Plano de Toldt lateral sin lesionar uréter ni gonadales.",
      "Ángulo esplénico: tracción suave, lejos del polo inferior del bazo.",
