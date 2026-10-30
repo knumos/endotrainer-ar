@@ -3457,9 +3457,9 @@
         0.004
        ],
        [
-        0.09,
-        0.042,
-        0.006
+        0.076,
+        0.045,
+        0.014
        ]
       ]
      },
@@ -3488,14 +3488,19 @@
       "radius": 0.0012,
       "pts": [
        [
+        0.063,
+        0.012,
+        0.0105
+       ],
+       [
         0.058,
         0.035,
-        0.012
+        0.0145
        ],
        [
         0.058,
         0.07,
-        0.012
+        0.0145
        ]
       ]
      },
@@ -3556,6 +3561,15 @@
     ],
     "nodes": [
      {
+      "name": "Ganglio 106recR (recurrencial dcho.)",
+      "c": [
+       0.058,
+       0.01,
+       0.019
+      ],
+      "r": 0.003
+     },
+     {
       "name": "Ganglio 107 (subcarínico)",
       "c": [
        0.062,
@@ -3595,7 +3609,7 @@
      "Abre la pleura mediastínica a lo largo del esófago y moviliza de caudal a craneal.",
      "Ganglio 107: diseca bajo la carina sin energía junto al bronquio y la tráquea.",
      "Ganglios 108/110: en bloque con el esófago; no lesiones el conducto torácico (quilotórax) ni el pericardio.",
-     "Cerca del opérculo, sin energía junto al recurrente derecho (disfonía)."
+     "Cerca del opérculo: el recurrente derecho rodea la subclavia derecha y asciende en el surco traqueoesofágico; diseca el ganglio 106recR sin energía (disfonía)."
     ]
    },
    "ivor_anastomosis": {
