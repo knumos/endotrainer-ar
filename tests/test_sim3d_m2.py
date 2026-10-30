@@ -95,3 +95,16 @@ class TestNudoYPuerto(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(HAVE, "taichi no disponible")
+class TestSesionYPasos(unittest.TestCase):
+    def test_save_report_csv_y_pasos(self):
+        import tempfile, os
+        sim = app3d.Sim3D(320, 180, "test", "cpu", verbose=False, procedure="tamis")
+        R0, t0 = sim.scope.pose(); raw = app3d.synthetic_box_frame(sim, R0, t0, 320, 180)
+        out = sim.frame(raw, 0.0); sim.step_hint(+1); sim.step_hint(+99)
+        self.assertEqual(sim.hint_i, len(sim.hints) - 1)
+        with tempfile.TemporaryDirectory() as d:
+            s = app3d.save_report(sim, d)
+            self.assertIsNotNone(s); self.assertTrue(os.path.exists(os.path.join(d, "progreso.csv")))

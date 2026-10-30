@@ -2450,10 +2450,26 @@
    "_nota": "Sobrescrituras por procedimiento sobre sim3d_gpu (mezcla profunda). Geometria APROXIMADA, coherente con modes[] 2D y revisiones R1/R2. Fuentes en docs/REFERENCES.md.",
    "pelvis": {
     "title": "Linfadenectomía pélvica + disección",
-    "side": "derecha"
+    "side": "derecha",
+    "hints": [
+     "Expón el campo: tracción de la grasa con la pinza izquierda hacia medial.",
+     "Identifica el uréter y la A./V. ilíaca externa antes de disecar (zonas rojas).",
+     "Abre el peritoneo y diseca la grasa con energía en toques cortos, lejos de vasos y nervio.",
+     "Libera los ganglios obturadores: respeta el nervio obturador en el fondo de la fosa.",
+     "Libera el ganglio ilíaco externo entre arteria y vena.",
+     "Revisa hemostasia: coagula los sangrados (pedal) antes de terminar."
+    ]
    },
    "anastomosis": {
-    "title": "Anastomosis intestinal termino-terminal (delgado)"
+    "title": "Anastomosis intestinal termino-terminal (delgado)",
+    "hints": [
+     "Orienta los cabos: A a la izquierda, B a la derecha; borde mesentérico primero.",
+     "Punto 1 en el borde mesentérico: aguja perpendicular, 4 mm del borde, transmural.",
+     "Sale por la mucosa del cabo B a la misma distancia del borde.",
+     "Tracción del hilo suave en el eje: aproxima sin cortar el tejido.",
+     "Siguientes puntos cada 4-5 mm hasta completar el plan.",
+     "Nudo de cirujano 2-1-1 (tecla k) y comprueba la aposición."
+    ]
    },
    "anastomosis_colon": {
     "title": "Anastomosis termino-terminal (colon)",
@@ -2479,7 +2495,13 @@
       4.5,
       0.8
      ]
-    }
+    },
+    "hints": [
+     "Pared más gruesa (2,5 mm): asegura bocados transmurales.",
+     "Empieza por el borde mesentérico y avanza cada 4-5 mm.",
+     "Tensión moderada: el colon se corta antes con tracción brusca.",
+     "Cierra con nudo de cirujano 2-1-1 (tecla k)."
+    ]
    },
    "vats": {
     "title": "VATS izquierda · linfadenectomía mediastínica (4L, 7, 10L)",
@@ -2704,7 +2726,15 @@
       0.86,
       0.78
      ]
-    }
+    },
+    "hints": [
+     "Retrae el pulmón izquierdo y expón el hilio y el mediastino.",
+     "Identifica cayado aórtico, A. pulmonar, vago, frénico y recurrente (zonas rojas).",
+     "Estación 4L: diseca entre cayado y AP, medial al vago; cuidado con el recurrente bajo el ligamento arterioso.",
+     "Estación 7 (subcarínica): diseca por debajo de la carina, sin energía junto al bronquio.",
+     "Estación 10L: ganglios hiliares junto al bronquio principal izquierdo.",
+     "Revisa hemostasia y que no quede ganglio parcialmente expuesto."
+    ]
    },
    "tamis": {
     "title": "TAMIS · escisión de espesor completo (margen 1 cm)",
@@ -2836,7 +2866,15 @@
      "shaft_r_m": 0.0025,
      "scope_len_m": 0.06,
      "_nota": "Plataforma transanal ~4 cm: instrumentos casi paralelos (choque frecuente)."
-    }
+    },
+    "hints": [
+     "Expón la lesión con la óptica de 30°: gira el bisel para verla de frente.",
+     "Marca con energía un anillo a ≥ 10 mm de la lesión (sectores en verde).",
+     "Profundiza en todo el anillo hasta la grasa perirrectal (espesor completo).",
+     "Pared anterior: cuidado, por delante está la próstata/vagina (zona roja).",
+     "Libera la pieza manteniendo el margen y comprueba el lecho.",
+     "Cierra el defecto (si el modo lo ofrece) con sutura transversal."
+    ]
    },
    "uniportal": {
     "title": "VATS uniportal · sleeve bronquial (sutura continua, pared membranosa primero)",
@@ -2919,7 +2957,14 @@
      "shaft_r_m": 0.0025,
      "scope_len_m": 0.07,
      "_nota": "Incision unica ~4 cm (4.o EIC); optica en la parte posterior/superior, instrumentos por debajo."
-    }
+    },
+    "hints": [
+     "Coloca óptica arriba y los instrumentos abajo en el puerto único para no chocar.",
+     "Sleeve bronquial: empieza por la pared membranosa (posterior).",
+     "Puntos cada 4-5 mm, transmurales, sin desgarrar el cartílago.",
+     "Avanza hacia la pared cartilaginosa (anterior).",
+     "Tracción del hilo suave y nudo de cirujano 2-1-1 (tecla k)."
+    ]
    }
   }
  }

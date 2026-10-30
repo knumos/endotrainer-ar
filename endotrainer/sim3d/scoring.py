@@ -1,0 +1,128 @@
+"""Resumen pedagogico de una sesion 3D: metricas planas, puntuacion orientativa 0-100 (APROXIMADA, no validada) y
+consejos en espanol; se anade a sessions/progreso.csv (Excel en espanol: separador ';' y coma decimal, UTF-8 BOM)."""
+import csv, os
+import numpy as np
+
+COLUMNS = ["fecha", "procedimiento", "duracion_s", "puntuacion", "seguridad", "progreso", "alertas_criticas", "energia_cerca_critica",
+           "desgarros", "desgarros_junto_critica", "sangrados_sin_coagular", "grasa_retirada_pct", "ganglios_expuestos",
+           "anillo_marcado_pct", "espesor_completo_pct", "margen_min_mm", "avisos_margen", "cierre_defecto_puntos",
+           "puntos", "plan", "transmurales", "tension_max_N", "aposicion_mm", "nudo", "nudo_seguro", "hilo_roto",
+           "choques_puerto", "backend", "preset", "fps"]
+
+
+def summarize(rep):
+    """rep = Sim3D.report(). Devuelve dict con COLUMNS + 'consejos' (lista) + 'lineas' (texto de la pantalla final)."""
+    proc = rep.get("procedimiento", "?"); d = rep.get("diseccion_3d") or rep.get("anastomosis_3d") or {}
+    s = {k: "" for k in COLUMNS}; tips = []
+    s.update(fecha=rep.get("fecha", ""), procedimiento=proc, duracion_s=round(float(rep.get("duracion_s", 0)), 1),
+             backend=rep.get("backend", ""), preset=d.get("preset", ""),
+             fps=round(1000 / rep["frame_ms_medio"], 1) if rep.get("frame_ms_medio") else "")
+    pen = 0.0
+    if "diseccion_3d" in rep:
+        inv, th = d.get("invasiones_zona_critica", 0), d.get("energia_cerca_critica", 0)
+        tears, tc = d.get("desgarros", 0), d.get("desgarros_junto_a_critica", 0)
+        sb = d.get("sangrados", 0) - d.get("sangrados_coagulados", 0)
+        s.update(alertas_criticas=inv, energia_cerca_critica=th, desgarros=tears, desgarros_junto_critica=tc,
+                 sangrados_sin_coagular=sb, grasa_retirada_pct=d.get("grasa_retirada_pct", 0),
+                 ganglios_expuestos=len(d.get("ganglios_expuestos", {})))
+        pen += 12 * inv + 6 * th + 8 * tc + 2 * max(0, tears - tc) + 5 * sb
+        expo = list((d.get("exposicion_ganglios") or {}).values())
+        prog = 100 * float(np.mean(expo)) if expo else d.get("grasa_retirada_pct", 0)
+        ex = d.get("escision")
+        if ex:
+            s.update(anillo_marcado_pct=ex["anillo_marcado_pct"], espesor_completo_pct=ex["espesor_completo_pct"],
+                     margen_min_mm=ex["margen_lateral_min_mm"] if ex["margen_lateral_min_mm"] is not None else "", avisos_margen=ex["avisos_margen"])
+            prog = 0.3 * ex["anillo_marcado_pct"] + 0.5 * ex["espesor_completo_pct"] + (20 if ex.get("pieza_liberada_s") else 0)
+            pen += 8 * ex["avisos_margen"] + (10 if ex.get("margen_profundo_insuficiente") else 0)
+            m = ex["margen_lateral_min_mm"]
+            if m is not None and m < 10:
+                tips.append(f"Margen mínimo {m:.0f} mm (< 10 mm): marca el anillo más lejos de la lesión antes de cortar.")
+            if ex["espesor_completo_pct"] < 100 and ex["anillo_marcado_pct"] >= 100:
+                tips.append("Profundiza hasta la grasa perirrectal en todo el anillo (espesor completo).")
+            if "cierre" in ex:
+                s["cierre_defecto_puntos"] = ex["cierre"].get("puntos", "")
+        if inv:
+            tips.append(f"{inv} invasión(es) de zona crítica: identifica y expón la estructura antes de usar la energía cerca.")
+        if th:
+            tips.append("Energía cerca de estructura crítica: separa con la pinza y usa toques cortos.")
+        if tc:
+            tips.append("Desgarro junto a estructura crítica: tracción más suave y contratracción con la otra mano.")
+        if sb:
+            tips.append(f"{sb} sangrado(s) sin coagular: coagula (pedal) antes de seguir.")
+    else:
+        per = d.get("por_punto", []); n, plan = d.get("puntos", 0), max(1, d.get("plan", 1))
+        trans = sum(p["transmural"] for p in per); kn = d.get("nudo") or {}
+        s.update(puntos=n, plan=plan, transmurales=trans, tension_max_N=d.get("tension_max_N", ""), aposicion_mm=d.get("aposicion_mm", ""),
+                 nudo="-".join(map(str, kn.get("throws", []))) if kn else "", nudo_seguro="" if not kn else ("si" if kn.get("seguro") else "no"),
+                 hilo_roto="si" if d.get("hilo_roto") else "no", alertas_criticas=d.get("cortes_por_tension", 0))
+        prog = 100 * min(1.0, n / plan) * (0.8 + 0.2 * (1 if kn.get("seguro") else 0))
+        pen += 6 * (n - trans) + 6 * d.get("cortes_por_tension", 0) + 15 * bool(d.get("hilo_roto")) + 4 * d.get("pared_posterior", 0) \
+            + 4 * d.get("cabo_equivocado", 0) + (10 if kn and not kn.get("seguro") else 0)
+        if n - trans:
+            tips.append(f"{n - trans} punto(s) no transmurales: entra perpendicular a la pared y sal por la mucosa.")
+        if d.get("cortes_por_tension"):
+            tips.append("Corte del tejido por tensión: tracciona del hilo más suave y en el eje de la sutura.")
+        if d.get("hilo_roto"):
+            tips.append("Hilo roto: la tensión superó la resistencia del nudo (USP); reparte la tracción.")
+        if kn and not kn.get("seguro"):
+            tips.append("Nudo inseguro: usa nudo de cirujano 2-1-1 (tecla k).")
+        if n < plan:
+            tips.append(f"Completa los {plan} puntos del plan (llevas {n}).")
+        sep = [p["separacion_mm"] for p in per if p["separacion_mm"]]
+        if len(sep) >= 2 and np.std(sep) / np.mean(sep) > 0.3:
+            tips.append("Separación entre puntos irregular: intenta 4-5 mm constantes.")
+    pc = (rep.get("puerto") or {}).get("choques")
+    if pc is not None:
+        s["choques_puerto"] = pc; pen += 2 * pc
+        if pc > 3:
+            tips.append("Muchos choques en el puerto único: trabaja en planos distintos (óptica arriba, instrumentos abajo).")
+    seg = max(0.0, 100.0 - pen); prog = float(np.clip(prog, 0, 100))
+    s.update(seguridad=round(seg), progreso=round(prog), puntuacion=round(0.6 * seg + 0.4 * prog))
+    if not tips:
+        tips.append("Sin errores relevantes: repite buscando menor tiempo." if prog >= 80 else "Sesión segura: sigue avanzando en la tarea.")
+    s["consejos"] = tips
+    s["lineas"] = _lines(s, rep)
+    return s
+
+
+def _lines(s, rep):
+    L = [f"RESUMEN · {rep.get('titulo') or s['procedimiento']} · {s['duracion_s']} s",
+         f"Puntuación orientativa {s['puntuacion']}/100   (seguridad {s['seguridad']} · progreso {s['progreso']})   APROXIMADO"]
+    if "diseccion_3d" in rep:
+        L.append(f"Alertas críticas {s['alertas_criticas']} · energía cerca {s['energia_cerca_critica']} · desgarros {s['desgarros']} · sangrados sin coagular {s['sangrados_sin_coagular']}")
+        if s["anillo_marcado_pct"] != "":
+            L.append(f"Anillo {s['anillo_marcado_pct']}% · espesor completo {s['espesor_completo_pct']}% · margen mín {s['margen_min_mm'] or '-'} mm · avisos {s['avisos_margen']}")
+        else:
+            L.append(f"Grasa retirada {s['grasa_retirada_pct']}% · ganglios expuestos {s['ganglios_expuestos']}")
+    else:
+        L.append(f"Puntos {s['puntos']}/{s['plan']} (transmurales {s['transmurales']}) · tensión máx {s['tension_max_N']} N · aposición {s['aposicion_mm']} mm")
+        L.append(f"Nudo {s['nudo'] or '-'} · seguro: {s['nudo_seguro'] or '-'} · hilo roto: {s['hilo_roto']}")
+    if s["choques_puerto"] != "":
+        L.append(f"Choques en el puerto: {s['choques_puerto']}")
+    L += ["Consejos:"] + ["  · " + t for t in s["consejos"][:4]]
+    L.append("Guardado en sessions/progreso.csv · cualquier tecla = cerrar")
+    return L
+
+
+def _fmt(v):
+    return str(v).replace(".", ",") if isinstance(v, float) else ("" if v is None else str(v))
+
+
+def append_csv(summary, path=os.path.join("sessions", "progreso.csv")):
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    new = not os.path.exists(path)
+    with open(path, "a", newline="", encoding="utf-8-sig" if new else "utf-8") as f:
+        w = csv.writer(f, delimiter=";")
+        if new:
+            w.writerow(COLUMNS)
+        w.writerow([_fmt(summary.get(c, "")) for c in COLUMNS])
+    return path
+
+
+def render_summary(img, summary):
+    import cv2
+    from endotrainer.setup_wizard import _text
+    out = (img * 0.35).astype(img.dtype) if img is not None else None
+    if out is None:
+        out = np.zeros((720, 1280, 3), np.uint8)
+    return _text(out, summary["lineas"], org=(40, 40), size=max(18, out.shape[0] // 34))

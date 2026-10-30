@@ -120,8 +120,10 @@ class HUD:
         except Exception:
             self.font = None
 
-    def draw(self, img, lines, banner=None, alert=None):
+    def draw(self, img, lines, banner=None, alert=None, hint=None):
         h, w = img.shape[:2]
+        if hint:
+            ov = img.copy(); cv2.rectangle(ov, (0, h - 26), (w, h), (60, 40, 0), -1); img[:] = cv2.addWeighted(ov, 0.7, img, 0.3, 0)
         ov = img.copy(); cv2.rectangle(ov, (8, 8), (430, 16 + 22 * len(lines)), (0, 0, 0), -1)
         img[:] = cv2.addWeighted(ov, 0.45, img, 0.55, 0)
         if alert:
@@ -132,6 +134,8 @@ class HUD:
                 cv2.putText(img, shared_ascii(s), (16, 30 + 22 * i), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (240, 240, 240), 1, cv2.LINE_AA)
             if banner:
                 cv2.putText(img, shared_ascii(banner), (w // 2 - 300, h - 40), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 255), 2, cv2.LINE_AA)
+            if hint:
+                cv2.putText(img, shared_ascii(hint), (12, h - 8), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 200), 1, cv2.LINE_AA)
             return img
         from PIL import Image, ImageDraw
         pil = Image.fromarray(img[:, :, ::-1]); d = ImageDraw.Draw(pil)
@@ -141,6 +145,8 @@ class HUD:
             tw = d.textlength(banner, font=self.font[28])
             d.rectangle((w / 2 - tw / 2 - 14, h - 78, w / 2 + tw / 2 + 14, h - 30), fill=(150, 0, 0))
             d.text((w / 2 - tw / 2, h - 74), banner, font=self.font[28], fill=(255, 255, 255))
+        if hint:
+            d.text((12, h - 23), hint, font=self.font[16], fill=(255, 255, 210))
         img[:] = np.asarray(pil)[:, :, ::-1]
         return img
 
@@ -165,6 +171,7 @@ class Sim3D:
         else:   # disección: pelvis, VATS, TAMIS (mismo motor, anatomia del JSON)
             self.tissue = Tissue3D(self.c, self.preset)
         self.title = self.c.get("title", procedure)
+        self.hints = list(self.c.get("hints", [])); self.hint_i = 0
         self.port = self.c.get("port"); self.port_hits = 0; self.port_conflict_s = 0.0; self._port_in = False; self.port_min_mm = None
         self.max_sub = self.tissue.substeps
         self.w, self.h = w, h
@@ -344,8 +351,13 @@ class Sim3D:
                 lines.append("Porta (mano izq.): mantener clic sobre el punto = clavar · soltar = sacar · t = cambiar a pinza dcha. (clic = tirar del hilo) · k = nudo 2-1-1 (K = lazo simple)")
             else:
                 lines.append("Ratón: izq.=cerrar pinza · der.=energía · rueda=tracción · espacio=pedal")
-            lines.append("v AR/virtual · [ ] óptica 30° · , . horizonte · +/- avance · o opacidad · m espejo · r reset · j informe · q salir")
-        self.hud.draw(out, lines, T.banner, worst)
+            lines.append("v AR/virtual · [ ] óptica 30° · , . horizonte · +/- avance · o opacidad · m espejo · r reiniciar intento · j informe · p/b pasos · h ayuda · q salir y resumen")
+        hint = f"Paso {self.hint_i + 1}/{len(self.hints)}: {self.hints[self.hint_i]}   (p = siguiente · b = anterior)" if self.hints and self.show_help else None
+        self.hud.draw(out, lines, T.banner, worst, hint)
+
+    def step_hint(self, d):
+        if self.hints:
+            self.hint_i = int(np.clip(self.hint_i + d, 0, len(self.hints) - 1))
 
     def report(self):
         fm = np.array(self.frame_ms[-600:] or [0]); rm = np.array(self.render_ms[-600:] or [0])
@@ -353,6 +365,7 @@ class Sim3D:
                 "gl": self.renderer.info, "registro": self.last_pose_src, "frame_ms_medio": round(float(fm.mean()), 2),
                 "frame_ms_p95": round(float(np.percentile(fm, 95)), 2), "render_ms_medio": round(float(rm.mean()), 2),
                 "procedimiento": self.procedure,
+                "duracion_s": round(float(getattr(self.tissue, "t", 0.0)), 1),
                 "titulo": self.title,
                 **({"puerto": {"choques": self.port_hits, "conflicto_s": round(self.port_conflict_s, 2)}} if self.port else {}),
                 report_key(self.procedure): self.tissue.report(), "_nota": "Métricas de entrenamiento APROXIMADAS; no validadas clínicamente."}
@@ -611,16 +624,38 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
             sim.tissue.tie_knot(sim.tissue.t, [2, 1, 1] if kc == ord('k') else [1, 1, 1])
         elif kc == ord('t'): m["hand"] = "derecha" if m["hand"] == "izquierda" else "izquierda"   # porta <-> pinza del hilo
         elif kc == ord('h'): sim.show_help = not sim.show_help
-        elif kc == ord('r'): sim.tissue.reset(); sim.t_start = None
+        elif kc == ord('p'): sim.step_hint(+1)
+        elif kc == ord('b'): sim.step_hint(-1)
+        elif kc == ord('r'):
+            if getattr(sim.tissue, "t", 0) > 10: save_report(sim)      # cada intento queda en progreso.csv
+            sim.tissue.reset(); sim.t_start = None; sim.hint_i = 0
         elif kc == ord('s'):
             p = os.path.join("screenshots", datetime.now().strftime("py3d_%Y%m%d_%H%M%S.png")); cv2.imwrite(p, out); print("Captura:", p)
         elif kc == ord('j'):
             save_report(sim)
-    save_report(sim); cam.release(); cv2.destroyAllWindows()
+    summ = save_report(sim); cam.release()
+    if summ:
+        from .scoring import render_summary
+        try:
+            cv2.imshow(WINDOW, render_summary(out, summ)); cv2.waitKey(0)
+        except cv2.error:
+            pass
+    cv2.destroyAllWindows()
 
 
-def save_report(sim):
-    p = os.path.join("sessions", datetime.now().strftime("sesion3d_%Y%m%d_%H%M%S.json"))
+def save_report(sim, out_dir="sessions"):
+    """JSON completo + fila en sessions/progreso.csv. Devuelve el resumen pedagogico (o None si falla)."""
+    os.makedirs(out_dir, exist_ok=True)
+    rep = sim.report()
+    p = os.path.join(out_dir, datetime.now().strftime("sesion3d_%Y%m%d_%H%M%S.json"))
+    try:
+        from .scoring import summarize, append_csv
+        summ = summarize(rep); rep["resumen"] = {k: v for k, v in summ.items() if k != "lineas"}
+    except Exception as e:      # noqa  (el resumen nunca debe impedir guardar el informe)
+        summ = None; rep["resumen_error"] = repr(e)
     with open(p, "w", encoding="utf-8") as f:
-        json.dump(sim.report(), f, indent=1, ensure_ascii=False, default=float)
+        json.dump(rep, f, indent=1, ensure_ascii=False, default=float)
     print("Informe:", p)
+    if summ:
+        print("Progreso:", append_csv(summ, os.path.join(out_dir, "progreso.csv")), "· puntuación", summ["puntuacion"])
+    return summ
