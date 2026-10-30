@@ -303,7 +303,8 @@ class Sim3D:
                     dmin = min(dmin, d)
                     if d < r2:
                         hit = hit_it = True
-                        mov = b if b in tools else (a if a in tools else None)
+                        # determinista (docstring): se mueve la mano derecha; contra la optica, el instrumento
+                        mov = "derecha" if {a, b} == {"izquierda", "derecha"} else (b if b in tools else (a if a in tools else None))
                         if mov is not None and mov != "optica":
                             sep = (c2 - c1) if mov == b else (c1 - c2); n = np.linalg.norm(sep)
                             sep = sep / n if n > 1e-9 else np.array([1.0, 0, 0])
