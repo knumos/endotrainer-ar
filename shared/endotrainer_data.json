@@ -1,5 +1,5 @@
 {
- "version": "1.2.0",
+ "version": "1.3.0",
  "_nota": "Fuente UNICA de contenido compartido (Python + Web). Coordenadas normalizadas: origen centro, 1.0 = media altura (360 px a 1280x720), y hacia abajo. Contenido clinico APROXIMADO, pendiente de revision.",
  "reference": {
   "width": 1280,
@@ -2406,6 +2406,16 @@
      "r_out": 0.02,
      "wall": 0.003,
      "_nota": "Pared rectal ~3 mm (APROXIMADO; endosonografia: 5 capas, 2-4 mm)."
+    },
+    "esofago": {
+     "r_out": 0.011,
+     "wall": 0.004,
+     "_nota": "Pared esofágica ~3-5 mm sin serosa (APROXIMADO). La plastia gástrica tiene mayor calibre: la diferencia no se modela (ambos cabos del mismo calibre)."
+    },
+    "ileocolica": {
+     "r_out": 0.015,
+     "wall": 0.0022,
+     "_nota": "Calibre intermedio íleon (~2,5 cm) / colon derecho: compromiso APROXIMADO; la diferencia de calibre no se modela."
     }
    },
    "mesentery": {
@@ -3103,6 +3113,1109 @@
      "Empieza en un angulo del defecto y avanza cada 5 mm, bocados de espesor completo.",
      "Tensión moderada: la pared rectal se corta con tracción brusca.",
      "Cierra con nudo 2-1-1 (tecla k) y revisa que no quede hueco."
+    ]
+   },
+   "ivor_abdominal": {
+    "title": "Ivor Lewis 1/3 · fase abdominal (movilización gástrica, AGI, ganglios 7/9/8a/11p/3)",
+    "engine": "tissue",
+    "side": "abdomen superior",
+    "fat_thickness_m": 0.026,
+    "_mapa": "y = craneocaudal (y=0 hiato), x = izquierda (bazo) -> derecha (hígado), z hacia la óptica. Geometría APROXIMADA (esquema de entrenamiento).",
+    "_fuentes": "Estaciones JES (Japanese Classification of Esophageal Cancer, 11th ed., Esophagus 2017) y AJCC 8.ª: 7 a. gástrica izquierda, 9 tronco celíaco, 8a hepática común, 11p esplénica proximal, 3 curvatura menor. Preservación de la arcada gastroepiploica derecha como pedículo de la plastia (Ivor Lewis; p. ej. Luketich 2012, Ann Surg).",
+    "structures": [
+     {
+      "name": "Aorta abdominal",
+      "kind": "arteria",
+      "critical": true,
+      "radius": 0.006,
+      "pts": [
+       [
+        0.05,
+        0.0,
+        0.004
+       ],
+       [
+        0.05,
+        0.07,
+        0.004
+       ]
+      ]
+     },
+     {
+      "name": "Tronco celíaco",
+      "kind": "arteria",
+      "critical": true,
+      "radius": 0.003,
+      "pts": [
+       [
+        0.05,
+        0.03,
+        0.011
+       ],
+       [
+        0.05,
+        0.03,
+        0.015
+       ]
+      ]
+     },
+     {
+      "name": "A. gástrica izquierda (seccionar)",
+      "kind": "arteria",
+      "critical": false,
+      "radius": 0.002,
+      "pts": [
+       [
+        0.05,
+        0.03,
+        0.016
+       ],
+       [
+        0.042,
+        0.016,
+        0.016
+       ]
+      ]
+     },
+     {
+      "name": "V. gástrica izquierda (coronaria)",
+      "kind": "vena",
+      "critical": false,
+      "radius": 0.0025,
+      "pts": [
+       [
+        0.064,
+        0.026,
+        0.017
+       ],
+       [
+        0.054,
+        0.012,
+        0.017
+       ]
+      ]
+     },
+     {
+      "name": "A. hepática común",
+      "kind": "arteria",
+      "critical": true,
+      "radius": 0.0025,
+      "pts": [
+       [
+        0.05,
+        0.03,
+        0.015
+       ],
+       [
+        0.085,
+        0.036,
+        0.014
+       ]
+      ]
+     },
+     {
+      "name": "A. esplénica",
+      "kind": "arteria",
+      "critical": true,
+      "radius": 0.0025,
+      "pts": [
+       [
+        0.05,
+        0.03,
+        0.015
+       ],
+       [
+        0.015,
+        0.04,
+        0.013
+       ]
+      ]
+     },
+     {
+      "name": "Arcada gastroepiploica dcha. (pedículo de la plastia)",
+      "kind": "arteria",
+      "critical": true,
+      "radius": 0.002,
+      "pts": [
+       [
+        0.06,
+        0.068,
+        0.016
+       ],
+       [
+        0.08,
+        0.064,
+        0.016
+       ],
+       [
+        0.098,
+        0.052,
+        0.016
+       ]
+      ]
+     },
+     {
+      "name": "Pilar diafragmático derecho",
+      "kind": "ligamento",
+      "critical": false,
+      "radius": 0.002,
+      "pts": [
+       [
+        0.03,
+        0.0,
+        0.012
+       ],
+       [
+        0.034,
+        0.012,
+        0.012
+       ]
+      ]
+     }
+    ],
+    "nodes": [
+     {
+      "name": "Ganglio 7 (a. gástrica izq.)",
+      "c": [
+       0.036,
+       0.024,
+       0.017
+      ],
+      "r": 0.004
+     },
+     {
+      "name": "Ganglio 9 (tronco celíaco)",
+      "c": [
+       0.05,
+       0.04,
+       0.018
+      ],
+      "r": 0.004
+     },
+     {
+      "name": "Ganglio 8a (hepática común)",
+      "c": [
+       0.072,
+       0.042,
+       0.017
+      ],
+      "r": 0.004
+     },
+     {
+      "name": "Ganglio 11p (esplénica proximal)",
+      "c": [
+       0.03,
+       0.044,
+       0.016
+      ],
+      "r": 0.004
+     },
+     {
+      "name": "Ganglio 3 (curvatura menor)",
+      "c": [
+       0.026,
+       0.012,
+       0.019
+      ],
+      "r": 0.004
+     }
+    ],
+    "contacts_intended": [
+     [
+      "Tronco celíaco",
+      "Aorta abdominal"
+     ],
+     [
+      "Tronco celíaco",
+      "A. gástrica izquierda (seccionar)"
+     ],
+     [
+      "Tronco celíaco",
+      "A. hepática común"
+     ],
+     [
+      "Tronco celíaco",
+      "A. esplénica"
+     ],
+     [
+      "A. hepática común",
+      "A. esplénica"
+     ],
+     [
+      "A. gástrica izquierda (seccionar)",
+      "A. hepática común"
+     ],
+     [
+      "A. gástrica izquierda (seccionar)",
+      "A. esplénica"
+     ]
+    ],
+    "hints": [
+     "Abre el ligamento gastrocólico lejos de la curvatura mayor: la arcada gastroepiploica derecha (rojo) es el pedículo de la plastia.",
+     "Diseca el pilar derecho y abre el hiato (disección hiatal).",
+     "Expón el tronco celíaco y la hepática común: limpia los ganglios 8a, 9 y 11p.",
+     "Liga y secciona la vena y la arteria gástricas izquierdas en su origen, con el ganglio 7 en la pieza.",
+     "Libera la curvatura menor (ganglio 3) hacia el hiato.",
+     "Tubulización de la plastia (3-4 cm) con endograpadora: fuera del simulador en esta versión."
+    ]
+   },
+   "ivor_toracica": {
+    "title": "Ivor Lewis 2/3 · fase torácica VATS derecha (ácigos, esófago, ganglios 107/108/110)",
+    "engine": "tissue",
+    "side": "derecha",
+    "fat_thickness_m": 0.024,
+    "_mapa": "y = craneocaudal (y=0 opérculo), x = posterior (columna) -> anterior (tráquea/pericardio), z hacia la óptica. APROXIMADO.",
+    "_fuentes": "Estaciones JES: 106recR recurrencial dcha., 107 subcarínica (AJCC 7), 108 paraesofágica media, 110 paraesofágica inferior (AJCC 8L/8U). Conducto torácico entre aorta y ácigos, por detrás del esófago (Gray's Anatomy).",
+    "colors": {
+     "esofago": [
+      0.82,
+      0.55,
+      0.5
+     ],
+     "conducto": [
+      0.95,
+      0.93,
+      0.82
+     ]
+    },
+    "structures": [
+     {
+      "name": "Esófago",
+      "kind": "esofago",
+      "critical": false,
+      "radius": 0.007,
+      "pts": [
+       [
+        0.05,
+        0.0,
+        0.006
+       ],
+       [
+        0.05,
+        0.07,
+        0.006
+       ]
+      ]
+     },
+     {
+      "name": "Cayado de la ácigos (seccionar)",
+      "kind": "vena",
+      "critical": false,
+      "radius": 0.004,
+      "pts": [
+       [
+        0.0,
+        0.02,
+        0.019
+       ],
+       [
+        0.05,
+        0.022,
+        0.019
+       ],
+       [
+        0.1,
+        0.02,
+        0.016
+       ]
+      ]
+     },
+     {
+      "name": "Tráquea",
+      "kind": "bronquio",
+      "critical": true,
+      "radius": 0.008,
+      "pts": [
+       [
+        0.07,
+        0.0,
+        0.004
+       ],
+       [
+        0.07,
+        0.03,
+        0.004
+       ]
+      ]
+     },
+     {
+      "name": "Bronquio principal dcho.",
+      "kind": "bronquio",
+      "critical": true,
+      "radius": 0.006,
+      "pts": [
+       [
+        0.07,
+        0.03,
+        0.004
+       ],
+       [
+        0.09,
+        0.042,
+        0.006
+       ]
+      ]
+     },
+     {
+      "name": "N. laríngeo recurrente dcho.",
+      "kind": "nervio",
+      "critical": true,
+      "radius": 0.0009,
+      "pts": [
+       [
+        0.0605,
+        0.0,
+        0.0125
+       ],
+       [
+        0.0625,
+        0.008,
+        0.0115
+       ]
+      ]
+     },
+     {
+      "name": "N. vago dcho.",
+      "kind": "nervio",
+      "critical": true,
+      "radius": 0.0012,
+      "pts": [
+       [
+        0.058,
+        0.035,
+        0.012
+       ],
+       [
+        0.058,
+        0.07,
+        0.012
+       ]
+      ]
+     },
+     {
+      "name": "Aorta descendente",
+      "kind": "arteria",
+      "critical": true,
+      "radius": 0.009,
+      "pts": [
+       [
+        0.022,
+        0.025,
+        -0.004
+       ],
+       [
+        0.022,
+        0.07,
+        -0.004
+       ]
+      ]
+     },
+     {
+      "name": "Conducto torácico",
+      "kind": "conducto",
+      "critical": true,
+      "radius": 0.0012,
+      "pts": [
+       [
+        0.04,
+        0.07,
+        0.002
+       ],
+       [
+        0.04,
+        0.0,
+        0.002
+       ]
+      ]
+     },
+     {
+      "name": "Pericardio",
+      "kind": "nogo",
+      "critical": true,
+      "radius": 0.004,
+      "pts": [
+       [
+        0.075,
+        0.05,
+        0.004
+       ],
+       [
+        0.1,
+        0.065,
+        0.004
+       ]
+      ]
+     }
+    ],
+    "nodes": [
+     {
+      "name": "Ganglio 107 (subcarínico)",
+      "c": [
+       0.062,
+       0.04,
+       0.006
+      ],
+      "r": 0.004
+     },
+     {
+      "name": "Ganglio 108 (paraesofágico medio)",
+      "c": [
+       0.04,
+       0.045,
+       0.014
+      ],
+      "r": 0.004
+     },
+     {
+      "name": "Ganglio 110 (paraesofágico inferior)",
+      "c": [
+       0.04,
+       0.063,
+       0.013
+      ],
+      "r": 0.004
+     }
+    ],
+    "contacts_intended": [
+     [
+      "Tráquea",
+      "Bronquio principal dcho."
+     ]
+    ],
+    "hints": [
+     "Retrae el pulmón derecho; identifica ácigos, tráquea, vago, aorta, pericardio y conducto torácico.",
+     "Secciona el cayado de la ácigos (endograpadora o clips) lejos de la vena cava.",
+     "Abre la pleura mediastínica a lo largo del esófago y moviliza de caudal a craneal.",
+     "Ganglio 107: diseca bajo la carina sin energía junto al bronquio y la tráquea.",
+     "Ganglios 108/110: en bloque con el esófago; no lesiones el conducto torácico (quilotórax) ni el pericardio.",
+     "Cerca del opérculo, sin energía junto al recurrente derecho (disfonía)."
+    ]
+   },
+   "ivor_anastomosis": {
+    "title": "Ivor Lewis 3/3 · anastomosis esofagogástrica intratorácica (manual)",
+    "engine": "anastomosis",
+    "side": "derecha",
+    "anastomosis": {
+     "segment": "esofago",
+     "gap": 0.008,
+     "air_z": 0.05,
+     "max_edge_m": 0.01,
+     "plan": {
+      "theta_deg": [
+       200,
+       180,
+       160,
+       140,
+       120,
+       100
+      ],
+      "edge_m": 0.005
+     },
+     "mesentery": {
+      "enabled": false,
+      "label": "Pared posterior",
+      "theta_deg": 200
+     },
+     "colors": {
+      "serosa": [
+       0.82,
+       0.55,
+       0.5
+      ],
+      "mucosa": [
+       0.78,
+       0.4,
+       0.42
+      ],
+      "corte": [
+       0.85,
+       0.25,
+       0.25
+      ]
+     },
+     "demo_drive_s": 1.4,
+     "demo_pull_N": [
+      0.6,
+      0.8,
+      0.7,
+      0.9,
+      0.8,
+      0.7
+     ],
+     "_nota": "Esófago (sin serosa) a plastia gástrica, término-lateral en la práctica; aquí término-terminal del mismo calibre. Bocados de 5 mm incluyendo la mucosa. Fuerzas de desgarro del delgado reutilizadas (APROXIMADO)."
+    },
+    "hints": [
+     "Comprueba que la plastia llega sin tensión ni torsión.",
+     "Pared posterior primero, bocados de espesor completo incluyendo la mucosa esofágica (se retrae).",
+     "Puntos cada 4-5 mm; el esófago no tiene serosa: tracción muy suave.",
+     "Cierra la cara anterior y anuda 2-1-1 (tecla k).",
+     "Revisa que no queden huecos entre puntos."
+    ]
+   },
+   "hemicolectomia_der": {
+    "title": "Hemicolectomía derecha D2 · abordaje medial a lateral (ileocólica, cólica dcha., rama dcha. de la cólica media)",
+    "engine": "tissue",
+    "side": "derecha",
+    "fat_thickness_m": 0.024,
+    "_mapa": "x = medial (AMS/VMS) -> lateral (colon), y = craneal -> caudal (íleon terminal), z hacia la óptica. APROXIMADO.",
+    "_fuentes": "D2 = ganglios pericólicos (2x1) + intermedios (2x2) según JSCCR (Japanese Classification of Colorectal, Appendiceal and Anal Carcinoma, 3.ª ed. inglesa, J Anus Rectum Colon 2019; guías JSCCR 2019/2022, Int J Clin Oncol). D3 (principales 2x3, raíz en VMS/AMS) y CME (Hohenberger 2009) solo como contexto. Cólica derecha ausente en ~40-60 % (APROXIMADO).",
+    "structures": [
+     {
+      "name": "V. mesentérica superior",
+      "kind": "vena",
+      "critical": true,
+      "radius": 0.005,
+      "pts": [
+       [
+        0.03,
+        0.0,
+        0.006
+       ],
+       [
+        0.03,
+        0.07,
+        0.006
+       ]
+      ]
+     },
+     {
+      "name": "A. mesentérica superior",
+      "kind": "arteria",
+      "critical": true,
+      "radius": 0.004,
+      "pts": [
+       [
+        0.016,
+        0.0,
+        0.004
+       ],
+       [
+        0.016,
+        0.07,
+        0.004
+       ]
+      ]
+     },
+     {
+      "name": "A. ileocólica (ligar)",
+      "kind": "arteria",
+      "critical": false,
+      "radius": 0.002,
+      "pts": [
+       [
+        0.016,
+        0.05,
+        0.008
+       ],
+       [
+        0.03,
+        0.053,
+        0.0148
+       ],
+       [
+        0.07,
+        0.064,
+        0.012
+       ]
+      ]
+     },
+     {
+      "name": "V. ileocólica (ligar)",
+      "kind": "vena",
+      "critical": false,
+      "radius": 0.0025,
+      "pts": [
+       [
+        0.03,
+        0.06,
+        0.008
+       ],
+       [
+        0.07,
+        0.069,
+        0.009
+       ]
+      ]
+     },
+     {
+      "name": "A. cólica derecha (si existe)",
+      "kind": "arteria",
+      "critical": false,
+      "radius": 0.0015,
+      "pts": [
+       [
+        0.016,
+        0.034,
+        0.008
+       ],
+       [
+        0.03,
+        0.034,
+        0.0138
+       ],
+       [
+        0.07,
+        0.03,
+        0.012
+       ]
+      ]
+     },
+     {
+      "name": "Rama dcha. de la a. cólica media",
+      "kind": "arteria",
+      "critical": false,
+      "radius": 0.0018,
+      "pts": [
+       [
+        0.016,
+        0.012,
+        0.009
+       ],
+       [
+        0.03,
+        0.012,
+        0.014
+       ],
+       [
+        0.065,
+        0.004,
+        0.013
+       ]
+      ]
+     },
+     {
+      "name": "Duodeno",
+      "kind": "nogo",
+      "critical": true,
+      "radius": 0.006,
+      "pts": [
+       [
+        0.045,
+        0.0,
+        0.004
+       ],
+       [
+        0.065,
+        0.018,
+        0.004
+       ]
+      ]
+     },
+     {
+      "name": "Uréter dcho.",
+      "kind": "ureter",
+      "critical": true,
+      "radius": 0.0022,
+      "pts": [
+       [
+        0.085,
+        0.0,
+        0.002
+       ],
+       [
+        0.088,
+        0.07,
+        0.002
+       ]
+      ]
+     },
+     {
+      "name": "Vasos gonadales dchos.",
+      "kind": "vena",
+      "critical": true,
+      "radius": 0.0015,
+      "pts": [
+       [
+        0.075,
+        0.0,
+        0.002
+       ],
+       [
+        0.075,
+        0.07,
+        0.002
+       ]
+      ]
+     }
+    ],
+    "nodes": [
+     {
+      "name": "Ganglio 201 (pericólico ileocólico)",
+      "c": [
+       0.072,
+       0.058,
+       0.017
+      ],
+      "r": 0.004
+     },
+     {
+      "name": "Ganglio 202 (intermedio ileocólico)",
+      "c": [
+       0.05,
+       0.052,
+       0.016
+      ],
+      "r": 0.004
+     },
+     {
+      "name": "Ganglio 212 (intermedio cólica dcha.)",
+      "c": [
+       0.05,
+       0.038,
+       0.016
+      ],
+      "r": 0.0035
+     },
+     {
+      "name": "Ganglio 222 (intermedio cólica media, rama dcha.)",
+      "c": [
+       0.048,
+       0.018,
+       0.017
+      ],
+      "r": 0.0035
+     }
+    ],
+    "contacts_intended": [
+     [
+      "A. ileocólica (ligar)",
+      "A. mesentérica superior"
+     ],
+     [
+      "V. ileocólica (ligar)",
+      "V. mesentérica superior"
+     ],
+     [
+      "A. cólica derecha (si existe)",
+      "A. mesentérica superior"
+     ],
+     [
+      "Rama dcha. de la a. cólica media",
+      "A. mesentérica superior"
+     ]
+    ],
+    "hints": [
+     "Tracciona el pedículo ileocólico y abre el peritoneo por debajo, medial a lateral.",
+     "Identifica VMS y AMS (rojo) y el duodeno antes de profundizar.",
+     "D2: ganglios pericólicos e intermedios (201, 202) a lo largo de la ileocólica; liga los vasos ileocólicos.",
+     "Cólica derecha (si existe) y rama derecha de la cólica media con sus ganglios intermedios (212, 222).",
+     "Plano de Toldt lateral: protege uréter y vasos gonadales derechos.",
+     "D3/CME (ganglios principales en la raíz, VMS) solo si está indicado: no se evalúa en este modo.",
+     "Anastomosis ileocólica: modo anastomosis_ileocolica."
+    ]
+   },
+   "hemicolectomia_izq": {
+    "title": "Hemicolectomía izquierda D2 · VMI, cólica izquierda y sigmoideas; ángulo esplénico",
+    "engine": "tissue",
+    "side": "izquierda",
+    "fat_thickness_m": 0.024,
+    "_mapa": "x = medial (aorta/AMI) -> lateral (colon descendente), y = craneal (ángulo esplénico) -> caudal (sigma), z hacia la óptica. APROXIMADO.",
+    "_fuentes": "D2 JSCCR = pericólicos (231, 241) + intermedios (232, 242); principales 253 en la raíz de la AMI = D3 (contexto). Nervios hipogástricos por debajo de la bifurcación aórtica (Gray's Anatomy). APROXIMADO.",
+    "structures": [
+     {
+      "name": "Aorta",
+      "kind": "arteria",
+      "critical": true,
+      "radius": 0.008,
+      "pts": [
+       [
+        0.012,
+        0.0,
+        0.002
+       ],
+       [
+        0.012,
+        0.045,
+        0.002
+       ]
+      ]
+     },
+     {
+      "name": "A. mesentérica inferior (tronco)",
+      "kind": "arteria",
+      "critical": true,
+      "radius": 0.003,
+      "pts": [
+       [
+        0.02,
+        0.01,
+        0.006
+       ],
+       [
+        0.03,
+        0.03,
+        0.01
+       ]
+      ]
+     },
+     {
+      "name": "A. cólica izquierda (ligar)",
+      "kind": "arteria",
+      "critical": false,
+      "radius": 0.0018,
+      "pts": [
+       [
+        0.03,
+        0.03,
+        0.01
+       ],
+       [
+        0.06,
+        0.02,
+        0.015
+       ],
+       [
+        0.085,
+        0.008,
+        0.012
+       ]
+      ]
+     },
+     {
+      "name": "A. sigmoidea (ligar)",
+      "kind": "arteria",
+      "critical": false,
+      "radius": 0.0018,
+      "pts": [
+       [
+        0.03,
+        0.03,
+        0.01
+       ],
+       [
+        0.05,
+        0.05,
+        0.013
+       ],
+       [
+        0.08,
+        0.06,
+        0.012
+       ]
+      ]
+     },
+     {
+      "name": "A. rectal superior (preservar)",
+      "kind": "arteria",
+      "critical": true,
+      "radius": 0.0025,
+      "pts": [
+       [
+        0.03,
+        0.03,
+        0.01
+       ],
+       [
+        0.035,
+        0.07,
+        0.01
+       ]
+      ]
+     },
+     {
+      "name": "V. mesentérica inferior (ligar)",
+      "kind": "vena",
+      "critical": false,
+      "radius": 0.0025,
+      "pts": [
+       [
+        0.045,
+        0.0,
+        0.007
+       ],
+       [
+        0.045,
+        0.035,
+        0.007
+       ]
+      ]
+     },
+     {
+      "name": "Uréter izq.",
+      "kind": "ureter",
+      "critical": true,
+      "radius": 0.0022,
+      "pts": [
+       [
+        0.06,
+        0.0,
+        0.002
+       ],
+       [
+        0.065,
+        0.07,
+        0.002
+       ]
+      ]
+     },
+     {
+      "name": "Vasos gonadales izq.",
+      "kind": "vena",
+      "critical": true,
+      "radius": 0.0015,
+      "pts": [
+       [
+        0.072,
+        0.0,
+        0.002
+       ],
+       [
+        0.075,
+        0.07,
+        0.002
+       ]
+      ]
+     },
+     {
+      "name": "Nervios hipogástricos",
+      "kind": "nervio",
+      "critical": true,
+      "radius": 0.001,
+      "pts": [
+       [
+        0.02,
+        0.052,
+        0.004
+       ],
+       [
+        0.025,
+        0.07,
+        0.004
+       ]
+      ]
+     },
+     {
+      "name": "Bazo / polo inferior (ángulo esplénico)",
+      "kind": "nogo",
+      "critical": true,
+      "radius": 0.006,
+      "pts": [
+       [
+        0.09,
+        0.0,
+        0.01
+       ],
+       [
+        0.1,
+        0.006,
+        0.01
+       ]
+      ]
+     }
+    ],
+    "nodes": [
+     {
+      "name": "Ganglio 231 (pericólico cólica izq.)",
+      "c": [
+       0.08,
+       0.016,
+       0.018
+      ],
+      "r": 0.004
+     },
+     {
+      "name": "Ganglio 232 (intermedio cólica izq.)",
+      "c": [
+       0.058,
+       0.012,
+       0.018
+      ],
+      "r": 0.004
+     },
+     {
+      "name": "Ganglio 241 (pericólico sigmoideo)",
+      "c": [
+       0.078,
+       0.052,
+       0.018
+      ],
+      "r": 0.004
+     },
+     {
+      "name": "Ganglio 242 (intermedio sigmoideo)",
+      "c": [
+       0.048,
+       0.04,
+       0.018
+      ],
+      "r": 0.004
+     }
+    ],
+    "contacts_intended": [
+     [
+      "A. mesentérica inferior (tronco)",
+      "Aorta"
+     ],
+     [
+      "A. mesentérica inferior (tronco)",
+      "A. cólica izquierda (ligar)"
+     ],
+     [
+      "A. mesentérica inferior (tronco)",
+      "A. sigmoidea (ligar)"
+     ],
+     [
+      "A. mesentérica inferior (tronco)",
+      "A. rectal superior (preservar)"
+     ],
+     [
+      "A. cólica izquierda (ligar)",
+      "A. sigmoidea (ligar)"
+     ],
+     [
+      "A. cólica izquierda (ligar)",
+      "A. rectal superior (preservar)"
+     ],
+     [
+      "A. rectal superior (preservar)",
+      "A. sigmoidea (ligar)"
+     ]
+    ],
+    "hints": [
+     "Abre el peritoneo medial bajo la AMI; identifica uréter izquierdo, gonadales y nervios hipogástricos (rojo).",
+     "Diseca la VMI y lígala a la altura de la cólica izquierda (o bajo el páncreas si se baja el ángulo).",
+     "D2: liga cólica izquierda y sigmoideas con sus ganglios pericólicos e intermedios (231, 232, 241, 242), preservando el tronco de la AMI y la rectal superior.",
+     "Plano de Toldt lateral sin lesionar uréter ni gonadales.",
+     "Ángulo esplénico: tracción suave, lejos del polo inferior del bazo.",
+     "D3 (253, raíz de la AMI) solo como contexto. Anastomosis colocólica: modo anastomosis_colon."
+    ]
+   },
+   "anastomosis_ileocolica": {
+    "title": "Anastomosis ileocólica término-terminal (tras hemicolectomía derecha)",
+    "engine": "anastomosis",
+    "side": "derecha",
+    "anastomosis": {
+     "segment": "ileocolica",
+     "air_z": 0.05,
+     "max_edge_m": 0.012,
+     "plan": {
+      "theta_deg": [
+       180,
+       155,
+       130,
+       110,
+       90
+      ],
+      "edge_m": 0.005
+     },
+     "demo_pull_N": [
+      0.6,
+      0.7,
+      0.6,
+      0.8,
+      0.7
+     ],
+     "mesentery": {
+      "enabled": true,
+      "label": "Borde mesentérico",
+      "theta_deg": 180
+     }
+    },
+    "hints": [
+     "Comprueba vascularización y ausencia de torsión del íleon y del colon transverso.",
+     "Borde mesentérico primero; puntos seromusculares/transmurales cada 4-5 mm.",
+     "Tracción moderada: el íleon se corta antes con tracción brusca.",
+     "Cierra con nudo 2-1-1 (tecla k) y cierra el defecto mesentérico."
     ]
    }
   }

@@ -17,7 +17,7 @@ def cfg3d():
     return shared.data()["sim3d_gpu"]
 
 
-PROCEDURES = ["pelvis", "anastomosis", "anastomosis_colon", "vats", "tamis", "uniportal", "tamis_cierre"]
+PROCEDURES = ["pelvis", "anastomosis", "anastomosis_colon", "vats", "tamis", "uniportal", "tamis_cierre", "ivor_abdominal", "ivor_toracica", "ivor_anastomosis", "hemicolectomia_der", "hemicolectomia_izq", "anastomosis_ileocolica"]
 
 
 def _merge(a, b):
@@ -422,6 +422,8 @@ def run_demo(outdir, w=1280, h=720, preset="auto", backend_name=None, save=True,
         _demo_tamis(sim, run, proj)
     elif procedure == "vats":
         _demo_vats(sim, run, proj)
+    elif procedure != "pelvis":
+        _demo_generic(sim, run, proj)
     else:
         _demo_pelvis(sim, run, proj)
     rep = sim.report()
@@ -467,6 +469,26 @@ def _demo_vats(sim, run, proj):
         run(90, None, OPEN, caut=True, move=lambda i: (a[0] + 14 * math.cos(i * 0.07), a[1] + 10 * math.sin(i * 0.07)))
     rln = proj([0.026, 0.0476, 0.004])
     run(60, rln, OPEN, caut=True, tag="5_energia")
+
+
+def _demo_generic(sim, run, proj):
+    """Modos de diseccion v1.3 (Ivor Lewis, hemicolectomias D2): traccion, diseccion roma de los dos primeros ganglios
+    (D2: intermedio y pericolico), coagulacion y energia junto a la primera estructura critica (aviso)."""
+    c = sim.c; top = c["fat_thickness_m"]; nodes = [np.asarray(nd["c"]) for nd in c["nodes"]]
+    g = proj([nodes[0][0] + 0.006, nodes[0][1] - 0.008, top])
+    run(20, g, OPEN, tag="1_inicio")
+    run(4, g, CLOSED)
+    run(60, None, CLOSED, tag="2_traccion", move=lambda i: (g[0] + i * 0.3, g[1] + i * 0.7))
+    run(5, g, OPEN)
+    for k, nd in enumerate(nodes[:2]):
+        a = proj([nd[0], nd[1], 0.02])
+        run(280, None, OPEN, tag=f"{3 + k}_diseccion", move=lambda i, a=a: (a[0] + 15 * math.sin(i * 0.21), a[1] + 9 * math.cos(i * 0.13)))
+    if sim.tissue.bleeds:
+        bp = proj(sim.tissue.bleeds[0]["p"])
+        run(40, None, OPEN, caut=True, move=lambda i: (bp[0] + 6 * math.sin(i * 0.5), bp[1] + 4 * math.cos(i * 0.4)))
+    crit = [st for st in c["structures"] if st.get("critical")][0]
+    q = np.asarray(crit["pts"]); q = (q[0] + q[-1]) / 2
+    run(60, proj([q[0], q[1], q[2] + crit["radius"] + 0.002]), OPEN, caut=True, tag="5_energia")
 
 
 def _demo_tamis(sim, run, proj):
