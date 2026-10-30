@@ -192,3 +192,22 @@ class TestMallaUniones(unittest.TestCase):
             s.step(g["dt"], g["presets"]["alta"]["substeps"]); P = s.positions()[sc.T]
             w = min(w, float((np.linalg.det(np.stack([P[:, k] - P[:, 0] for k in (1, 2, 3)], -1)) / 6 / sc.vol).min()))
         self.assertGreater(w, 0.0)
+
+    def test_tamis_reposo_sin_inversiones(self):
+        """TAMIS (canal curvado): la cuerda de 3 puntos de la pared anterior cortaba la grasa doblada y los bordes
+        laterales altos quedaban libres -> ~23 tets invertidos permanentes en reposo (J -5,3 en baja)."""
+        try:
+            import numpy as np
+            from endotrainer.sim3d import backend
+            backend.init(["cpu"], verbose=False)
+            from endotrainer.sim3d.scene import Scene
+            from endotrainer.sim3d.xpbd import XPBDSolver
+            from endotrainer.sim3d.app3d import proc_cfg
+        except Exception as e:
+            self.skipTest(str(e))
+        g = proc_cfg("tamis"); sc = Scene(g, "baja"); s = XPBDSolver(sc, g)
+        for _ in range(20):
+            s.step(g["dt"], g["presets"]["baja"]["substeps"])
+        P = s.positions()[sc.T]
+        J = np.linalg.det(np.stack([P[:, k] - P[:, 0] for k in (1, 2, 3)], -1)) / 6 / sc.vol
+        self.assertEqual(int((J <= 0).sum()), 0)

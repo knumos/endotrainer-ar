@@ -112,15 +112,17 @@ class Scene:
         # fijos: capa inferior (adherida a la pared pelvica) y bordes laterales/caudales
         zb = self.X[:, 2] < 1e-9
         edge = (self.X[:, 0] < 1e-9) | (self.X[:, 0] > W - 1e-9) | (self.X[:, 1] < 1e-9) | (self.X[:, 1] > H - 1e-9)
-        self.pinned = zb | (edge & (self.X[:, 2] < 0.5 * cfg["fat_thickness_m"]))
+        self.pinned = zb | (edge & ((self.X[:, 2] < 0.5 * cfg["fat_thickness_m"]) | bool(cfg.get("tubular"))))
         self.inv_mass = np.where(self.pinned, 0.0, 1.0 / np.maximum(mass, 1e-12))
         # luz tubular (TAMIS): la pared se curva como un canal concavo hacia la optica (vista desde la luz rectal).
         # Isometrico en el eje x = cx (lesion); el reposo (Dm_inv, vol) se recalcula en la forma curvada.
         tub = cfg.get("tubular")
         if tub:
             self.X = bend_tubular(self.X, tub)
-            for st in self.structures:
-                st["pts"] = bend_tubular(st["pts"], tub)
+            for st in self.structures:   # densificar antes de doblar: la cuerda entre 3 puntos cortaba la grasa doblada
+                P = st["pts"]; n = 16
+                P = np.concatenate([P[i] + np.linspace(0, 1, n, endpoint=False)[:, None] * (P[i + 1] - P[i]) for i in range(len(P) - 1)] + [P[-1:]])
+                st["pts"] = bend_tubular(P, tub)
             D = self._Ds(self.X); self.vol = np.linalg.det(D) / 6.0; self.Dm_inv = np.linalg.inv(D)
         # colores por bloque: cubos con la misma paridad (i%2,j%2,k%2) no comparten vertices -> 8 colores;
         # un hilo resuelve en serie los <=5 tets de su cubo (Gauss-Seidel paralelo, determinista)
