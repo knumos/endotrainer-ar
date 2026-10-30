@@ -1,4 +1,4 @@
-"""Anastomosis manual intracorporea (geometria del original, escalada). Cada paso = un punto de aguja."""
+"""Anastomosis manual intracorporea. Cada paso = un punto de aguja."""
 import numpy as np
 from .base import Overlay
 
@@ -13,9 +13,8 @@ class Anastomosis(Overlay):
         return [cv.pt(i, int(40 * np.sin(i * 0.03))) for i in range(-150, 151, 10)]
 
     def needle_points(self, cv):
-        pts, n = self._points(cv), int(self.cfg.get("needle_points", 8))
-        idx = np.linspace(0, len(pts) - 1, n).round().astype(int)
-        return [pts[i] for i in idx]
+        pts, n = self._points(cv), self.n_steps()
+        return [pts[i] for i in np.linspace(0, len(pts) - 1, n).round().astype(int)]
 
     def n_steps(self):
         return int(self.cfg.get("needle_points", 8))
@@ -25,8 +24,8 @@ class Anastomosis(Overlay):
         return f"Punto {i + 1}/{self.n_steps()}: aguja perpendicular al tejido, {side}; avanza siguiendo la curva."
 
     def draw(self, cv, step):
-        cv.fill_rect(cv.pt(-180, -80), cv.pt(180, 80), "referencia")
-        cv.rect(cv.pt(-180, -80), cv.pt(180, 80), "referencia", 1)
+        poly = cv.rect_poly((-180, -80), (180, 80))
+        cv.fill_poly(poly, "referencia"); cv.polyline(poly, "referencia", 1, closed=True)
         cv.polyline(self._points(cv), "trayectoria", 3)
         for i, p in enumerate(self.needle_points(cv)):
             col = "hecho" if i < step else ("siguiente" if i == step else "objetivo")

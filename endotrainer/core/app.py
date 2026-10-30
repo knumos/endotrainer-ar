@@ -1,15 +1,22 @@
-"""Loop principal: modos, pasos pedagogicos, leyenda/ayuda, tracking y capturas."""
-import os, time
+"""Loop principal: modos, pasos, anatomia + alertas, tracking de dos manos, raton, bisel 30°, sesiones."""
+import json, math, os, time
 from datetime import datetime
 import cv2
+import numpy as np
 from endotrainer.core import drawing
+from endotrainer.core.alerts import AlertManager
+from endotrainer.core.anatomy import draw_structure
 from endotrainer.core.camera import Camera, synthetic_frame
 from endotrainer.core.drawing import Canvas
+from endotrainer.core.geometry import bevel_transform, REF_W, REF_H, HALF
 from endotrainer.core.hud import draw_hud
+from endotrainer.core.session import Session
 from endotrainer.overlays import build_modes
 from endotrainer.tracking import ColorMarkerTracker
+from endotrainer.tracking.color_marker import DEFAULT_MARKERS
 
 WINDOW = "Endotrainer AR - Anastomosis / LND / TAMIS / VATS"
+KEYS_MODE = {ord(str(i)): i for i in range(7)}
 
 
 class State:
@@ -24,76 +31,237 @@ class State:
         self.alpha = cfg.get("overlay", {}).get("alpha", 0.25)
         self.use_pil = ui.get("use_pil_text", True)
         self.status_suffix = ui.get("status_suffix", "Cámara USB 30°")
-        self.tracker = None
+        o = cfg.get("optic", {})
+        self.bevel, self.bevel_step = float(o.get("bevel_deg", 0)), float(o.get("bevel_step_deg", 15))
+        self.horizon_lock, self.bevel_offset = bool(o.get("horizon_lock", False)), float(o.get("bevel_offset", 0.1))
+        t = cfg.get("tracking", {})
+        self.markers = {k: {**DEFAULT_MARKERS.get(k, {}), **v} for k, v in (t.get("markers") or DEFAULT_MARKERS).items()}
+        self.make_tracker = lambda: ColorMarkerTracker(self.markers, t.get("min_area", 80), t.get("trail_len", 40),
+                                                       t.get("smoothing", 0.5), t.get("hold_frames", 5))
+        self.tracker = self.make_tracker() if t.get("enabled", True) else None
+        self.mouse_hand = cfg.get("mouse", {}).get("hand", "izquierda")
+        self.mouse_tip, self.calibrating = None, False
+        self.alerts = AlertManager(cfg.get("alerts", {}))
+        self.session = Session()
+        self.prev_tips, self.tips, self.dets, self.last_out = {}, {}, [], None
+        self.hand_names = {k: v.get("label", k) for k, v in self.markers.items()}
 
     def step(self, delta):
         ov = self.modes.get(self.mode)
         if ov and ov.n_steps():
             self.steps[self.mode] = (self.steps[self.mode] + delta) % ov.n_steps()
 
+    def reset_counters(self):
+        self.alerts.reset(); self.session.path = {}
+        for ov in self.modes.values():
+            ov.reset()
 
-def render(frame, st, fps=0.0, cam_status=""):
-    raw = frame
-    cv = Canvas(frame.copy(), st.alpha, st.use_pil)
+    def transform(self, w, h):
+        ov = self.modes.get(self.mode)
+        return bevel_transform(w, h, self.bevel, self.horizon_lock, ov.scale if ov else 1.0, self.bevel_offset)
+
+
+def display_frame(raw, st):
+    """Contra-rota el video si el horizonte esta bloqueado (la escena gira -bisel al rotar la optica)."""
+    if not st.horizon_lock or st.bevel % 360 == 0:
+        return raw
+    h, w = raw.shape[:2]
+    M = cv2.getRotationMatrix2D((w / 2, h / 2), -st.bevel, 1.0)
+    return cv2.warpAffine(raw, M, (w, h))
+
+
+def process(raw, st, now):
+    disp = display_frame(raw, st)
+    h, w = disp.shape[:2]
+    T = st.transform(w, h)
+    tips = {k: None for k in st.markers}
+    st.dets = []
+    if st.tracker is not None:
+        st.dets = st.tracker.update(disp); tips.update(st.tracker.tips(st.dets))
+    if st.mouse_tip is not None:
+        tips[st.mouse_hand] = st.mouse_tip
+    base_u = min(w / REF_W, h / REF_H) * HALF
+    for k, p in tips.items():
+        q = st.prev_tips.get(k)
+        if p is not None and q is not None:
+            d = math.hypot(p[0] - q[0], p[1] - q[1]) / base_u
+            if d > 0.004:
+                st.session.add_path(k, d)
+    st.prev_tips, st.tips = dict(tips), tips
     ov = st.modes.get(st.mode)
     if ov:
+        st.alerts.update(tips, ov.anatomy, T, now, ov.collision, st.hand_names)
+        ov.update(tips, T, now)
+    else:
+        st.alerts.levels, st.alerts.banner = {}, None
+    st.session.tick(ov.name if ov else "Sin overlay", now)
+    return disp, T
+
+
+def draw(disp, st, T, now, fps=0.0, cam_status=""):
+    cv = Canvas(disp.copy(), st.alpha, st.use_pil, T)
+    ov = st.modes.get(st.mode)
+    metrics = None
+    if ov:
         ov.draw(cv, st.steps[st.mode])
-    extra = cam_status or None
-    if st.tracker is not None:
-        dets = st.tracker.update(raw)
-        extra = (extra + " · " if extra else "") + f"Tracking: {len(dets)} punta(s)"
-    draw_hud(cv, ov.name if ov else "Sin overlay", ov, st.steps.get(st.mode, 0), fps, extra,
-             st.show_help, st.status_suffix)
+        interactive = hasattr(ov, "labels_visible")
+        for s in ov.anatomy:
+            vis = ov.labels_visible(s) if interactive else True
+            draw_structure(cv, s, st.alerts.levels.get(s.name, 0), show_label=vis, outline=vis)
+        a = st.alerts
+        metrics = [f"Invasiones: {a.invasions}" + (f" · Choques: {a.collisions}" if ov.collision else "")]
+        metrics += [f"  {k}: {v}" for k, v in a.per_structure.items()]
+        if st.session.path:
+            metrics.append("Recorrido " + " · ".join(f"{st.hand_names.get(k, k)} {v:.2f}" for k, v in st.session.path.items()))
+        m = ov.metrics(now) if interactive else {}
+        if m:
+            metrics += [f"Zona despejada: {m['zona_objetivo_despejada_pct']} %",
+                        f"Ganglios expuestos: {m['ganglios_expuestos']}/{m['ganglios_total']}", f"Tiempo: {m['tiempo_s']} s"]
+    for k, p in st.tips.items():
+        if p is None:
+            continue
+        col = st.markers[k].get("color", "mano_der")
+        ring = "peligro" if st.alerts.collision_now else col
+        cv.circle_px((int(p[0]), int(p[1])), cv.sc(13), ring, 3)
+        cv.text(st.hand_names.get(k, k), (int(p[0]) + cv.sc(16), int(p[1]) - cv.sc(12)), col, 13, True, "lm")
+    hands = {k: (st.tips.get(k) is not None, st.hand_names.get(k, k), st.markers[k].get("color", "mano_der")) for k in st.markers}
+    extra = " · ".join(x for x in [cam_status, "CALIBRANDO: clic izq./der. sobre el marcador" if st.calibrating else "",
+                                    f"Opacidad {st.alpha:.2f}"] if x)
+    draw_hud(cv, ov.name if ov else "Sin overlay", ov, st.steps.get(st.mode, 0), fps, extra, st.show_help,
+             st.status_suffix, hands if st.tracker or st.mouse_tip else None, st.alerts.banner, metrics,
+             st.bevel, st.horizon_lock)
     out = cv.compose()
     if st.tracker is not None:
-        st.tracker.draw(out, dets)
+        st.tracker.draw(out, st.dets)
+    st.last_out = out
     return out
+
+
+def render(frame, st, fps=0.0, cam_status="", now=None):
+    now = time.time() if now is None else now
+    disp, T = process(frame, st, now)
+    return draw(disp, st, T, now, fps, cam_status)
+
+
+# ---------------- demos / render headless ----------------
+def _settle(st, w, h, tips, now, n=6, frames=None):
+    out = None
+    for i in range(n):
+        out = render(synthetic_frame(w, h, tips=tips), st, 0.0, "Demo (sin cámara)", now + i * 0.04)
+    return out
+
+
+def demo_dissection_path(T):
+    pts = []
+    for row, y in enumerate(np.linspace(-0.38, 0.38, 7)):
+        xs = np.linspace(-0.15, 0.5, 14)
+        xs = xs if row % 2 == 0 else xs[::-1]
+        pts += [T.to_px(x, y) for x in xs]
+    return pts
 
 
 def render_all(outdir, w, h, cfg):
     os.makedirs(outdir, exist_ok=True)
     st = State(cfg)
+    t0 = 1000.0
     for m in [0] + list(st.modes):
         st.mode = m
         p = os.path.join(outdir, f"mode_{m}.png")
-        cv2.imwrite(p, render(synthetic_frame(w, h), st, 0.0, "Modo prueba (sin cámara)")); print("OK", p)
-    # paso avanzado de anastomosis (para revisar el resaltado del siguiente punto)
+        cv2.imwrite(p, render(synthetic_frame(w, h), st, 0.0, "Modo prueba (sin cámara)", t0)); print("OK", p)
     st.mode, st.steps[1] = 1, 3
-    cv2.imwrite(os.path.join(outdir, "mode_1_step4.png"), render(synthetic_frame(w, h), st, 0.0)); 
+    cv2.imwrite(os.path.join(outdir, "mode_1_step4.png"), render(synthetic_frame(w, h), st, 0.0, "", t0))
+    st.steps[1] = 0
+    # Mode 2: punta izquierda tocando el ureter, derecha en zona de aviso del N. obturador
+    st = State(cfg); st.mode = 2; T = st.transform(w, h)
+    ure = next(s for s in st.modes[2].anatomy if s.name.startswith("Uréter"))
+    obt = next(s for s in st.modes[2].anatomy if s.name.startswith("N. obturador"))
+    tips = {"izquierda": T.to_px(*ure.pts[2]), "derecha": T.to_px(obt.pts[1][0] + 0.09, obt.pts[1][1])}
+    cv2.imwrite(os.path.join(outdir, "demo_mode2_alert.png"), _settle(st, w, h, tips, t0)); print("OK demo_mode2_alert")
+    # Mode 5: choque de instrumentos
+    st = State(cfg); st.mode = 5; T = st.transform(w, h)
+    tips = {"izquierda": T.to_px(0.20, 0.20), "derecha": T.to_px(0.27, 0.22)}
+    cv2.imwrite(os.path.join(outdir, "demo_mode5_collision.png"), _settle(st, w, h, tips, t0)); print("OK demo_mode5_collision")
+    # Mode 4 con bisel 45° (libre y con horizonte fijo)
+    for lock in (False, True):
+        st = State(cfg); st.mode = 4; st.bevel = 45; st.horizon_lock = lock
+        n = f"demo_mode4_bevel45_{'lock' if lock else 'free'}.png"
+        cv2.imwrite(os.path.join(outdir, n), render(synthetic_frame(w, h), st, 0.0, "", t0)); print("OK", n)
+    # Mode 6: diseccion guionizada con tracking real sobre frames sinteticos + alerta final
+    st = State(cfg); st.mode = 6; T = st.transform(w, h)
+    path = demo_dissection_path(T)
+    now = t0
+    right_park = T.to_px(0.75, 0.6)
+    for i, p in enumerate(path[: int(len(path) * 0.7)]):
+        render(synthetic_frame(w, h, tips={"izquierda": p, "derecha": right_park}), st, 0.0, "", now); now += 0.25
+    nerve = next(s for s in st.modes[6].anatomy if s.name.startswith("N. obturador"))
+    hit = T.to_px(*nerve.pts[1])
+    out = _settle(st, w, h, {"izquierda": hit, "derecha": right_park}, now, 6)
+    cv2.imwrite(os.path.join(outdir, "demo_mode6_dissection.png"), out); print("OK demo_mode6_dissection", st.modes[6].metrics(now))
+    stem, rep = st.session.save(st, st.alerts, out, os.path.join(outdir, "sessions"))
+    return rep
 
 
 def run(cfg, camera_index=None, test=False):
-    cc, tcfg = cfg.get("camera", {}), cfg.get("tracking", {})
+    cc = cfg.get("camera", {})
     cam = Camera(cc.get("index", 0) if camera_index is None else camera_index, cc.get("width", 1280),
                  cc.get("height", 720), cc.get("fps", 30), cc.get("backend", "auto"), test,
                  cc.get("max_failures", 15), cc.get("reopen_interval_s", 2.0))
     st = State(cfg)
-    mk = lambda: ColorMarkerTracker(tcfg.get("markers"), tcfg.get("min_area", 80))
-    st.tracker = mk() if tcfg.get("enabled") else None
     shots = cfg.get("screenshots_dir", "screenshots"); os.makedirs(shots, exist_ok=True)
+    sessions = cfg.get("sessions_dir", "sessions")
     fps, last = 0.0, time.time()
-    print("=== Endotrainer AR ===  (h = ayuda en pantalla)")
+    raw_holder = {}
+
+    def on_mouse(ev, x, y, flags, _):
+        if st.calibrating and ev in (cv2.EVENT_LBUTTONDOWN, cv2.EVENT_RBUTTONDOWN) and "disp" in raw_holder:
+            hand = "izquierda" if ev == cv2.EVENT_LBUTTONDOWN else "derecha"
+            if st.tracker is None:
+                st.tracker = st.make_tracker()
+            r = st.tracker.calibrate(hand, raw_holder["disp"], x, y)
+            print(f"[calibracion] {hand}: lower={r['lower']} upper={r['upper']} (copialo a config.yaml)")
+            return
+        if ev == cv2.EVENT_LBUTTONDOWN or (ev == cv2.EVENT_MOUSEMOVE and flags & cv2.EVENT_FLAG_LBUTTON):
+            st.mouse_tip = (x, y)
+        elif ev == cv2.EVENT_LBUTTONUP:
+            st.mouse_tip = None
+
+    try:
+        cv2.namedWindow(WINDOW); cv2.setMouseCallback(WINDOW, on_mouse)
+    except cv2.error:
+        print("[error] Sin soporte de ventana (OpenCV headless). Usa --render-all DIR."); return
+    print("=== Endotrainer AR v0.3 ===  (h = ayuda en pantalla; arrastra con el raton para simular la punta)")
+    t_demo = time.time()
     while True:
         frame = cam.read()
         now = time.time(); fps = 0.9 * fps + 0.1 / max(now - last, 1e-6); last = now
-        out = render(frame, st, fps, cam.status)
-        try:
-            cv2.imshow(WINDOW, out); k = cv2.waitKey(1) & 0xFF
-        except cv2.error:
-            print("[error] Sin soporte de ventana (OpenCV headless). Usa --render-all DIR."); break
+        if test and st.tracker is not None and st.mouse_tip is None:   # demo animada en modo prueba
+            T = st.transform(*frame.shape[1::-1]); tt = now - t_demo
+            frame = synthetic_frame(frame.shape[1], frame.shape[0], tips={
+                "izquierda": T.to_px(0.15 + 0.35 * math.sin(tt * 0.7), 0.35 * math.sin(tt * 1.1)),
+                "derecha": T.to_px(0.6 + 0.2 * math.cos(tt * 0.5), 0.3 * math.cos(tt * 0.9))})
+        raw_holder["disp"] = display_frame(frame, st)
+        out = render(frame, st, fps, cam.status, now)
+        cv2.imshow(WINDOW, out); k = cv2.waitKey(1) & 0xFF
         if k in (ord('q'), 27):
             break
-        if ord('0') <= k <= ord('5'):
-            st.mode = k - ord('0')
-        elif k == ord('n'):
-            st.step(1)
-        elif k == ord('b'):
-            st.step(-1)
-        elif k == ord('h'):
-            st.show_help = not st.show_help
-        elif k == ord('t'):
-            st.tracker = None if st.tracker else mk()
+        if k in KEYS_MODE:
+            st.mode = KEYS_MODE[k]
+        elif k == ord('n'): st.step(1)
+        elif k == ord('b'): st.step(-1)
+        elif k == ord('h'): st.show_help = not st.show_help
+        elif k == ord('t'): st.tracker = None if st.tracker else st.make_tracker()
+        elif k == ord('k'): st.calibrating = not st.calibrating
+        elif k == ord(']'): st.bevel = (st.bevel + st.bevel_step + 180) % 360 - 180
+        elif k == ord('['): st.bevel = (st.bevel - st.bevel_step + 180) % 360 - 180
+        elif k == ord('r'): st.bevel = 0.0
+        elif k == ord('l'): st.horizon_lock = not st.horizon_lock
+        elif k in (ord('+'), ord('=')): st.alpha = min(0.8, st.alpha + 0.05)
+        elif k == ord('-'): st.alpha = max(0.05, st.alpha - 0.05)
+        elif k == ord('c'): st.reset_counters()
+        elif k == ord('e'): st.session.save(st, st.alerts, out, sessions)
         elif k == ord('s'):
             p = os.path.join(shots, datetime.now().strftime("capture_%Y%m%d_%H%M%S.png"))
             cv2.imwrite(p, out); print("Captura guardada:", p)
+    if st.last_out is not None:
+        st.session.save(st, st.alerts, st.last_out, sessions)
     cam.release(); cv2.destroyAllWindows()

@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>AR-Endotrainer | Simulador Quirúrgico 30°</title>
+<style>
+  :root {
+    --bg-dark: #0a0e14;
+    --panel-bg: rgba(16, 22, 32, 0.92);
+    --accent: #00e5ff;
+    --danger: #ff2a55;
+    --warn: #ffab00;
+    --ok: #00e676;
+    --text: #e2e8f0;
+  }
+  * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+  body, html {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: var(--bg-dark); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    overflow: hidden; display: flex;
+  }
+  #viewport {
+    position: relative; flex: 1; height: 100%;
+    display: flex; align-items: center; justify-content: center;
+    background: #000; overflow: hidden;
+  }
+  video { display: none; }
+  canvas { width: 100%; height: 100%; object-fit: contain; }
+  #collision-banner {
+    position: absolute; top: 18px; left: 50%; transform: translateX(-50%);
+    background: rgba(255, 42, 85, 0.9); color: #fff;
+    padding: 10px 24px; border-radius: 8px; font-weight: 800;
+    font-size: 1.1rem; box-shadow: 0 0 25px rgba(255,42,85,0.8); z-index: 20;
+    pointer-events: none; display: none;
+  }
+  #optic-hud {
+    position: absolute; top: 16px; left: 16px;
+    background: rgba(10, 14, 20, 0.78); border: 1px solid rgba(0, 229, 255, 0.35);
+    border-radius: 12px; padding: 10px 14px; display: flex; align-items: center; gap: 12px;
+    pointer-events: none; z-index: 10;
+  }
+  #bevel-dial {
+    width: 44px; height: 44px; border-radius: 50%; border: 2px solid var(--accent); position: relative;
+  }
+  #bevel-notch {
+    width: 10px; height: 10px; background: var(--accent); border-radius: 50%;
+    position: absolute; top: -5px; left: 15px; transform-origin: 5px 25px; box-shadow: 0 0 8px var(--accent);
+  }
+  .hud-metrics {
+    position: absolute; bottom: 16px; left: 16px;
+    background: rgba(10, 14, 20, 0.78); border: 1px solid rgba(255,255,255,0.15);
+    border-radius: 10px; padding: 10px 14px; font-size: 0.82rem; line-height: 1.5; pointer-events: none; z-index: 10;
+  }
+  #sidebar {
+    width: 310px; height: 100%; background: var(--panel-bg);
+    border-left: 1px solid rgba(255,255,255,0.1);
+    padding: 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; z-index: 30;
+  }
+  h2 { margin: 0; font-size: 1rem; color: var(--accent); text-transform: uppercase; letter-spacing: 0.8px; }
+  .section {
+    background: rgba(255,255,255,0.04); border-radius: 10px; padding: 10px;
+    border: 1px solid rgba(255,255,255,0.07);
+  }
+  .section-title { font-size: 0.78rem; font-weight: 700; color: #94a3b8; margin-bottom: 8px; text-transform: uppercase; }
+  select, button, input[type="range"] {
+    width: 100%; padding: 9px 10px; margin-bottom: 6px;
+    background: #1e293b; color: #fff; border: 1px solid #334155;
+    border-radius: 8px; font-size: 0.85rem; font-weight: 600; cursor: pointer;
+  }
+  button.active { background: rgba(0, 229, 255, 0.18); border-color: var(--accent); color: var(--accent); }
+  .btn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .mod-btn, .access-btn { text-align: left; padding: 10px; transition: 0.15s; }
+  .label-row { display: flex; justify-content: space-between; font-size: 0.78rem; margin-bottom: 4px; color: #cbd5e1; }
+</style>
+</head>
+<body>
+
+<div id="viewport">
+  <video id="video" playsinline autoplay muted></video>
+  <canvas id="ar-canvas"></canvas>
+
+  <div id="collision-banner">¡ALERTA: ZONA CRÍTICA / CHOQUE DE INSTRUMENTOS!</div>
+
+  <div id="optic-hud">
+    <div id="bevel-dial"><div id="bevel-notch"></div></div>
+    <div>
+      <div style="font-size:0.75rem; color:#94a3b8;">ÓPTICA 30° BISEL</div>
+      <div id="bevel-text" style="font-weight:700; font-size:0.95rem; color:#00e5ff;">12:00 (0°)</div>
+    </div>
+  </div>
+
+  <div class="hud-metrics">
+    <div><strong>Módulo:</strong> <span id="hud-mod-name">Linfadenectomía Pélvica</span></div>
+    <div><strong>Modo Acceso:</strong> <span id="hud-access-mode" style="color:#00e5ff;">Multiport (Estándar)</span></div>
+    <div><strong>Invasiones / Choques:</strong> <span id="hud-hits" style="color:#ff2a55; font-weight:700;">0</span></div>
+    <div><strong>Mano Izq (Cian):</strong> <span id="hud-left-status" style="color:#00e5ff;">En espera</span></div>
+    <div><strong>Mano Der (Verde):</strong> <span id="hud-right-status" style="color:#00e676;">En espera</span></div>
+  </div>
+</div>
+
+<div id="sidebar">
+  <h2>AR-Endotrainer 30°</h2>
+
+  <!-- 1. Cámara USB -->
+  <div class="section">
+    <div class="section-title">1. Fuente de Video (USB-C / PC)</div>
+    <select id="camera-select"><option value="">Buscando cámaras USB...</option></select>
+    <button id="btn-start-cam">Conectar / Actualizar Cámara USB</button>
+  </div>
+
+  <!-- 2. Control Óptico 30° -->
+  <div class="section">
+    <div class="section-title">2. Control Óptico de 30° (Auto-Horizonte)</div>
+    <div class="label-row"><span>Ángulo físico del tubo:</span><span id="lbl-angle">0° (12:00)</span></div>
+    <input type="range" id="rng-bevel" min="-180" max="180" value="0" step="5">
+    <div class="btn-grid">
+      <button onclick="setBevel(0)">12:00 (Techo)</button>
+      <button onclick="setBevel(180)">6:00 (Suprapanc)</button>
+      <button onclick="setBevel(-90)">9:00 (Lat Izq)</button>
+      <button onclick="setBevel(90)">3:00 (Lat Der)</button>
+    </div>
+    <button id="btn-horizon-lock" class="active" style="margin-top:4px;">Bloqueo Digital de Horizonte: ON</button>
+  </div>
+
+  <!-- 3. Selector de Módulo -->
+  <div class="section">
+    <div class="section-title">3. Módulo Quirúrgico</div>
+    <button class="mod-btn active" onclick="setModule('pelvic', this)">A. Linfadenectomía Pélvica + TME</button>
+    <button class="mod-btn" onclick="setModule('esophago', this)">B. Esofagogástrica + D2 + Hiato</button>
+    <button class="mod-btn" onclick="setModule('vats', this)">C. VATS Toracoscopia + Mediastino</button>
+    <button class="mod-btn" onclick="setModule('tamis', this)">D. TAMIS / Escisión Transanal</button>
+    <button class="mod-btn" onclick="setModule('anastomosis', this)">E. Anastomosis Manual + ICG</button>
+  </div>
+
+  <!-- 4. Selector de Modo de Acceso (Nuevo) -->
+  <div class="section">
+    <div class="section-title">5. Configuración de Acceso</div>
+    <button class="access-btn active" onclick="setAccessMode('multiport', this)">Modo Multiport (Estándar)</button>
+    <button class="access-btn" onclick="setAccessMode('singleport', this)">Modo Singleport (Monopuerto)</button>
+  </div>
+
+  <!-- 5. Calibración -->
+  <div class="section">
+    <div class="section-title">4. Calibración & Traqueo</div>
+    <div class="label-row"><span>Opacidad AR:</span><span id="lbl-opac">75%</span></div>
+    <input type="range" id="rng-opacity" min="20" max="100" value="75">
+    <div class="btn-grid">
+      <button id="btn-track" class="active">Traqueo Pinzas: ON</button>
+      <button onclick="resetMetrics()">Reiniciar Conteo</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const video = document.getElementById('video');
+const canvas = document.getElementById('ar-canvas');
+const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+let currentModule = 'pelvic';
+let accessMode = 'multiport'; // 'multiport' o 'singleport'
+let bevelAngle = 0;
+let horizonLock = true;
+let overlayOpacity = 0.75;
+let trackInstruments = true;
+let dangerHits = 0;
+let lastHitTime = 0;
+
+async function initCameras() {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+    video.srcObject = stream;
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const select = document.getElementById('camera-select');
+    select.innerHTML = '';
+    devices.filter(d => d.kind === 'videoinput').forEach((dev, idx) => {
+      const opt = document.createElement('option');
+      opt.value = dev.deviceId;
+      opt.text = dev.label || `Cámara USB / Endoscopio ${idx + 1}`;
+      select.appendChild(opt);
+    });
+  } catch (err) {
+    alert("Permite el acceso a la cámara en el navegador.");
+  }
+}
+
+document.getElementById('btn-start-cam').addEventListener('click', async () => {
+  const devId = document.getElementById('camera-select').value;
+  video.srcObject = await navigator.mediaDevices.getUserMedia({ video: devId ? { deviceId: { exact: devId } } : true });
+});
+
+const rngBevel = document.getElementById('rng-bevel');
+rngBevel.addEventListener('input', (e) => setBevel(parseInt(e.target.value)));
+
+function setBevel(deg) {
+  bevelAngle = deg;
+  rngBevel.value = deg;
+  document.getElementById('bevel-notch').style.transform = `rotate(${deg}deg)`;
+  let clock = deg === 0 ? "12:00 (Techo)" : (deg === 180 || deg === -180 ? "6:00 (Abajo)" : `${deg}°`);
+  document.getElementById('bevel-text').innerText = clock;
+  document.getElementById('lbl-angle').innerText = `${deg}° (${clock})`;
+}
+
+document.getElementById('btn-horizon-lock').addEventListener('click', function() {
+  horizonLock = !horizonLock;
+  this.classList.toggle('active', horizonLock);
+  this.innerText = `Bloqueo Digital de Horizonte: ${horizonLock ? 'ON' : 'OFF'}`;
+});
+
+document.getElementById('rng-opacity').addEventListener('input', (e) => {
+  overlayOpacity = e.target.value / 100;
+  document.getElementById('lbl-opac').innerText = `${e.target.value}%`;
+});
+
+document.getElementById('btn-track').addEventListener('click', function() {
+  trackInstruments = !trackInstruments;
+  this.classList.toggle('active', trackInstruments);
+  this.innerText = `Traqueo Pinzas: ${trackInstruments ? 'ON' : 'OFF'}`;
+});
+
+function setModule(mod, btn) {
+  currentModule = mod;
+  document.querySelectorAll('.mod-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  const names = {
+    pelvic: 'Linfadenectomía Pélvica + TME',
+    esophago: 'Esofagogástrica + Linfadenectomía D2',
+    vats: 'VATS Toracoscopia + Mediastino',
+    tamis: 'TAMIS / Escisión Transanal',
+    anastomosis: 'Anastomosis Intracorpórea + ICG'
+  };
+  document.getElementById('hud-mod-name').innerText = names[mod];
+  resetMetrics();
+}
+
+function setAccessMode(mode, btn) {
+  accessMode = mode;
+  document.querySelectorAll('.access-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  document.getElementById('hud-access-mode').innerText = mode === 'singleport' ? 'Singleport (Monopuerto)' : 'Multiport (Estándar)';
+  document.getElementById('hud-access-mode').style.color = mode === 'singleport' ? '#ffab00' : '#00e5ff';
+  resetMetrics();
+}
+
+function resetMetrics() {
+  dangerHits = 0;
+  document.getElementById('hud-hits').innerText = '0';
+}
+
+let activeDangerZones = [];
+
+function drawSurgicalModule(w, h) {
+  ctx.save();
+  ctx.globalAlpha = overlayOpacity;
+  const cx = w / 2, cy = h / 2;
+  const rad = (bevelAngle * Math.PI) / 180;
+  ctx.translate(cx + Math.sin(rad) * 45, cy - Math.cos(rad) * 35);
+  
+  // Si estamos en Modo Singleport, reducimos ligeramente la escala visual del campo para simular el embudo restrictivo del puerto único
+  const scaleFactor = accessMode === 'singleport' ? 0.82 : 1.0;
+  ctx.scale(scaleFactor, scaleFactor);
+
+  activeDangerZones = [];
+
+  if (currentModule === 'pelvic') {
+    drawVessel(-260, -220, -90, 240, 26, 'rgba(255, 45, 75, 0.75)', 'A. Ilíaca Externa');
+    drawVessel(-225, -220, -55, 240, 30, 'rgba(40, 130, 255, 0.75)', 'V. Ilíaca Externa');
+    drawDangerStructure(-310, -80, 120, 60, 14, '#ffea00', 'Uréter (No-Go)');
+    drawNode(-170, -20, 18, 'Fosa Obturatriz');
+  } else if (currentModule === 'esophago') {
+    drawDangerStructure(-320, 110, 320, 110, 40, 'rgba(255, 171, 0, 0.65)', 'Borde Páncreas');
+    drawVessel(0, 80, 0, 10, 22, 'rgba(255, 45, 75, 0.85)', 'Tronco Celíaco');
+    drawNode(0, -15, 16, 'Est. 9 (Celíaca)');
+  } else if (currentModule === 'vats') {
+    drawDangerStructure(-160, -230, -135, 210, 14, '#ff2a55', 'N. Laríngeo Recurrente');
+    drawNode(-105, -20, 18, 'Est. 4L (Aortopulmonar)');
+  } else if (currentModule === 'tamis') {
+    ctx.strokeStyle = 'rgba(255, 42, 85, 0.85)'; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.arc(0, 0, 230, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
+    ctx.fillStyle = '#00e676'; ctx.fillText('Margen Radial 10mm (TAMIS)', -120, 105);
+  } else if (currentModule === 'anastomosis') {
+    ctx.fillStyle = 'rgba(0, 230, 118, 0.22)'; ctx.fillRect(-220, -90, 440, 70);
+    ctx.strokeStyle = '#00e5ff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-200, 0); ctx.lineTo(200, 0); ctx.stroke();
+  }
+
+  // Si está activo el Modo Singleport, dibujamos una guía visual del cono monopuerto en los bordes
+  if (accessMode === 'singleport') {
+    ctx.strokeStyle = 'rgba(255, 171, 0, 0.4)'; ctx.lineWidth = 3; ctx.setLineDash([6, 6]);
+    ctx.beginPath(); ctx.arc(0, 0, Math.min(w, h) * 0.42, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  ctx.restore();
+}
+
+function drawVessel(x1, y1, x2, y2, width, color, label) {
+  ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 13px sans-serif'; ctx.fillText(label, (x1 + x2) / 2 + 12, (y1 + y2) / 2);
+}
+
+function drawDangerStructure(x1, y1, x2, y2, width, color, label) {
+  ctx.strokeStyle = 'rgba(255, 42, 85, 0.35)'; ctx.lineWidth = width + 18; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+  ctx.strokeStyle = color; ctx.lineWidth = width;
+  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+  ctx.fillStyle = '#ffeb3b'; ctx.font = 'bold 13px sans-serif'; ctx.fillText('⚠ ' + label, (x1 + x2) / 2 + 10, (y1 + y2) / 2 - 8);
+
+  const w = canvas.width, h = canvas.height;
+  activeDangerZones.push({
+    x1: w/2 + x1, y1: h/2 + y1, x2: w/2 + x2, y2: h/2 + y2,
+    r: (width / 2 + (accessMode === 'singleport' ? 15 : 10))
+  });
+}
+
+function drawNode(x, y, r, label) {
+  ctx.fillStyle = 'rgba(0, 230, 118, 0.55)'; ctx.strokeStyle = '#00e676'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#a7ffeb'; ctx.font = '12px sans-serif'; ctx.fillText(label, x + r + 5, y + 4);
+}
+
+function trackColorTips(w, h) {
+  const step = 8;
+  const imgData = ctx.getImageData(0, 0, w, h).data;
+  let sumLX = 0, sumLY = 0, countL = 0;
+  let sumRX = 0, sumRY = 0, countR = 0;
+
+  for (let y = 0; y < h; y += step) {
+    for (let x = 0; x < w; x += step) {
+      const i = (y * w + x) * 4;
+      const r = imgData[i], g = imgData[i+1], b = imgData[i+2];
+      if (b > 160 && g > 150 && r < 80) { sumLX += x; sumLY += y; countL++; }
+      else if (g > 170 && r < 90 && b < 100) { sumRX += x; sumRY += y; countR++; }
+    }
+  }
+
+  // En Modo Singleport, si las dos pinzas se cruzan demasiado cerca (choque de varillas), activamos alerta de colisión instrumental
+  if (countL > 3 && countR > 3) {
+    const lx = sumLX / countL, ly = sumLY / countL;
+    const rx = sumRX / countR, ry = sumRY / countR;
+    drawTip(lx, ly, '#00e5ff', 'IZQ');
+    drawTip(rx, ry, '#00e676', 'DER');
+    document.getElementById('hud-left-status').innerText = 'Activa';
+    document.getElementById('hud-right-status').innerText = 'Activa';
+
+    if (accessMode === 'singleport') {
+      const distanceBetweenTips = Math.hypot(lx - rx, ly - ry);
+      if (distanceBetweenTips < 35) {
+        triggerCollisionAlert("¡CHOQUE DE INSTRUMENTOS (Sword Fighting)! Separa las varillas en el puerto único.");
+      }
+    }
+    checkZones(lx, ly);
+    checkZones(rx, ry);
+  } else {
+    if (countL > 3) { drawTip(sumLX/countL, sumLY/countL, '#00e5ff', 'IZQ'); checkZones(sumLX/countL, sumLY/countL); }
+    if (countR > 3) { drawTip(sumRX/countR, sumRY/countR, '#00e676', 'DER'); checkZones(sumRX/countR, sumRY/countR); }
+  }
+}
+
+function drawTip(x, y, color, label) {
+  ctx.strokeStyle = color; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(x, y, 16, 0, Math.PI * 2); ctx.stroke();
+  ctx.fillStyle = color; ctx.font = 'bold 12px sans-serif'; ctx.fillText(label, x + 20, y + 4);
+}
+
+function checkZones(px, py) {
+  for (const z of activeDangerZones) {
+    const A = px - z.x1, B = py - z.y1, C = z.x2 - z.x1, D = z.y2 - z.y1;
+    const dot = A * C + B * D, lenSq = C * C + D * D;
+    let param = lenSq !== 0 ? dot / lenSq : -1;
+    param = Math.max(0, Math.min(1, param));
+    const dist = Math.hypot(px - (z.x1 + param * C), py - (z.y1 + param * D));
+
+    if (dist < z.r) {
+      triggerCollisionAlert("¡ALERTA: INVASIÓN DE ZONA CRÍTICA / RIESGO TÉRMICO!");
+    }
+  }
+}
+
+function triggerCollisionAlert(msg) {
+  const now = Date.now();
+  if (now - lastHitTime > 1500) {
+    dangerHits++;
+    lastHitTime = now;
+    document.getElementById('hud-hits').innerText = dangerHits;
+    const banner = document.getElementById('collision-banner');
+    banner.innerText = msg;
+    banner.style.display = 'block';
+    setTimeout(() => banner.style.display = 'none', 1200);
+  }
+}
+
+function renderLoop() {
+  if (canvas.width !== canvas.clientWidth || canvas.height !== canvas.clientHeight) {
+    canvas.width = canvas.clientWidth; canvas.height = canvas.clientHeight;
+  }
+  const w = canvas.width, h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+
+  if (video.readyState === video.HAVE_ENOUGH_DATA) {
+    ctx.save();
+    ctx.translate(w / 2, h / 2);
+    if (horizonLock && bevelAngle !== 0) ctx.rotate((-bevelAngle * Math.PI) / 180);
+    const vRatio = video.videoWidth / video.videoHeight;
+    ctx.drawImage(video, -w / 2, -(w / vRatio) / 2, w, w / vRatio);
+    ctx.restore();
+  }
+
+  if (trackInstruments) trackColorTips(w, h);
+  drawSurgicalModule(w, h);
+  requestAnimationFrame(renderLoop);
+}
+
+initCameras();
+requestAnimationFrame(renderLoop);
+</script>
+</body>
+</html>

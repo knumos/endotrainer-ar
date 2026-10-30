@@ -6,3 +6,4 @@ screenshots/*
 !screenshots/.gitkeep
 out/
 *.mp4
+sessions/

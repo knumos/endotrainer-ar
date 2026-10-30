@@ -5,8 +5,9 @@ from .lymphadenectomy import Lymphadenectomy
 from .tamis import Tamis
 from .vats import Vats
 from .uniportal import Uniportal
+from .dissection import Dissection
 
-MODE_CLASSES = {1: Anastomosis, 2: Lymphadenectomy, 3: Tamis, 4: Vats, 5: Uniportal}
+MODE_CLASSES = {1: Anastomosis, 2: Lymphadenectomy, 3: Tamis, 4: Vats, 5: Uniportal, 6: Dissection}
 
 
 def build_modes(cfg=None):

@@ -18,6 +18,14 @@ PALETTE = {
     "referencia": (60, 170, 255),    # azul: referencia anatomica / plataforma / campo
     "siguiente": (255, 0, 220),      # magenta: siguiente paso
     "hecho": (150, 150, 150),        # gris: pasos completados
+    "arteria": (225, 45, 55),
+    "vena": (60, 110, 235),
+    "nervio": (255, 235, 140),
+    "ureter": (245, 240, 230),
+    "bronquio": (200, 230, 255),
+    "grasa": (238, 205, 120),
+    "mano_izq": (0, 230, 255),
+    "mano_der": (40, 230, 60),
     "texto": (255, 255, 255),
     "texto2": (215, 215, 215),
 }
@@ -56,19 +64,52 @@ def ascii_fold(s):
 class Canvas:
     """Coordenadas: pt(dx, dy) = desplazamiento en pixeles de referencia 1280x720 desde un centro relativo."""
 
-    def __init__(self, frame, alpha=0.25, use_pil=True):
+    def __init__(self, frame, alpha=0.25, use_pil=True, T=None, struct_alpha=None):
+        from .geometry import Transform
         self.frame = frame
         self.h, self.w = frame.shape[:2]
-        self.s = min(self.w / REF_W, self.h / REF_H)
+        self.T = T or Transform(self.w, self.h)
+        self.s = min(self.w / REF_W, self.h / REF_H)   # escala de UI (texto, grosores), sin escala de modo
         self.alpha = alpha
+        self.struct_alpha = min(0.95, alpha * 2.6) if struct_alpha is None else struct_alpha
+        self.struct_layer = np.zeros_like(frame)
+        self.struct_mask = np.zeros(frame.shape[:2], np.uint8)
+        self.post_fill = []   # callbacks(frame) tras el blend y antes de contornos/texto (p.ej. capa de grasa)
         self.fill_layer = np.zeros_like(frame)
         self.fill_mask = np.zeros(frame.shape[:2], np.uint8)
         self.strokes, self.texts = [], []
         self.use_pil = use_pil and HAVE_PIL
 
     # --- geometria relativa ---
-    def pt(self, dx, dy, cx=0.5, cy=0.5):
-        return int(self.w * cx + dx * self.s), int(self.h * cy + dy * self.s)
+    def pt(self, dx, dy):
+        """Desplazamiento en px de referencia (1280x720) desde el centro, via la Transform comun."""
+        return self.T.to_px(dx / 360.0, dy / 360.0)
+
+    def ptn(self, x, y):
+        return self.T.to_px(x, y)
+
+    # --- formas en coordenadas de referencia (rotan/escalan con la Transform) ---
+    def rect_poly(self, a, b):
+        return np.array([self.pt(a[0], a[1]), self.pt(b[0], a[1]), self.pt(b[0], b[1]), self.pt(a[0], b[1])], np.int32)
+
+    def ref_ellipse(self, c_ref, axes_ref, color, t=2, fill=False):
+        c = self.pt(*c_ref); ax = (max(1, int(axes_ref[0] * self.T.s)), max(1, int(axes_ref[1] * self.T.s)))
+        if fill:
+            self.fill_ellipse(c, ax, color, self.T.rot_deg)
+        else:
+            self.ellipse(c, ax, color, t, self.T.rot_deg)
+
+    # --- capa de estructuras (un solo blend, mas opaca) ---
+    def struct_line(self, pts, wpx, color, closed=False):
+        a = np.asarray(pts, np.int32)
+        cv2.polylines(self.struct_layer, [a], closed, bgr(color), max(1, wpx), cv2.LINE_AA)
+        cv2.polylines(self.struct_mask, [a], closed, 255, max(1, wpx))
+
+    def struct_circle(self, c, rpx, color):
+        cv2.circle(self.struct_layer, c, rpx, bgr(color), -1, cv2.LINE_AA); cv2.circle(self.struct_mask, c, rpx, 255, -1)
+
+    def circle_px(self, c, rpx, color, t=-1):
+        self.strokes.append(lambda f: cv2.circle(f, c, max(1, rpx), bgr(color), t, cv2.LINE_AA))
 
     def sc(self, v):
         return max(1, int(round(v * self.s)))
@@ -77,9 +118,9 @@ class Canvas:
     def fill_rect(self, p1, p2, color):
         cv2.rectangle(self.fill_layer, p1, p2, bgr(color), -1); cv2.rectangle(self.fill_mask, p1, p2, 255, -1)
 
-    def fill_ellipse(self, c, axes, color):
-        cv2.ellipse(self.fill_layer, c, axes, 0, 0, 360, bgr(color), -1)
-        cv2.ellipse(self.fill_mask, c, axes, 0, 0, 360, 255, -1)
+    def fill_ellipse(self, c, axes, color, angle=0):
+        cv2.ellipse(self.fill_layer, c, axes, angle, 0, 360, bgr(color), -1)
+        cv2.ellipse(self.fill_mask, c, axes, angle, 0, 360, 255, -1)
 
     def fill_poly(self, pts, color):
         pts = np.array(pts, np.int32)
@@ -89,8 +130,8 @@ class Canvas:
     def rect(self, p1, p2, color, t=2):
         self.strokes.append(lambda f: cv2.rectangle(f, p1, p2, bgr(color), self.sc(t), cv2.LINE_AA))
 
-    def ellipse(self, c, axes, color, t=2):
-        self.strokes.append(lambda f: cv2.ellipse(f, c, axes, 0, 0, 360, bgr(color), self.sc(t), cv2.LINE_AA))
+    def ellipse(self, c, axes, color, t=2, angle=0):
+        self.strokes.append(lambda f: cv2.ellipse(f, c, axes, angle, 0, 360, bgr(color), self.sc(t), cv2.LINE_AA))
 
     def polyline(self, pts, color, t=2, closed=False):
         a = np.array(pts, np.int32)
@@ -118,9 +159,13 @@ class Canvas:
     # --- composicion final ---
     def compose(self):
         f = self.frame
-        m = self.fill_mask > 0
-        if m.any():
-            f[m] = cv2.addWeighted(f, 1 - self.alpha, self.fill_layer, self.alpha, 0)[m]
+        for layer, mask, al in ((self.fill_layer, self.fill_mask, self.alpha),
+                                (self.struct_layer, self.struct_mask, self.struct_alpha)):
+            m = mask > 0
+            if m.any():
+                f[m] = cv2.addWeighted(f, 1 - al, layer, al, 0)[m]
+        for cb in self.post_fill:
+            cb(f)
         for d in self.strokes:
             d(f)
         if self.texts:

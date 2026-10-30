@@ -15,13 +15,32 @@ def auto_backends():
     return ["v4l2", "any"]
 
 
-def synthetic_frame(w=1280, h=720, t=0.0):
+MARKER_BGR = {"izquierda": (255, 255, 0), "derecha": (0, 255, 0)}   # cian / verde
+
+
+def draw_instrument(img, tip, hand):
+    """Instrumento simulado con marcador de color en la punta (para --test y demos)."""
+    h, w = img.shape[:2]
+    base = (int(w * 0.08), h) if hand == "izquierda" else (int(w * 0.92), h)
+    t = max(3, w // 150)
+    cv2.line(img, base, tip, (170, 170, 170), t * 2, cv2.LINE_AA)
+    cv2.line(img, base, tip, (210, 210, 210), max(1, t // 2), cv2.LINE_AA)
+    cv2.circle(img, tip, max(5, w // 110), MARKER_BGR[hand], -1, cv2.LINE_AA)
+    return img
+
+
+def synthetic_frame(w=1280, h=720, t=0.0, tips=None):
     img = np.full((h, w, 3), (40, 50, 90), np.uint8)
     step = max(20, w // 32)
     img[:, ::step] = (55, 65, 110); img[::step, :] = (55, 65, 110)
     cv2.ellipse(img, (w // 2, h // 2), (w // 3, h // 3), 0, 0, 360, (70, 90, 160), -1)
-    x = int(w * (0.5 + 0.3 * math.sin(t)))
-    cv2.line(img, (x, h), (x - w // 20, h // 2), (180, 180, 180), max(3, w // 128))
+    if tips is None:
+        x = int(w * (0.5 + 0.3 * math.sin(t)))
+        cv2.line(img, (x, h), (x - w // 20, h // 2), (180, 180, 180), max(3, w // 128))
+    else:
+        for hand, p in tips.items():
+            if p is not None:
+                draw_instrument(img, (int(p[0]), int(p[1])), hand)
     return img
 
 

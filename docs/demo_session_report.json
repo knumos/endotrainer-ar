@@ -1,0 +1,26 @@
+{
+  "version": "0.3.0",
+  "fecha": "2026-10-30T16:40:49",
+  "modo_final": "Disección linfática",
+  "duracion_s": 17.2,
+  "tiempo_por_modo_s": {
+    "Disección linfática": 17.2
+  },
+  "invasiones_total": 5,
+  "invasiones_por_estructura": {
+    "N. obturador": 5
+  },
+  "colisiones_instrumentos": 0,
+  "recorrido_por_mano_unidades": {
+    "izquierda": 3.41
+  },
+  "nota_recorrido": "unidades normalizadas (1.0 = media altura del campo); independiente de la resolución",
+  "diseccion": {
+    "zona_objetivo_despejada_pct": 45.1,
+    "ganglios_expuestos": 2,
+    "ganglios_total": 3,
+    "tiempo_s": 17.2
+  },
+  "bisel_deg": 0.0,
+  "horizonte_bloqueado": false
+}
