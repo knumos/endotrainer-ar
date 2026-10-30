@@ -1,5 +1,5 @@
 {
- "version": "0.6.0",
+ "version": "0.7.0",
  "_nota": "Fuente UNICA de contenido compartido (Python + Web). Coordenadas normalizadas: origen centro, 1.0 = media altura (360 px a 1280x720), y hacia abajo. Contenido clinico APROXIMADO, pendiente de revision.",
  "reference": {
   "width": 1280,
@@ -1261,5 +1261,112 @@
    ]
   ],
   "_demo_script": "[fase, x, y, cerrada, frames] para demos/pruebas (Python y web, 0.05 s por frame)"
+ },
+ "suture": {
+  "color": "violeta",
+  "colors": {
+   "violeta": {
+    "lower": [
+     125,
+     80,
+     60
+    ],
+    "upper": [
+     165,
+     255,
+     255
+    ],
+    "bgr_demo": [
+     170,
+     40,
+     150
+    ]
+   },
+   "naranja": {
+    "lower": [
+     10,
+     150,
+     120
+    ],
+    "upper": [
+     24,
+     255,
+     255
+    ],
+    "bgr_demo": [
+     0,
+     140,
+     255
+    ]
+   }
+  },
+  "tolerance": 0.035,
+  "min_pixels": 6,
+  "arm_frames": 3,
+  "confirm_frames": 3,
+  "spacing_tolerance": 0.35,
+  "centered_fraction": 0.5,
+  "sag_corridor": 0.6,
+  "sag_t_range": [
+   0.1,
+   0.9
+  ],
+  "sag_percentile": 95,
+  "sag_tight": 0.06,
+  "sag_loose": 0.2,
+  "auto_advance": true,
+  "_nota": "Hilo de color (HSV + morfologia 3x3). Un punto cuenta cuando, estando 'armado' (sin hilo >= arm_frames), el hilo pasa a <= tolerance (normalizado) del punto durante >= confirm_frames. Tension = flecha (sag) del hilo entre dos cruces consecutivos / longitud de la cuerda, en la proyeccion 2D: es una ESTIMACION visual aproximada, no una fuerza.",
+  "demo": {
+   "offsets": [
+    [
+     0,
+     0
+    ],
+    [
+     0.004,
+     -0.003
+    ],
+    [
+     -0.006,
+     0.004
+    ],
+    [
+     0.012,
+     0.0
+    ],
+    [
+     0.0,
+     0.006
+    ],
+    [
+     -0.004,
+     -0.004
+    ],
+    [
+     0.025,
+     0.002
+    ],
+    [
+     0.0,
+     0.0
+    ]
+   ],
+   "sags": [
+    0.03,
+    0.12,
+    0.1,
+    0.35,
+    0.11,
+    0.02,
+    0.13
+   ],
+   "tail": 0.3,
+   "samples": 16,
+   "approach_frames": 4,
+   "pass_frames": 4,
+   "_nota": "Hilo sintetico para demos/pruebas: cruces = puntos planificados + offsets; entre cruces una curva con flecha sags[i]*cuerda; cola hacia abajo."
+  },
+  "sag_walk_step": 0.012,
+  "sag_gap_factor": 3
  }
 }

@@ -32,6 +32,13 @@ window.EndoApp = function () {
   const diss = new C.DissectionMask(DATA.dissection);
   const tissue = DATA.tissue && DATA.tissue.enabled ? new C.TissueSim(DATA.tissue) : null;
   const tissueFrameMs = [];
+  // hilo de sutura (modo 1)
+  const TH_KEY = "endotrainer_thread_v1";
+  st.threadColor = DATA.suture.color; st.threadRanges = JSON.parse(JSON.stringify(Object.fromEntries(Object.entries(DATA.suture.colors).map(([k, v]) => [k, { lower: v.lower, upper: v.upper }]))));
+  try { Object.assign(st.threadRanges, JSON.parse(localStorage.getItem(TH_KEY)) || {}); } catch (e) {}
+  st.threadCal = false; st.threadPts = null; st.demoThread = null;
+  const suture = new C.SutureMonitor(DATA.suture, C.nSteps(DATA.modes.find((m) => m.id === 1)));
+  const tcan = Object.assign(document.createElement("canvas"), { width: 640, height: 360 }), tctx = tcan.getContext("2d", { willReadFrequently: true });
 
   // ---------------- DOM ----------------
   const $ = (id) => document.getElementById(id);
@@ -96,6 +103,9 @@ window.EndoApp = function () {
     for (let x = 0; x < W; x += step) c.fillRect(x, 0, 1, H);
     for (let y = 0; y < H; y += step) c.fillRect(0, y, W, 1);
     c.fillStyle = "rgb(160,90,70)"; c.beginPath(); c.ellipse(W >> 1, H >> 1, Math.trunc(W / 3), Math.trunc(H / 3), 0, 0, 7); c.fill();
+    if (st.demoThread && st.demoThread.length > 1) { const b = DATA.suture.colors[st.threadColor].bgr_demo;
+      c.strokeStyle = `rgb(${b[2]},${b[1]},${b[0]})`; c.lineWidth = Math.max(6, Math.trunc(W / 200)); c.lineJoin = "round";
+      c.beginPath(); c.moveTo(...st.demoThread[0]); for (const p of st.demoThread.slice(1)) c.lineTo(...p); c.stroke(); }
     for (const [hand, p] of Object.entries(tips || {})) if (p) drawInstrument(c, [p[0], p[1]], hand, p[2]);
   }
 
@@ -192,7 +202,8 @@ window.EndoApp = function () {
       const pts = []; for (let i = -150; i <= 150; i += 10) pts.push(T.pt(i, Math.trunc(40 * Math.sin(i * 0.03))));
       cv.polyline(pts, "trayectoria", 3);
       linspaceIdx(pts.length, C.nSteps(m)).forEach((k, i) => {
-        const p = pts[k], col = i < step ? "hecho" : i === step ? "siguiente" : "objetivo";
+        const r = suture.done[i], p = pts[k], col = i < step || r ? "hecho" : i === step ? "siguiente" : "objetivo";
+        if (r && r.espaciado !== null) cv.text(r.tension + (r.espaciado_ok ? "" : " · esp!"), [p[0], p[1] + cv.sc(24)], { adecuada: "hecho", tensa: "objetivo", floja: "peligro" }[r.tension] || "texto2", 12, true, "mt");
         if (i === step) cv.circle(p, 14, "siguiente", 3);
         cv.circle(p, 7, col); cv.text(String(i + 1), [p[0], p[1] - cv.sc(16)], col, 15, true, "mb");
       });
@@ -307,7 +318,7 @@ window.EndoApp = function () {
       const ok = !!st.tips[k], col = st.markers[k].color || "mano_der", jaw = grasp.state[k];
       cv.text(`${handName(k)}: ${ok ? "OK" : "--"}${ok && jaw ? " · " + jaw : ""}`, [W - s(12), y], ok ? (jaw === C.CLOSED ? "peligro" : col) : "hecho", 14, true, "rt"); y += s(18);
     }
-    const extra = [st.camStatus, st.calibrating ? `CALIBRANDO ${handName(st.calibrating)}: toca el marcador` : "", st.msg, `Opacidad ${st.alpha.toFixed(2)}`].filter(Boolean).join(" · ");
+    const extra = [st.camStatus, st.calibrating ? `CALIBRANDO ${handName(st.calibrating)}: toca el marcador` : "", st.threadCal ? `CALIBRANDO HILO (${st.threadColor}): toca el hilo` : "", st.msg, `Opacidad ${st.alpha.toFixed(2)}`].filter(Boolean).join(" · ");
     cv.text(extra, [W - s(12), y], "texto2", 13, false, "rt"); y += s(18);
     const tb = st.mode === 6 ? tissueBanner() : null;
     const banner = grasp.banner && !st.alerts.collisionNow ? ["peligro", grasp.banner] : tb && !st.alerts.collisionNow ? tb : st.alerts.banner;
@@ -365,6 +376,15 @@ window.EndoApp = function () {
     }
     st.prevTips = { ...tips }; st.tips = tips;
     const m = modes[st.mode];
+    if (m && m.id === 1) {   // hilo: mascara HSV a 640 px de ancho -> pixeles normalizados -> monitor de puntos
+      const tw = 640, th = Math.max(1, Math.round((640 * H) / W)); if (tcan.width !== tw || tcan.height !== th) { tcan.width = tw; tcan.height = th; }
+      tctx.drawImage(disp, 0, 0, tw, th);
+      const mask = C.threadMask(tctx.getImageData(0, 0, tw, th).data, tw, th, st.threadRanges[st.threadColor]), f = W / tw, buf = [];
+      for (let y = 0; y < th; y++) for (let x = 0; x < tw; x++) if (mask[y * tw + x]) { const n = T.toNorm(x * f, y * f); buf.push(n[0], n[1]); }
+      st.threadPts = Float64Array.from(buf);
+      const rec = suture.update(st.threadPts, st.steps[1], now);
+      if (rec) { st.msg = suture.lastFeedback; toast(st.msg); if (DATA.suture.auto_advance && st.steps[1] + 1 < C.nSteps(m)) st.steps[1]++; }
+    } else st.threadPts = null;
     if (m) {
       st.alerts.update(tips, anatomy[m.id], T, now, !!m.collision, handNames());
       grasp.update(openings, tips, anatomy[m.id], T, now);
@@ -411,6 +431,14 @@ window.EndoApp = function () {
       cv.circlePx(p, cv.sc(13), st.alerts.collisionNow ? "peligro" : col, 3);
       cv.text(handName(k), [p[0] + cv.sc(16), p[1] - cv.sc(12)], col, 13, true, "lm");
     }
+    if (m && m.id === 1 && metrics) {
+      const r = suture.report(); metrics.push(`Puntos con hilo: ${r.puntos_hechos}/${r.puntos_total} (${st.threadColor})`);
+      if (r.espaciado_medio !== null) metrics.push(`Espaciado medio ${r.espaciado_medio.toFixed(3)} · CV ${r.espaciado_cv.toFixed(2)}`);
+      if (Object.keys(r.tension).length) metrics.push("Tensión: " + Object.entries(r.tension).map(([k, v]) => `${k} ${v}`).join(" · "));
+      if (st.threadPts) metrics.push(`Hilo: ${st.threadPts.length / 2} px · en punto ${suture.lastCount}`);
+    }
+    if (st.threadPts && st.threadPts.length) cv.after.push((c) => { c.fillStyle = "rgb(255,80,255)";
+      for (let k = 0; k < st.threadPts.length / 2; k += 2) { const p = T.toPx(st.threadPts[2 * k], st.threadPts[2 * k + 1]); c.fillRect(p[0], p[1], 2, 2); } });
     drawHud(cv, m, metrics);
     if (st.tracking) cv.after.push((c) => {
       for (const k of HANDS) { const t = tracker.trails[k]; c.strokeStyle = rgb(st.markers[k].color || "mano_der");
@@ -463,8 +491,15 @@ window.EndoApp = function () {
         try { localStorage.setItem("endotrainer_jaw_thr_v1", JSON.stringify(grasp.thr)); } catch (e) {} } catch (e) { st.msg = e.message; } st.jawCal = null; }
     toast(st.msg);
   }
-  function resetCounters() { grasp.reset(); st.alerts.reset(); st.path = {}; resetFat(); }
+  function resetCounters() { suture.reset(); grasp.reset(); st.alerts.reset(); st.path = {}; resetFat(); }
   function toCanvas(ev) { const r = canvas.getBoundingClientRect(); return [Math.round(((ev.clientX - r.left) / r.width) * W), Math.round(((ev.clientY - r.top) / r.height) * H)]; }
+  function calibrateThreadAt(p) {
+    const x = Math.max(0, Math.min(W - 1, Math.round(p[0]))), y = Math.max(0, Math.min(H - 1, Math.round(p[1]))), k = 7;
+    const x0 = Math.max(0, x - k), y0 = Math.max(0, y - k), img = dctx.getImageData(x0, y0, Math.min(W, x + k + 1) - x0, Math.min(H, y + k + 1) - y0);
+    const r = C.hsvFromSample(img.data, img.width, img.height, x - x0, y - y0, k, 10, 60, 60);
+    st.threadRanges[st.threadColor] = r; try { localStorage.setItem(TH_KEY, JSON.stringify(st.threadRanges)); } catch (e) {}
+    toast(`Hilo ${st.threadColor} calibrado: H ${r.lower[0]}–${r.upper[0]}`); return r;
+  }
   function calibrateAt(hand, p) {
     const x = Math.max(0, Math.min(W - 1, p[0])), y = Math.max(0, Math.min(H - 1, p[1])), k = 7;
     const x0 = Math.max(0, x - k), y0 = Math.max(0, y - k), img = dctx.getImageData(x0, y0, Math.min(W, x + k + 1) - x0, Math.min(H, y + k + 1) - y0);
@@ -477,6 +512,7 @@ window.EndoApp = function () {
   canvas.addEventListener("pointerdown", (ev) => {
     ev.preventDefault(); const p = toCanvas(ev);
     if (st.calibrating) { calibrateAt(st.calibrating, p); st.calibrating = null; return; }
+    if (st.threadCal) { calibrateThreadAt(p); st.threadCal = false; return; }
     canvas.setPointerCapture(ev.pointerId); st.touchTip = p;
   });
   canvas.addEventListener("pointermove", (ev) => { if (st.touchTip) { ev.preventDefault(); st.touchTip = toCanvas(ev); } });
@@ -494,7 +530,7 @@ window.EndoApp = function () {
       invasiones_total: st.alerts.invasions, invasiones_por_estructura: { ...st.alerts.perStructure }, colisiones_instrumentos: st.alerts.collisions,
       recorrido_por_mano_unidades: Object.fromEntries(Object.entries(st.path).map(([k, v]) => [k, Math.round(v * 100) / 100])),
       nota_recorrido: "unidades normalizadas (1.0 = media altura del campo); independiente de la resolución",
-      diseccion: { ...diss.metrics(anatomy[6], now), ...(tissue ? { tejido: tissue.report() } : {}) }, pinza: grasp.report(), bisel_deg: st.bevel, horizonte_bloqueado: st.lock };
+      diseccion: { ...diss.metrics(anatomy[6], now), ...(tissue ? { tejido: tissue.report() } : {}) }, pinza: grasp.report(), sutura: suture.report(), bisel_deg: st.bevel, horizonte_bloqueado: st.lock };
   }
   function summaryCanvas(rep) {
     const pw = Math.trunc(W * 0.42), out = mk(W + pw, H), c = out.getContext("2d"), s = Math.min(W / 1280, H / 720), sc = (v) => Math.max(1, Math.round(v * s));
@@ -503,6 +539,7 @@ window.EndoApp = function () {
     for (const [k, v] of Object.entries(rep.invasiones_por_estructura)) lines.push([`   · ${k}: ${v}`, 14, false]);
     lines.push([`Choques de instrumentos: ${rep.colisiones_instrumentos}`, 16, true]);
     lines.push([`Agarres: ${Object.entries(rep.pinza.agarres_por_mano).map(([k, v]) => k + " " + v).join(", ") || 0}`, 15, false], [`Pinza sobre estructura crítica: ${rep.pinza.pinza_sobre_critica_total}`, 15, true]);
+    if (rep.sutura.puntos_hechos) lines.push([`Sutura: ${rep.sutura.puntos_hechos}/${rep.sutura.puntos_total} puntos · espaciado CV ${rep.sutura.espaciado_cv}`, 15, true], [`Tensión: ${Object.entries(rep.sutura.tension).map(([k, v]) => k + " " + v).join(", ") || "-"}`, 15, false]);
     for (const [k, v] of Object.entries(rep.recorrido_por_mano_unidades)) lines.push([`Recorrido ${k}: ${v}`, 15, false]);
     const d = rep.diseccion; lines.push(["", 8, false], ["Disección linfática", 16, true], [`Zona objetivo despejada: ${d.zona_objetivo_despejada_pct} %`, 15, false], [`Ganglios expuestos: ${d.ganglios_expuestos}/${d.ganglios_total}`, 15, false], [`Tiempo: ${d.tiempo_s} s`, 15, false]);
     let y = sc(24); c.textBaseline = "top"; c.fillStyle = "#fff";
@@ -528,6 +565,8 @@ window.EndoApp = function () {
     on("bevm", () => (st.bevel -= st.bevelStep)); on("bevp", () => (st.bevel += st.bevelStep)); on("bev0", () => (st.bevel = 0));
     on("lock", () => (st.lock = !st.lock));
     on("track", () => (st.tracking = !st.tracking));
+    on("thread", () => { const ks = Object.keys(st.threadRanges); st.threadColor = ks[(ks.indexOf(st.threadColor) + 1) % ks.length]; });
+    on("threadcal", () => (st.threadCal = !st.threadCal));
     on("jaw", () => (st.fingerJawClosed = !st.fingerJawClosed)); on("jawcal", jawCalStep);
     on("hand", () => (st.touchHand = st.touchHand === "izquierda" ? "derecha" : "izquierda"));
     on("calL", () => (st.calibrating = st.calibrating === "izquierda" ? null : "izquierda"));
@@ -545,6 +584,7 @@ window.EndoApp = function () {
       else if (k === "[") st.bevel -= st.bevelStep; else if (k === "]") st.bevel += st.bevelStep; else if (k === "r") st.bevel = 0;
       else if (k === "l") st.lock = !st.lock; else if (k === "t") st.tracking = !st.tracking; else if (k === "c") resetCounters();
       else if (k === "e") saveSession(); else if (k === "+" || k === "=") st.alpha = Math.min(0.9, st.alpha + 0.05); else if (k === "-") st.alpha = Math.max(0.05, st.alpha - 0.05);
+      else if (k === "v") st.threadCal = !st.threadCal; else if (k === "o") $("thread").click();
       else if (k === "g") st.fingerJawClosed = !st.fingerJawClosed; else if (k === "j") jawCalStep();
       else if (k === "k") st.calibrating = st.calibrating ? null : "izquierda";
     });
@@ -558,6 +598,7 @@ window.EndoApp = function () {
     $("hand").textContent = `Dedo: ${handName(st.touchHand)}`;
     $("jaw").textContent = st.fingerJawClosed ? "Pinza dedo: CERRADA" : "Pinza dedo: abierta"; $("jaw").classList.toggle("on", st.fingerJawClosed);
     $("jawcal").classList.toggle("on", st.jawCal !== null);
+    $("thread").textContent = `Hilo: ${st.threadColor}`; $("threadcal").classList.toggle("on", st.threadCal);
     $("calL").classList.toggle("on", st.calibrating === "izquierda"); $("calR").classList.toggle("on", st.calibrating === "derecha");
     $("bevval").textContent = `${st.bevel >= 0 ? "+" : ""}${st.bevel}°`;
     if (+$("opacity").value !== st.alpha) $("opacity").value = st.alpha;
@@ -566,7 +607,8 @@ window.EndoApp = function () {
 
   // ---------------- API para pruebas (playwright) ----------------
   window.endo = {
-    state: st, data: DATA, modes, anatomy, diss, grasp, tissue, tissueFrameMs,
+    state: st, data: DATA, modes, anatomy, diss, grasp, tissue, tissueFrameMs, suture,
+    setDemoThreadNorm(poly) { const T = transform(); st.demoThread = poly ? poly.map((p) => T.toPx(p[0], p[1])) : null; },
     setMode, step, resetCounters, report, saveSession, calibrateAt,
     pause() { running = false; }, resume() { running = true; },
     /** dibuja instrumentos sinteticos con marcadores en estas posiciones normalizadas (o null) */

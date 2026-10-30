@@ -6,6 +6,8 @@ import numpy as np
 from endotrainer import shared
 from endotrainer.core import drawing
 from endotrainer.core.alerts import AlertManager
+from endotrainer.core.suture import SutureMonitor
+from endotrainer.tracking.thread import ThreadDetector
 from endotrainer.core.anatomy import draw_structure
 from endotrainer.core.camera import Camera, synthetic_frame
 from endotrainer.core.drawing import Canvas
@@ -47,6 +49,10 @@ class State:
         self.grasp = GraspMonitor({**shared.data()["grasp"], **cfg.get("grasp", {})})
         self.mouse_jaw_closed = False       # tecla g: cierra/abre la pinza simulada con el raton
         self.jaw_cal, self.jaw_cal_closed, self.msg = None, None, ""
+        sc = {**shared.data()["suture"], **cfg.get("suture", {})}
+        self.thread = ThreadDetector(sc)
+        self.suture = SutureMonitor(sc, self.modes[1].n_steps() if 1 in self.modes else 8)
+        self.thread_cal, self.thread_pts = False, None
         self.session = Session()
         self.prev_tips, self.tips, self.dets, self.last_out = {}, {}, [], None
         self.hand_names = {k: v.get("label", k) for k, v in self.markers.items()}
@@ -57,7 +63,7 @@ class State:
             self.steps[self.mode] = (self.steps[self.mode] + delta) % ov.n_steps()
 
     def reset_counters(self):
-        self.alerts.reset(); self.session.path = {}; self.grasp.reset()
+        self.alerts.reset(); self.session.path = {}; self.grasp.reset(); self.suture.reset()
         for ov in self.modes.values():
             ov.reset()
 
@@ -96,6 +102,16 @@ def process(raw, st, now):
         g = st.grasp.cfg
         openings[st.mouse_hand] = 0.0 if st.mouse_jaw_closed else 2 * g["open_threshold"]
     st.openings = openings
+    if st.mode == 1 and 1 in st.modes:      # hilo de sutura: punto numerado hecho cuando el hilo pasa por el
+        st.thread_pts = st.thread.points(disp, T)
+        rec = st.suture.update(st.thread_pts, st.steps[1], now)
+        if rec is not None:
+            st.msg = st.suture.last_feedback
+            if st.suture.cfg.get("auto_advance", True) and st.steps[1] + 1 < st.modes[1].n_steps():
+                st.steps[1] += 1
+        st.modes[1].suture_done = st.suture.done
+    else:
+        st.thread_pts = None
     for k, p in tips.items():
         q = st.prev_tips.get(k)
         if p is not None and q is not None:
@@ -139,6 +155,15 @@ def draw(disp, st, T, now, fps=0.0, cam_status=""):
             if "tejido" in m:
                 tj = m["tejido"]
                 metrics.append(f"Tracciones: {tj['agarres_grasa']} · máx {tj['traccion_max']:.2f} · Desgarros: {tj['desgarros']}")
+    if ov and st.mode == 1:
+        r = st.suture.report()
+        metrics.append(f"Puntos con hilo: {r['puntos_hechos']}/{r['puntos_total']} ({st.thread.color})")
+        if r["espaciado_medio"] is not None:
+            metrics.append(f"Espaciado medio {r['espaciado_medio']:.3f} · CV {r['espaciado_cv']:.2f}")
+        if r["tension"]:
+            metrics.append("Tensión: " + " · ".join(f"{k} {v}" for k, v in r["tension"].items()))
+        if st.thread_pts is not None:
+            metrics.append(f"Hilo: {len(st.thread_pts)} px · en punto {st.suture.last_count}")
     for k, p in st.tips.items():
         if p is None:
             continue
@@ -156,6 +181,7 @@ def draw(disp, st, T, now, fps=0.0, cam_status=""):
         if g.critical:
             metrics.append(f"Pinza sobre crítica: {g.critical}")
     extra = " · ".join(x for x in [cam_status, "CALIBRANDO: clic izq./der. sobre el marcador" if st.calibrating else "",
+                                    f"CALIBRANDO HILO ({st.thread.color}): clic sobre el hilo" if st.thread_cal else "",
                                     st.msg,
                                     f"Opacidad {st.alpha:.2f}"] if x)
     draw_hud(cv, ov.name if ov else "Sin overlay", ov, st.steps.get(st.mode, 0), fps, extra, st.show_help,
@@ -165,6 +191,10 @@ def draw(disp, st, T, now, fps=0.0, cam_status=""):
               else st.alerts.banner), metrics,
              st.bevel, st.horizon_lock)
     out = cv.compose()
+    if st.thread_pts is not None and len(st.thread_pts):   # pixeles de hilo detectados (para comprobar la segmentacion)
+        P = np.asarray(T.to_px_many(st.thread_pts[::3])).round().astype(int)
+        ok = (P[:, 0] >= 0) & (P[:, 0] < out.shape[1]) & (P[:, 1] >= 0) & (P[:, 1] < out.shape[0])
+        out[P[ok, 1], P[ok, 0]] = (255, 80, 255)
     if st.tracker is not None:
         st.tracker.draw(out, st.dets)
     st.last_out = out
@@ -262,7 +292,32 @@ def render_all(outdir, w, h, cfg):
     cv2.imwrite(os.path.join(outdir, "demo_mode6_dissection.png"), out); print("OK demo_mode6_dissection", st.modes[6].metrics(now))
     stem, rep = st.session.save(st, st.alerts, out, os.path.join(outdir, "sessions"))
     tissue_demo(outdir, w, h, cfg)
+    suture_demo(outdir, w, h, cfg)
     return rep
+
+
+def suture_demo(outdir, w, h, cfg, save=True):
+    """Modo 1 con hilo violeta sintetico segmentado de verdad: el hilo va pasando por los puntos y el monitor los marca."""
+    from endotrainer.core.suture import demo_thread
+    st = State(cfg); st.mode = 1; T = st.transform(w, h)
+    sd = shared.data()["suture"]; demo = sd["demo"]; bgr = sd["colors"][st.thread.color]["bgr_demo"]
+    n, now, frames, times = st.modes[1].n_steps(), 1000.0, {}, []
+    park = {"izquierda": (*T.to_px(-0.9, 0.6), int(0.12 * T.u)), "derecha": (*T.to_px(0.9, 0.6), int(0.12 * T.u))}
+    for k in range(n):
+        for phase, kk, nf in (("approach", k - 1, demo["approach_frames"]), ("pass", k, demo["pass_frames"])):
+            poly = [T.to_px(*p) for p in demo_thread(st.suture.planned, kk, demo)]
+            for _ in range(nf):
+                t = time.perf_counter()
+                out = render(synthetic_frame(w, h, tips=park, thread=poly, thread_bgr=bgr), st, 0.0, "", now)
+                times.append(time.perf_counter() - t); now += 0.1
+        frames[k] = out
+    if save:
+        cv2.imwrite(os.path.join(outdir, "demo_suture_mid.png"), frames[3])
+        cv2.imwrite(os.path.join(outdir, "demo_suture_done.png"), frames[n - 1])
+    rep = st.suture.report()
+    print("OK demo_suture", rep["puntos_hechos"], "/", rep["puntos_total"], rep["tension"], "CV", rep["espaciado_cv"],
+          f"frame medio {1000 * np.mean(times):.1f} ms")
+    return rep, st
 
 
 TISSUE_SCRIPT = [tuple(r) for r in shared.data()["tissue"]["demo_script"]]  # agarre, traccion, suelta, desgarro
@@ -300,6 +355,11 @@ def run(cfg, camera_index=None, test=False):
     raw_holder = {}
 
     def on_mouse(ev, x, y, flags, _):
+        if st.thread_cal and ev == cv2.EVENT_LBUTTONDOWN and "disp" in raw_holder:
+            r = st.thread.calibrate(raw_holder["disp"], x, y); st.thread_cal = False
+            st.msg = f"Hilo {st.thread.color} calibrado: H {r['lower'][0]}-{r['upper'][0]}"
+            print(f"[calibracion hilo] {st.thread.color}: lower={r['lower']} upper={r['upper']} (copialo a config.yaml: suture.colors)")
+            return
         if st.calibrating and ev in (cv2.EVENT_LBUTTONDOWN, cv2.EVENT_RBUTTONDOWN) and "disp" in raw_holder:
             hand = "izquierda" if ev == cv2.EVENT_LBUTTONDOWN else "derecha"
             if st.tracker is None:
@@ -316,7 +376,7 @@ def run(cfg, camera_index=None, test=False):
         cv2.namedWindow(WINDOW); cv2.setMouseCallback(WINDOW, on_mouse)
     except cv2.error:
         print("[error] Sin soporte de ventana (OpenCV headless). Usa --render-all DIR."); return
-    print("=== Endotrainer AR v0.4 ===  (h = ayuda en pantalla; arrastra con el raton para simular la punta)")
+    print(f"=== Endotrainer AR v{__import__('endotrainer').__version__} ===  (h = ayuda en pantalla; arrastra con el raton para simular la punta)")
     t_demo = time.time()
     while True:
         frame = cam.read()
@@ -324,8 +384,8 @@ def run(cfg, camera_index=None, test=False):
         if test and st.tracker is not None and st.mouse_tip is None:   # demo animada en modo prueba
             T = st.transform(*frame.shape[1::-1]); tt = now - t_demo
             frame = synthetic_frame(frame.shape[1], frame.shape[0], tips={
-                "izquierda": T.to_px(0.15 + 0.35 * math.sin(tt * 0.7), 0.35 * math.sin(tt * 1.1)),
-                "derecha": T.to_px(0.6 + 0.2 * math.cos(tt * 0.5), 0.3 * math.cos(tt * 0.9))})
+                "izquierda": (*T.to_px(0.15 + 0.35 * math.sin(tt * 0.7), 0.35 * math.sin(tt * 1.1)), 0 if math.sin(tt * 0.5) > 0.6 else int(0.12 * T.u)),
+                "derecha": (*T.to_px(0.6 + 0.2 * math.cos(tt * 0.5), 0.3 * math.cos(tt * 0.9)), int(0.12 * T.u))})
         raw_holder["disp"] = display_frame(frame, st)
         out = render(frame, st, fps, cam.status, now)
         cv2.imshow(WINDOW, out); k = cv2.waitKey(1) & 0xFF
@@ -347,6 +407,8 @@ def run(cfg, camera_index=None, test=False):
         elif k == ord('c'): st.reset_counters()
         elif k == ord('g'): st.mouse_jaw_closed = not st.mouse_jaw_closed
         elif k == ord('j'): jaw_calibration_step(st)
+        elif k == ord('v'): st.thread_cal = not st.thread_cal
+        elif k == ord('o'): st.msg = f"Hilo: {st.thread.toggle_color()}"
         elif k == ord('e'): st.session.save(st, st.alerts, out, sessions)
         elif k == ord('s'):
             p = os.path.join(shots, datetime.now().strftime("capture_%Y%m%d_%H%M%S.png"))

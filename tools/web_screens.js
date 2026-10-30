@@ -54,6 +54,16 @@ fs.mkdirSync(out, { recursive: true });
   const avg = (a) => a.reduce((s, v) => s + v, 0) / a.length;
   console.log("tissue", JSON.stringify({ agarres: trep[0].agarres_grasa, desgarros: trep[0].desgarros, traccion_max: trep[0].traccion_max,
     frame_ms_medio: +avg(tsum.frames).toFixed(1), frame_ms_max: +Math.max(...tsum.frames).toFixed(1), sim_ms_medio: +avg(trep[1]).toFixed(2), deform_ms_ult: trep[2] && +trep[2].toFixed(1) }));
+  await fresh();
+  const srep = await page.evaluate(() => { endo.setMode(1); const d = endo.data.suture.demo, n = endo.suture.n; let now = 1000; const fr = [];
+    endo.setDemoTipsNorm({ izquierda: [-0.9, 0.6, 0.12], derecha: [0.9, 0.6, 0.12] });
+    for (let k = 0; k < n; k++) for (const [kk, nf] of [[k - 1, d.approach_frames], [k, d.pass_frames]]) {
+      endo.setDemoThreadNorm(EndoCore.sutureDemoThread(endo.suture.planned, kk, d));
+      for (let f = 0; f < nf; f++) { const t = performance.now(); endo.renderAt(now); fr.push(performance.now() - t); now += 0.1; }
+      if (k === 3 && kk === k) window._mid = true;
+    }
+    const r = endo.suture.report(); return { hechos: r.puntos_hechos, tension: r.tension, cv: r.espaciado_cv, frame_ms: +(fr.reduce((a, b) => a + b, 0) / fr.length).toFixed(1) }; });
+  console.log("suture", JSON.stringify(srep)); await saveCanvas("web_demo_suture_done");
   await page.screenshot({ path: path.join(out, "web_ui_ipad_landscape.png") });
   await page.setViewportSize({ width: 820, height: 1180 }); await page.waitForTimeout(100);
   await page.screenshot({ path: path.join(out, "web_ui_ipad_portrait.png") });

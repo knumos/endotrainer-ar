@@ -37,6 +37,7 @@ class Session:
             "nota_recorrido": "unidades normalizadas (1.0 = media altura del campo); independiente de la resolución",
             "diseccion": d6.metrics(now) if d6 else None,
             "pinza": st.grasp.report() if hasattr(st, "grasp") else None,
+            "sutura": st.suture.report() if hasattr(st, "suture") else None,
             "bisel_deg": st.bevel, "horizonte_bloqueado": st.horizon_lock,
         }
 
@@ -68,6 +69,10 @@ def summary_image(frame, rep, st):
         g = rep["pinza"]
         lines += [(f"Agarres: " + (", ".join(f"{k} {v}" for k, v in g["agarres_por_mano"].items()) or "0"), 15, False),
                   (f"Pinza sobre estructura crítica: {g['pinza_sobre_critica_total']}", 15, True)]
+    if rep.get("sutura") and rep["sutura"]["puntos_hechos"]:
+        u = rep["sutura"]
+        lines += [(f"Sutura: {u['puntos_hechos']}/{u['puntos_total']} puntos · espaciado CV {u['espaciado_cv']}", 15, True),
+                  ("Tensión: " + (", ".join(f"{k} {v}" for k, v in u["tension"].items()) or "-"), 15, False)]
     if rep["diseccion"]:
         d = rep["diseccion"]
         lines += [("", 8, False), ("Disección linfática", 16, True),

@@ -67,6 +67,17 @@ Limites de la web (honestos):
 - Vasos y nervios no se mueven; los ganglios se mueven con su paquete de grasa. Simulación didáctica, no biomecánica real.
 - Coste medido (headless): simulación 0.5 ms/frame en web y ~0.8 ms en Python; deformación de la grasa ~4 ms en web (solo en la zona deformada, a media resolución).
 
+## Hilo de sutura en el modo 1 (v0.7)
+![sutura](docs/preview_suture.png)
+
+**Colocacion:** hilo trenzado/monofilamento **violeta** (por defecto; mejor contraste sobre el pad rojizo) o **naranja** (tecla `o` / boton *Hilo*). Grosor ≥ 2-0/3-0 visible: en camara, al menos ~3 px de ancho. Evita que la pinza o la aguja del mismo color entren en el campo.
+
+**Calibracion:** tecla `v` (o boton *Calibrar hilo*) y clic/toque sobre el hilo; el rango HSV se guarda (web: navegador).
+
+**Como cuenta:** cada punto de aguja planificado se *arma* cuando el hilo no esta en el punto (≥3 fotogramas) y se marca *hecho* cuando aparece hilo (≥6 px a < 0.035) durante 3 fotogramas; el paso avanza solo. Se mide: centrado (desviacion del cruce), espaciado con el punto anterior (OK si ±35 % del plan, CV global) y **tension visual** = flecha del hilo entre dos cruces (p95 de la distancia a la cuerda / longitud, recorriendo el hilo para ignorar la cola): *tensa* < 0.06, *adecuada* < 0.20, *floja*.
+
+**Limites (aproximado):** es una estimacion 2D de la flecha visible, no una fuerza; la flecha medida sobre la imagen tiene ruido (grosor del hilo, oclusion por instrumentos — se toleran huecos cortos). Iluminacion y fondos violetas pueden dar falsos positivos.
+
 ## Controles (version modular)
 | Tecla / raton | Accion |
 |---|---|
@@ -123,6 +134,12 @@ Verde = trayectoria / zona segura · Amarillo = objetivos (puntos, estaciones, m
 La anatomia es **esquematica y aproximada** (posiciones, trayectos y grosores elegidos para la practica en box-trainer, no anatomia real ni a escala). Revisar: relaciones de ureter / vasos iliacos / nervio obturador en el modo pelvico y el 6; posiciones de AP, bronquio, recurrente y frenico en VATS; arco no-go de pared anterior en TAMIS; textos de los pasos.
 
 ## Changelog
+### 0.7.0
+- Seguimiento del hilo de sutura en el modo 1 (Python + Web): puntos hechos, centrado, espaciado, tension visual; paridad de informes.
+### 0.6.0
+- Tejido 2D deformable en el modo 6 (agarre/traccion/desgarro, ganglios moviles, limpieza con pinza abierta). La animacion demo ahora abre/cierra la pinza.
+### 0.5.0
+- Pinza abierta/cerrada con dos marcas por mordaza, histeresis y calibracion.
 ### 0.4.0
 - Version web para iPad/escritorio (`web/index.html`, autocontenida): paridad con 0.3 (ver `FEATURES.md`), camara por getUserMedia con selector trasera/frontal/USB-C, controles tactiles grandes, diseno horizontal, modo Demo.
 - Fuente unica de contenido `shared/endotrainer_data.json`; Python la carga (renders identicos pixel a pixel a 0.3.0). `config.yaml` solo ajustes de maquina.

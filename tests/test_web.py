@@ -73,6 +73,8 @@ class TestJsParity(unittest.TestCase):
         cases["grasp_pts"] = cls.grasp_pts
         from tests.test_tissue import tissue_seq
         cases["tissue_seq"] = [[list(p), s] for p, s in tissue_seq()]
+        from tests.test_suture import suture_seq
+        cases["suture_seq"] = [np.asarray(p, float).ravel().tolist() for p in suture_seq()]
         f = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False); json.dump(cases, f); f.close()
         out = subprocess.run([NODE, os.path.join(ROOT, "tools", "js_parity_runner.js"), f.name], capture_output=True, text=True, check=True)
         os.unlink(f.name)
@@ -129,6 +131,18 @@ class TestJsParity(unittest.TestCase):
             crit.append(g2.events[0]["estructura_critica"])
         self.assertEqual(crit, self.js["grasp"]["crit"])
         self.assertTrue(any(crit) and not all(crit))
+
+    def test_suture_parity(self):
+        from tests.test_suture import suture_seq, run_seq
+        py, js = run_seq(suture_seq()).report(), self.js["suture"]
+        self.assertEqual(py["puntos_hechos"], js["puntos_hechos"]); self.assertEqual(py["tension"], js["tension"])
+        for a, b in zip(py["por_punto"], js["por_punto"]):
+            for k in ("cruce", "desviacion", "espaciado", "tension_sag", "tension", "centrado", "espaciado_ok"):
+                if isinstance(a[k], float) or isinstance(a[k], list):
+                    np.testing.assert_allclose(a[k], b[k], atol=1e-4)
+                else:
+                    self.assertEqual(a[k], b[k], k)
+        self.assertAlmostEqual(py["espaciado_cv"], js["espaciado_cv"], places=3)
 
     def test_tissue_parity(self):
         from tests.test_tissue import tissue_seq, run_seq

@@ -55,3 +55,19 @@ test("histeresis de la pinza", () => {
   seq.forEach((o, i) => { g.update({ izquierda: o }, {}, [], null, i); out.push(g.state.izquierda); });
   assert.deepEqual(out, ["ABIERTA", "ABIERTA", "CERRADA", "CERRADA", "ABIERTA"]); assert.equal(g.grasps.izquierda, 1);
 });
+test("mascara de hilo violeta con apertura 3x3 elimina ruido de 1 px", () => {
+  const w = 30, h = 20, px = new Uint8ClampedArray(w * h * 4);
+  for (let i = 0; i < w * h; i++) px.set([90, 50, 40, 255], i * 4);
+  for (let y = 8; y < 12; y++) for (let x = 2; x < 28; x++) px.set([150, 40, 170, 255], (y * w + x) * 4);
+  px.set([150, 40, 170, 255], (2 * w + 2) * 4);
+  const m = C.threadMask(px, w, h, data.suture.colors.violeta);
+  assert.equal(m[10 * w + 15], 1); assert.equal(m[2 * w + 2], 0);
+});
+test("sutura: no cuenta un punto sin armar (hilo ausente antes)", () => {
+  const s = new C.SutureMonitor(data.suture, 8), P = s.planned[0], pts = [];
+  for (let k = 0; k < 20; k++) pts.push(P[0] + 0.001 * k, P[1]);
+  const a = Float64Array.from(pts); for (let i = 0; i < 6; i++) assert.equal(s.update(a, 0, i), null);
+  for (let i = 0; i < 3; i++) s.update(new Float64Array(0), 0, 10 + i);
+  let r = null; for (let i = 0; i < 3; i++) r = s.update(a, 0, 20 + i);
+  assert.equal(r.punto, 1); assert.equal(r.centrado, true);
+});

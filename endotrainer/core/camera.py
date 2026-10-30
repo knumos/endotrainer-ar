@@ -39,11 +39,13 @@ def draw_instrument(img, tip, hand, opening=None):
     return img
 
 
-def synthetic_frame(w=1280, h=720, t=0.0, tips=None):
+def synthetic_frame(w=1280, h=720, t=0.0, tips=None, thread=None, thread_bgr=(170, 40, 150)):
     img = np.full((h, w, 3), (40, 50, 90), np.uint8)
     step = max(20, w // 32)
     img[:, ::step] = (55, 65, 110); img[::step, :] = (55, 65, 110)
     cv2.ellipse(img, (w // 2, h // 2), (w // 3, h // 3), 0, 0, 360, (70, 90, 160), -1)
+    if thread is not None and len(thread) > 1:   # hilo de sutura (px de pantalla)
+        cv2.polylines(img, [np.asarray(thread, np.int32)], False, tuple(int(c) for c in thread_bgr), max(3, w // 320), cv2.LINE_AA)
     if tips is None:
         x = int(w * (0.5 + 0.3 * math.sin(t)))
         cv2.line(img, (x, h), (x - w // 20, h // 2), (180, 180, 180), max(3, w // 128))

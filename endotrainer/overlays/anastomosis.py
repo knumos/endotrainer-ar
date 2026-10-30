@@ -25,8 +25,13 @@ class Anastomosis(Overlay):
         poly = cv.rect_poly((-180, -80), (180, 80))
         cv.fill_poly(poly, "referencia"); cv.polyline(poly, "referencia", 1, closed=True)
         cv.polyline(self._points(cv), "trayectoria", 3)
+        done = getattr(self, "suture_done", {}) or {}
         for i, p in enumerate(self.needle_points(cv)):
-            col = "hecho" if i < step else ("siguiente" if i == step else "objetivo")
+            col = "hecho" if (i < step or i in done) else ("siguiente" if i == step else "objetivo")
+            r = done.get(i)
+            if r is not None and r.get("espaciado") is not None:   # feedback por punto: tension + espaciado
+                tcol = {"adecuada": "hecho", "tensa": "objetivo", "floja": "peligro"}.get(r["tension"], "texto2")
+                cv.text(r["tension"] + ("" if r["espaciado_ok"] else " · esp!"), (p[0], p[1] + cv.sc(24)), tcol, 12, True, "mt")
             if i == step:
                 cv.circle(p, 14, "siguiente", 3)
             cv.circle(p, 7, col)

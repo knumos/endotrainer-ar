@@ -277,6 +277,97 @@
       sangrados_menores: this.bleeds.length, eventos_desgarro: this.tears.map((e) => ({ ...e })), malla_nodos: this.nNodes, umbral_desgarro: this.cfg.tear_traction }; }
   }
 
+
+  /** Hilo de sutura (= endotrainer/core/suture.py) */
+  function needlePoints(n) {
+    const ref = []; for (let i = -150; i <= 150; i += 10) ref.push([i / 360, Math.trunc(40 * Math.sin(i * 0.03)) / 360]);
+    return linspaceIdxRound(ref.length, n).map((k) => ref[k]);
+  }
+  function linspaceIdxRound(len, n) {   // = np.linspace(0, len-1, n).round() (redondeo bancario como numpy)
+    const out = []; for (let i = 0; i < n; i++) { const v = n === 1 ? 0 : (i * (len - 1)) / (n - 1), f = Math.floor(v), d = v - f;
+      out.push(d > 0.5 ? f + 1 : d < 0.5 ? f : f % 2 === 0 ? f : f + 1); } return out;
+  }
+  function percentile(v, q) { const a = Array.from(v).sort((x, y) => x - y); if (!a.length) return null;
+    const r = (q / 100) * (a.length - 1), i = Math.floor(r), f = r - i; return i + 1 >= a.length ? a[i] : a[i] + (a[i + 1] - a[i]) * f; }
+  function tensionLabel(sag, c) { return sag === null ? "sin datos" : sag < c.sag_tight ? "tensa" : sag < c.sag_loose ? "adecuada" : "floja"; }
+  const r4 = (v) => Math.round(v * 1e4) / 1e4;
+  class SutureMonitor {
+    constructor(cfg, n) { this.cfg = { ...cfg }; this.n = n; this.planned = needlePoints(n); this.reset(); }
+    reset() { this.done = {}; this.cur = null; this.absent = 0; this.present = 0; this.armed = false; this.lastCount = 0; this.lastFeedback = ""; }
+    /** pts: array plano [x0,y0,x1,y1,...] normalizado */
+    sag(pts, a, b) {
+      const c = this.cfg, vx = b[0] - a[0], vy = b[1] - a[1], L = Math.hypot(vx, vy), N = pts.length / 2;
+      if (L < 1e-6 || !N) return null;
+      const t = new Float64Array(N), perp = new Float64Array(N); let cur = -1, dmin = Infinity;
+      for (let k = 0; k < N; k++) { const px = pts[2 * k] - a[0], py = pts[2 * k + 1] - a[1]; t[k] = (px * vx + py * vy) / (L * L); perp[k] = Math.abs(px * vy - py * vx) / L;
+        const d = Math.hypot(px, py); if (d < dmin) { dmin = d; cur = k; } }
+      if (dmin > c.tolerance) return null;
+      const path = [cur], r = c.sag_walk_step; let reached = false;
+      for (let it = 0; it < Math.trunc(4 / r); it++) {
+        if (Math.hypot(pts[2 * cur] - b[0], pts[2 * cur + 1] - b[1]) <= c.tolerance * 0.5) { reached = true; break; }
+        let best = -1;
+        for (const rr of [r, r * (c.sag_gap_factor || 3)]) { if (best >= 0) break;   // salto de huecos pequenos
+          for (let k = 0; k < N; k++) if (Math.hypot(pts[2 * k] - pts[2 * cur], pts[2 * k + 1] - pts[2 * cur + 1]) <= rr && t[k] > t[cur] && perp[k] <= c.sag_corridor * L && (best < 0 || t[k] > t[best])) best = k; }
+        if (best < 0) return null; cur = best; path.push(cur);
+      }
+      if (!reached) return null;
+      const sel = path.filter((k) => c.sag_t_range[0] < t[k] && t[k] < c.sag_t_range[1]).map((k) => perp[k]);
+      return sel.length < 3 ? null : percentile(sel, c.sag_percentile) / L;
+    }
+    update(pts, step, now) {
+      const c = this.cfg; if (step !== this.cur) { this.cur = step; this.absent = 0; this.present = 0; this.armed = false; }
+      if (step == null || step >= this.n || step in this.done) return null;
+      const P = this.planned[step], N = pts.length / 2; let cnt = 0, sx = 0, sy = 0;
+      for (let k = 0; k < N; k++) if (Math.hypot(pts[2 * k] - P[0], pts[2 * k + 1] - P[1]) <= c.tolerance) { cnt++; sx += pts[2 * k]; sy += pts[2 * k + 1]; }
+      this.lastCount = cnt;
+      if (cnt < c.min_pixels) { this.absent++; this.present = 0; if (this.absent >= c.arm_frames) this.armed = true; return null; }
+      this.absent = 0; if (!this.armed) return null;
+      if (++this.present < c.confirm_frames) return null;
+      const cross = [sx / cnt, sy / cnt], off = Math.hypot(cross[0] - P[0], cross[1] - P[1]);
+      const rec = { punto: step + 1, t: Math.round(now * 100) / 100, cruce: [r4(cross[0]), r4(cross[1])], desviacion: r4(off), centrado: off <= c.centered_fraction * c.tolerance,
+        espaciado: null, espaciado_plan: null, espaciado_ok: null, tension_sag: null, tension: "sin datos" };
+      const prev = this.done[step - 1];
+      if (prev) { const q = prev._cross, Q = this.planned[step - 1], sp = Math.hypot(cross[0] - q[0], cross[1] - q[1]), spp = Math.hypot(P[0] - Q[0], P[1] - Q[1]), sg = this.sag(pts, q, cross);
+        Object.assign(rec, { espaciado: r4(sp), espaciado_plan: r4(spp), espaciado_ok: Math.abs(sp - spp) <= c.spacing_tolerance * spp, tension_sag: sg === null ? null : r4(sg), tension: tensionLabel(sg, c) }); }
+      rec._cross = cross; this.done[step] = rec; this.lastFeedback = SutureMonitor.feedback(rec); this.present = 0; this.armed = false;
+      return rec;
+    }
+    static feedback(r) {
+      let s = `Punto ${r.punto}: ` + (r.centrado ? "centrado" : `desviado ${r.desviacion.toFixed(3)}`);
+      if (r.espaciado !== null) s += ` · espaciado ${r.espaciado.toFixed(3)} (plan ${r.espaciado_plan.toFixed(3)}) ${r.espaciado_ok ? "OK" : "IRREGULAR"} · tensión ${r.tension}`;
+      return s;
+    }
+    report() {
+      const recs = Object.keys(this.done).map(Number).sort((a, b) => a - b).map((i) => { const { _cross, ...r } = this.done[i]; return r; });
+      const sp = recs.filter((r) => r.espaciado !== null).map((r) => r.espaciado), mean = sp.length ? sp.reduce((a, b) => a + b, 0) / sp.length : null;
+      const cv = sp.length && mean ? Math.sqrt(sp.reduce((a, x) => a + (x - mean) ** 2, 0) / sp.length) / mean : null, tens = {};
+      for (const r of recs) if (r.espaciado !== null) tens[r.tension] = (tens[r.tension] || 0) + 1;
+      return { puntos_hechos: recs.length, puntos_total: this.n, por_punto: recs, espaciado_medio: mean === null ? null : r4(mean),
+        espaciado_cv: cv === null ? null : Math.round(cv * 1000) / 1000, tension: tens, limites: "Estimacion 2D aproximada: la tension es la flecha visual del hilo, no una fuerza." };
+    }
+  }
+  function sutureDemoThread(planned, k, demo) {
+    const cr = []; for (let i = 0; i <= k; i++) cr.push([planned[i][0] + demo.offsets[i][0], planned[i][1] + demo.offsets[i][1]]);
+    const start = [planned[0][0] - 0.15, planned[0][1] - 0.2], out = [start]; let prev = start;
+    cr.forEach((c, i) => { const sag = i === 0 ? 0.05 : demo.sags[i - 1], vx = c[0] - prev[0], vy = c[1] - prev[1], L = Math.hypot(vx, vy);
+      const nx = L > 0 ? -vy / L : 0, ny = L > 0 ? vx / L : 0;
+      for (let s = 1; s <= demo.samples; s++) { const t = s / demo.samples, b = 4 * t * (1 - t) * sag * L; out.push([prev[0] + vx * t + nx * b, prev[1] + vy * t + ny * b]); }
+      prev = c; });
+    out.push([prev[0], prev[1] + demo.tail]); return out;
+  }
+  /** mascara de hilo (HSV + apertura y cierre 3x3) sobre RGBA w x h -> Uint8Array */
+  function threadMask(rgba, w, h, r) {
+    let m = new Uint8Array(w * h);
+    for (let i = 0; i < w * h; i++) { const q = rgbToHsvCv(rgba[4 * i], rgba[4 * i + 1], rgba[4 * i + 2]);
+      m[i] = q[0] >= r.lower[0] && q[0] <= r.upper[0] && q[1] >= r.lower[1] && q[1] <= r.upper[1] && q[2] >= r.lower[2] && q[2] <= r.upper[2] ? 1 : 0; }
+    const morph = (src, erode) => { const o = new Uint8Array(w * h);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let v = erode ? 1 : 0;
+        for (let dy = -1; dy <= 1 && v === (erode ? 1 : 0); dy++) for (let dx = -1; dx <= 1; dx++) { const yy = y + dy, xx = x + dx;
+          const s = yy < 0 || yy >= h || xx < 0 || xx >= w ? (erode ? 1 : 0) : src[yy * w + xx]; if (erode && !s) { v = 0; break; } if (!erode && s) { v = 1; break; } }
+        o[y * w + x] = v; } return o; };
+    m = morph(morph(m, true), false); m = morph(morph(m, false), true); return m;
+  }
+
   /** RGB -> HSV en la escala de OpenCV (H 0-179, S,V 0-255) */
   function rgbToHsvCv(r, g, b) {
     const v = Math.max(r, g, b), mn = Math.min(r, g, b), d = v - mn;
@@ -423,6 +514,6 @@
 
   const api = { REF_W, REF_H, HALF, MODEL_XM, MODEL_YM, Transform, bevelTransform, distPointPolyline, pointInPolygon,
     KIND_COLOR, makeStructure, structColor, distancePx, labelPoint, AlertManager, DissectionMask, rgbToHsvCv, hsvFromSample,
-    ColorTracker, GraspMonitor, TissueSim, OPEN, CLOSED, bevelClock, structuresFor, stepText, nSteps, pyRound };
+    ColorTracker, GraspMonitor, TissueSim, SutureMonitor, needlePoints, sutureDemoThread, threadMask, percentile, OPEN, CLOSED, bevelClock, structuresFor, stepText, nSteps, pyRound };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.EndoCore = api;
 })(typeof window !== "undefined" ? window : globalThis);

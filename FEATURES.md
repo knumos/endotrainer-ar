@@ -26,3 +26,4 @@
 | Uso sin conexion | ✅ | ✅ archivo autocontenido (sin camara desde file://); sin PWA | |
 | Pinza abierta/cerrada (2 marcas por mordaza, histéresis, calibración, agarres, pinza sobre crítica) | ✅ v0.5.0 | ✅ v0.5.0 | paridad histéresis + regla crítica |
 | Tejido 2D modo 6 (malla PBD, tracción con pinza cerrada, retorno, desgarro + sangrado menor, ganglios móviles, limpieza con pinza abierta) | ✅ v0.6.0 | ✅ v0.6.0 | paridad malla 1e-9 + informe |
+| Hilo de sutura modo 1 (HSV violeta/naranja, calibración, puntos hechos, centrado, espaciado, tensión visual aproximada) | ✅ v0.7.0 | ✅ v0.7.0 | paridad informe de sutura |

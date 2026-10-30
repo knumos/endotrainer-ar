@@ -32,4 +32,9 @@ if (cases.tissue_seq) {
   cases.tissue_seq.forEach(([p, s], i) => { t.step({ izquierda: p }, { izquierda: s }, fatBox, 1000 + 0.05 * i); disp.push(t.maxDisp()); });
   out.tissue = { x: Array.from(t.x), disp, report: t.report(), dispAt: t.dispAt(0.05, 0.25) };
 }
+if (cases.suture_seq) {
+  const n = 8, m = new C.SutureMonitor(data.suture, n); let step = 0;
+  cases.suture_seq.forEach((p, i) => { if (m.update(Float64Array.from(p), step, 1000 + 0.1 * i) && step + 1 < n) step++; });
+  out.suture = m.report();
+}
 process.stdout.write(JSON.stringify(out));

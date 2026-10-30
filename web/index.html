@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
-<title>Endotrainer AR (web) v0.6.0</title>
+<title>Endotrainer AR (web) v0.7.0</title>
 <style>
 :root { --bg:#111; --btn:#2a2d33; --on:#1f7a3a; --txt:#f2f2f2; --b:58px; }
 * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
@@ -56,11 +56,11 @@ input[type=range] { width:150px; height:var(--b); accent-color:#3caaff; }
     <div class="grp"><button id="prev" aria-label="Paso anterior (b)">◀ b</button><span class="lbl" id="stepinfo">–</span><button id="next" aria-label="Paso siguiente (n)">n ▶</button><button id="legend">Leyenda</button></div>
     <div class="grp"><span class="lbl wide">Bisel óptica 30° <b id="bevval">0°</b></span><button id="bevm" aria-label="Bisel -15°">⟲ −15°</button><button id="bevp" aria-label="Bisel +15°">⟳ +15°</button><button id="bev0">0°</button><button id="lock" style="grid-column:span 3">Horizonte fijo</button></div>
     <div class="grp"><span class="lbl wide">Opacidad <span id="opv"></span></span><input id="opacity" type="range" min="0.05" max="0.9" step="0.05"></div>
-    <div class="grp"><button id="track">Tracking</button><button id="hand">Dedo</button><button id="calL">Calibrar Izq.</button><button id="calR">Calibrar Der.</button><button id="jaw">Pinza dedo</button><button id="jawcal">Calibrar pinza</button><button id="calReset" title="Colores por defecto">↺ Color</button></div>
+    <div class="grp"><button id="track">Tracking</button><button id="hand">Dedo</button><button id="calL">Calibrar Izq.</button><button id="calR">Calibrar Der.</button><button id="jaw">Pinza dedo</button><button id="jawcal">Calibrar pinza</button><button id="thread">Hilo</button><button id="threadcal">Calibrar hilo</button><button id="calReset" title="Colores por defecto">↺ Color</button></div>
     <div class="grp"><select id="camsel" aria-label="Cámara"><option value="demo">Demo (sin cámara)</option><option value="environment">Trasera</option><option value="user">Frontal</option></select><button id="reset">Contadores 0</button><button id="save">Sesión ⬇</button><button id="fs">⛶</button></div>
   </div>
 </div>
-<script id="endotrainer-data" type="application/json">{"_nota":"Fuente UNICA de contenido compartido (Python + Web). Coordenadas normalizadas: origen centro, 1.0 = media altura (360 px a 1280x720), y hacia abajo. Contenido clinico APROXIMADO, pendiente de revision.","alerts":{"collision_ratio":0.06,"cooldown_s":1.5,"critical_distance":0.025,"warn_distance":0.1},"anatomy_sets":{"pelvic":[{"closed":false,"critical":true,"kind":"arteria","label_off":[-0.4,-0.06],"label_t":0.04,"name":"A. ilíaca externa","pts":[[-0.95,-0.62],[-0.72,-0.05],[-0.56,0.62]],"target":false,"width":0.07},{"closed":false,"critical":true,"kind":"vena","label_off":[0.08,0],"label_t":0.9,"name":"V. ilíaca externa","pts":[[-0.62,-0.64],[-0.38,-0.05],[-0.2,0.62]],"target":false,"width":0.085},{"closed":false,"critical":true,"kind":"ureter","label_off":[0.05,-0.07],"label_t":0.75,"name":"Uréter (no-go)","pts":[[-1.05,-0.4],[-0.55,-0.32],[0.05,-0.5],[0.55,-0.75]],"target":false,"width":0.04},{"closed":false,"critical":true,"kind":"nervio","label_off":[0.06,0],"label_t":0.85,"name":"N. obturador","pts":[[-0.1,-0.38],[0.12,0.05],[0.28,0.55]],"target":false,"width":0.03},{"closed":false,"critical":false,"kind":"ganglio","label_off":[0.08,0],"label_t":0.5,"name":"Ganglio obturador 1","pts":[[0.02,-0.2]],"target":true,"width":0.06},{"closed":false,"critical":false,"kind":"ganglio","label_off":[0.08,0],"label_t":0.5,"name":"Ganglio obturador 2","pts":[[0.3,-0.05]],"target":true,"width":0.055},{"closed":false,"critical":false,"kind":"ganglio","label_off":[0.08,0],"label_t":0.5,"name":"Ganglio ilíaco ext.","pts":[[-0.3,0.18]],"target":true,"width":0.05}]},"colors_rgb":{"arteria":[225,45,55],"bronquio":[200,230,255],"grasa":[238,205,120],"hecho":[150,150,150],"mano_der":[40,230,60],"mano_izq":[0,230,255],"nervio":[255,235,140],"objetivo":[255,210,0],"peligro":[240,40,40],"referencia":[60,170,255],"siguiente":[255,0,220],"texto":[255,255,255],"texto2":[215,215,215],"trayectoria":[40,220,90],"ureter":[245,240,230],"vena":[60,110,235]},"dissection":{"_require_jaw":"open (defecto v0.6) = la punta ABIERTA (o sin marcas de mordaza en modo ratón/dedo abierto) retira grasa y la CERRADA tracciona el tejido; any = cualquier punta retira grasa (usar si el instrumento solo lleva una marca); closed = solo la CERRADA retira","fat_opacity":0.75,"field":[[-1.15,-0.85],[0.85,-0.85],[0.85,0.8],[-1.15,0.8]],"grid_px_per_unit":200,"label_visible_fraction":0.3,"node_exposed_fraction":0.6,"radius":0.06,"require_jaw":"open","target":[[-0.25,-0.45],[0.55,-0.45],[0.6,0.45],[-0.45,0.45]]},"grasp":{"_nota":"Pinza: dos trozos de cinta del MISMO color de la mano, uno en cada mordaza. Apertura = distancia entre los dos blobs (normalizada). Con histeresis. Valores APROXIMADOS, calibrables.","banner_s":2.0,"calib_close_frac":0.35,"calib_min_span":0.02,"calib_open_frac":0.65,"close_threshold":0.035,"critical_distance":0.04,"max_jaw_distance":0.3,"open_threshold":0.06,"second_blob_min_ratio":0.25},"markers_default":{"derecha":{"color":"mano_der","label":"Der.","lower":[45,120,80],"upper":[75,255,255]},"izquierda":{"color":"mano_izq","label":"Izq.","lower":[80,120,80],"upper":[100,255,255]}},"modes":[{"anatomy":[],"collision":false,"id":1,"key":"anastomosis","legend":[["trayectoria","Trayectoria ideal de sutura"],["objetivo","Puntos de aguja"],["siguiente","Siguiente punto"],["hecho","Puntos completados"],["referencia","Zona de tensión recomendada"]],"name":"Anastomosis","needle_points":8,"scale":1.0,"step_template":{"side_even":"entrada (borde izquierdo)","side_odd":"salida (borde derecho)","text":"Punto {i}/{n}: aguja perpendicular al tejido, {side}; avanza siguiendo la curva."},"steps":[],"title":"ANASTOMOSIS MANUAL"},{"anatomy_set":"pelvic","collision":false,"id":2,"key":"lymphadenectomy","legend":[["objetivo","Zonas / ganglios a disecar"],["arteria","Arteria"],["vena","Vena"],["nervio","Nervio"],["ureter","Uréter"],["peligro","Halo rojo: no-go (alerta)"]],"name":"Linfadenectomía","scale":1.0,"steps":["Identifica uréter, vasos ilíacos y nervio obturador (halo rojo) antes de disecar.","Zona ilíaca: disección de lateral a medial, tracción suave del tejido ganglionar.","Zona obturatriz: mantén visible el nervio obturador; no coagules a ciegas.","Zona paraórtica: disección en bloque siguiendo el plano vascular.","Revisa hemostasia y recuento de piezas."],"title":"LINFADENECTOMÍA PÉLVICA / PARAÓRTICA","zones_ref":[{"a":[-200,-150],"b":[-50,-30],"label":"Ilíaca"},{"a":[20,-120],"b":[180,20],"label":"Obturatriz"},{"a":[-80,40],"b":[100,160],"label":"Paraórtica"}]},{"anatomy":[{"closed":true,"critical":false,"kind":"margen","label_off":[0.05,-0.05],"label_t":0.9,"name":"Margen de resección","pts":[[0.25,0.08333],[0.2462,0.10986],[0.23492,0.13559],[0.21651,0.15972],[0.19151,0.18154],[0.1607,0.20037],[0.125,0.21564],[0.08551,0.2269],[0.04341,0.23379],[0.0,0.23611],[-0.04341,0.23379],[-0.08551,0.2269],[-0.125,0.21564],[-0.1607,0.20037],[-0.19151,0.18154],[-0.21651,0.15972],[-0.23492,0.13559],[-0.2462,0.10986],[-0.25,0.08333],[-0.2462,0.0568],[-0.23492,0.03108],[-0.21651,0.00694],[-0.19151,-0.01487],[-0.1607,-0.0337],[-0.125,-0.04898],[-0.08551,-0.06023],[-0.04341,-0.06712],[-0.0,-0.06944],[0.04341,-0.06712],[0.08551,-0.06023],[0.125,-0.04898],[0.1607,-0.0337],[0.19151,-0.01487],[0.21651,0.00694],[0.23492,0.03108],[0.2462,0.0568]],"target":true,"width":0.012},{"closed":false,"color":"peligro","critical":true,"kind":"ureter","label_off":[-0.45,-0.1],"label_t":0.5,"name":"Pared anterior (próstata / vagina)","pts":[[-0.24552,-0.06987],[-0.19916,-0.09415],[-0.14674,-0.11303],[-0.08987,-0.12595],[-0.03026,-0.13251],[0.03026,-0.13251],[0.08987,-0.12595],[0.14674,-0.11303],[0.19916,-0.09415],[0.24552,-0.06987]],"target":false,"width":0.03}],"collision":false,"id":3,"key":"tamis","legend":[["referencia","Plataforma / canal anal"],["objetivo","Margen de resección (≈1 cm)"],["trayectoria","Sutura de cierre"],["peligro","Pared anterior: no-go"]],"name":"TAMIS","scale":1.0,"steps":["Centra la plataforma y la óptica en el canal (azul).","Marca el margen de resección con puntos de coagulación (amarillo).","Reseca siguiendo el margen, espesor completo, sin perder el plano.","Cierra el defecto con sutura continua siguiendo el anillo verde."],"title":"TAMIS"},{"anatomy":[{"closed":false,"critical":true,"kind":"arteria","label_off":[0.06,0.08],"label_t":0.95,"name":"Arteria pulmonar","pts":[[-0.55,-0.02],[-0.1,-0.06],[0.3,0.02]],"target":false,"width":0.08},{"closed":false,"critical":true,"kind":"bronquio","label_off":[0.08,0],"label_t":0.9,"name":"Bronquio","pts":[[-0.08,0.02],[-0.08,0.45]],"target":false,"width":0.09},{"closed":false,"critical":true,"kind":"nervio","label_off":[-0.62,-0.02],"label_t":0.0,"name":"N. laríngeo recurrente","pts":[[-0.72,-0.64],[-0.62,-0.3],[-0.66,-0.08]],"target":false,"width":0.025},{"closed":false,"critical":true,"kind":"nervio","label_off":[0.05,0],"label_t":0.1,"name":"N. frénico","pts":[[0.72,-0.62],[0.76,-0.1],[0.7,0.45]],"target":false,"width":0.025},{"closed":false,"critical":false,"kind":"ganglio","label_off":[0.07,0.04],"label_t":0.5,"name":"Ganglio 4","pts":[[-0.38,-0.22]],"target":true,"width":0.05},{"closed":false,"critical":false,"kind":"ganglio","label_off":[0.07,0.04],"label_t":0.5,"name":"Ganglio 7","pts":[[0.33,-0.22]],"target":true,"width":0.055},{"closed":false,"critical":false,"kind":"ganglio","label_off":[0.07,0],"label_t":0.5,"name":"Ganglio 10","pts":[[0.1,0.28]],"target":true,"width":0.045}],"collision":false,"id":4,"key":"vats","legend":[["objetivo","Estaciones / ganglios"],["arteria","Arteria pulmonar"],["bronquio","Bronquio"],["nervio","Nervios (recurrente / frénico)"],["peligro","Halo rojo: no-go (alerta)"]],"name":"VATS","scale":1.0,"steps":["Identifica AP, bronquio, recurrente y frénico (halo rojo) antes de disecar.","Estación 4R/4L: paratraqueal baja; cuidado con el nervio laríngeo recurrente.","Estación 7: subcarinal, en bloque, controla arterias bronquiales.","Estaciones 10/11: hiliares e interlobares, tracción del pulmón hacia fuera.","Hemostasia y control aerostático."],"title":"VATS · LINFADENECTOMÍA MEDIASTÍNICA","zones_ref":[{"a":[-220,-160],"b":[-60,-40],"label":"4R / 4L"},{"a":[40,-140],"b":[200,-20],"label":"7 (subcarinal)"},{"a":[-100,20],"b":[80,140],"label":"10 / 11"}]},{"anatomy":[{"closed":false,"critical":false,"kind":"bronquio","label_off":[-0.05,-0.12],"label_t":0.0,"name":"Bronquio","pts":[[-0.41667,0.05556],[0.41667,0.05556]],"target":false,"width":0.1},{"closed":false,"critical":true,"kind":"zona","label_off":[-0.05,-0.08],"label_t":0.0,"name":"Zona del puerto (conflicto)","pts":[[-0.16667,-0.19444],[0.16667,-0.19444],[0.16667,0],[-0.16667,0]],"target":false,"width":0.05}],"collision":true,"id":5,"key":"uniportal","legend":[["referencia","Campo uniportal"],["trayectoria","Línea de anastomosis (sleeve)"],["objetivo","Puntos de sutura"],["bronquio","Bronquio"],["peligro","Zona de conflicto en el puerto / choque"]],"name":"VATS Uniportal","scale":0.82,"steps":["Coloca la óptica en la parte posterior del puerto; instrumentos por debajo.","Evita cruzar instrumentos en la zona roja: alterna planos, no en paralelo.","Sutura la pared posterior del bronquio siguiendo la línea verde.","Completa la cara anterior y comprueba la tensión de la anastomosis."],"title":"VATS UNIPORTAL · SLEEVE"},{"anatomy_set":"pelvic","collision":false,"id":6,"key":"dissection","legend":[["grasa","Grasa a retirar (pasa la punta)"],["objetivo","Zona objetivo / ganglios"],["arteria","Arteria"],["vena","Vena"],["nervio","Nervio"],["peligro","Halo rojo: no-go (alerta)"]],"name":"Disección linfática","scale":1.0,"steps":["Retira la grasa de la fosa obturatriz (contorno amarillo) con pases cortos.","Expón los ganglios sin tocar el nervio obturador ni los vasos ilíacos.","Completa ≥ 90 % de la zona objetivo con 0 invasiones."],"title":"DISECCIÓN LINFÁTICA INTERACTIVA"}],"optic":{"bevel_offset":0.1,"bevel_step_deg":15},"overlay":{"alpha":0.25,"struct_alpha_factor":2.6},"path_min_step":0.004,"reference":{"height":720,"width":1280},"tissue":{"_demo_script":"[fase, x, y, cerrada, frames] para demos/pruebas (Python y web, 0.05 s por frame)","_nota":"Malla elastica 2D (PBD/Jacobi) sobre la grasa del modo 6. Pinza CERRADA sobre grasa = traccion; al soltar vuelve; traccion > tear_traction (unidades normalizadas) = desgarro + sangrado menor. Valores APROXIMADOS, no validados clinicamente.","banner_s":2.0,"bleed_near_vessel":0.08,"bleed_s":4.0,"damping":0.9,"demo_script":[["abierta",-0.05,0.62,false,4],["agarre",-0.05,0.62,true,4],["traccion",-0.025,0.6,true,2],["traccion",0.0,0.58,true,2],["traccion",0.025,0.56,true,2],["traccion",0.05,0.54,true,2],["traccion",0.075,0.52,true,2],["traccion",0.1,0.5,true,2],["suelta",0.1,0.5,false,3],["suelta",0.3,0.7,false,12],["reposo",-0.05,0.62,false,4],["agarre2",-0.05,0.62,true,4],["desgarro",-0.08,0.65,true,2],["desgarro",-0.11,0.68,true,2],["desgarro",-0.14,0.71,true,2],["desgarro",-0.17,0.74,true,2],["desgarro",-0.2,0.77,true,2],["desgarro",-0.23,0.8,true,2],["desgarro",-0.26,0.83,true,2],["desgarro",-0.29,0.86,true,2],["fin",0.3,0.3,false,6]],"enabled":true,"grab_radius":0.1,"home_k":0.04,"iterations":4,"max_nodes":600,"spacing":0.12,"stiffness":0.9,"tear_clear_radius":0.07,"tear_traction":0.25,"warn_traction":0.17},"version":"0.6.0"}</script>
+<script id="endotrainer-data" type="application/json">{"_nota":"Fuente UNICA de contenido compartido (Python + Web). Coordenadas normalizadas: origen centro, 1.0 = media altura (360 px a 1280x720), y hacia abajo. Contenido clinico APROXIMADO, pendiente de revision.","alerts":{"collision_ratio":0.06,"cooldown_s":1.5,"critical_distance":0.025,"warn_distance":0.1},"anatomy_sets":{"pelvic":[{"closed":false,"critical":true,"kind":"arteria","label_off":[-0.4,-0.06],"label_t":0.04,"name":"A. ilíaca externa","pts":[[-0.95,-0.62],[-0.72,-0.05],[-0.56,0.62]],"target":false,"width":0.07},{"closed":false,"critical":true,"kind":"vena","label_off":[0.08,0],"label_t":0.9,"name":"V. ilíaca externa","pts":[[-0.62,-0.64],[-0.38,-0.05],[-0.2,0.62]],"target":false,"width":0.085},{"closed":false,"critical":true,"kind":"ureter","label_off":[0.05,-0.07],"label_t":0.75,"name":"Uréter (no-go)","pts":[[-1.05,-0.4],[-0.55,-0.32],[0.05,-0.5],[0.55,-0.75]],"target":false,"width":0.04},{"closed":false,"critical":true,"kind":"nervio","label_off":[0.06,0],"label_t":0.85,"name":"N. obturador","pts":[[-0.1,-0.38],[0.12,0.05],[0.28,0.55]],"target":false,"width":0.03},{"closed":false,"critical":false,"kind":"ganglio","label_off":[0.08,0],"label_t":0.5,"name":"Ganglio obturador 1","pts":[[0.02,-0.2]],"target":true,"width":0.06},{"closed":false,"critical":false,"kind":"ganglio","label_off":[0.08,0],"label_t":0.5,"name":"Ganglio obturador 2","pts":[[0.3,-0.05]],"target":true,"width":0.055},{"closed":false,"critical":false,"kind":"ganglio","label_off":[0.08,0],"label_t":0.5,"name":"Ganglio ilíaco ext.","pts":[[-0.3,0.18]],"target":true,"width":0.05}]},"colors_rgb":{"arteria":[225,45,55],"bronquio":[200,230,255],"grasa":[238,205,120],"hecho":[150,150,150],"mano_der":[40,230,60],"mano_izq":[0,230,255],"nervio":[255,235,140],"objetivo":[255,210,0],"peligro":[240,40,40],"referencia":[60,170,255],"siguiente":[255,0,220],"texto":[255,255,255],"texto2":[215,215,215],"trayectoria":[40,220,90],"ureter":[245,240,230],"vena":[60,110,235]},"dissection":{"_require_jaw":"open (defecto v0.6) = la punta ABIERTA (o sin marcas de mordaza en modo ratón/dedo abierto) retira grasa y la CERRADA tracciona el tejido; any = cualquier punta retira grasa (usar si el instrumento solo lleva una marca); closed = solo la CERRADA retira","fat_opacity":0.75,"field":[[-1.15,-0.85],[0.85,-0.85],[0.85,0.8],[-1.15,0.8]],"grid_px_per_unit":200,"label_visible_fraction":0.3,"node_exposed_fraction":0.6,"radius":0.06,"require_jaw":"open","target":[[-0.25,-0.45],[0.55,-0.45],[0.6,0.45],[-0.45,0.45]]},"grasp":{"_nota":"Pinza: dos trozos de cinta del MISMO color de la mano, uno en cada mordaza. Apertura = distancia entre los dos blobs (normalizada). Con histeresis. Valores APROXIMADOS, calibrables.","banner_s":2.0,"calib_close_frac":0.35,"calib_min_span":0.02,"calib_open_frac":0.65,"close_threshold":0.035,"critical_distance":0.04,"max_jaw_distance":0.3,"open_threshold":0.06,"second_blob_min_ratio":0.25},"markers_default":{"derecha":{"color":"mano_der","label":"Der.","lower":[45,120,80],"upper":[75,255,255]},"izquierda":{"color":"mano_izq","label":"Izq.","lower":[80,120,80],"upper":[100,255,255]}},"modes":[{"anatomy":[],"collision":false,"id":1,"key":"anastomosis","legend":[["trayectoria","Trayectoria ideal de sutura"],["objetivo","Puntos de aguja"],["siguiente","Siguiente punto"],["hecho","Puntos completados"],["referencia","Zona de tensión recomendada"]],"name":"Anastomosis","needle_points":8,"scale":1.0,"step_template":{"side_even":"entrada (borde izquierdo)","side_odd":"salida (borde derecho)","text":"Punto {i}/{n}: aguja perpendicular al tejido, {side}; avanza siguiendo la curva."},"steps":[],"title":"ANASTOMOSIS MANUAL"},{"anatomy_set":"pelvic","collision":false,"id":2,"key":"lymphadenectomy","legend":[["objetivo","Zonas / ganglios a disecar"],["arteria","Arteria"],["vena","Vena"],["nervio","Nervio"],["ureter","Uréter"],["peligro","Halo rojo: no-go (alerta)"]],"name":"Linfadenectomía","scale":1.0,"steps":["Identifica uréter, vasos ilíacos y nervio obturador (halo rojo) antes de disecar.","Zona ilíaca: disección de lateral a medial, tracción suave del tejido ganglionar.","Zona obturatriz: mantén visible el nervio obturador; no coagules a ciegas.","Zona paraórtica: disección en bloque siguiendo el plano vascular.","Revisa hemostasia y recuento de piezas."],"title":"LINFADENECTOMÍA PÉLVICA / PARAÓRTICA","zones_ref":[{"a":[-200,-150],"b":[-50,-30],"label":"Ilíaca"},{"a":[20,-120],"b":[180,20],"label":"Obturatriz"},{"a":[-80,40],"b":[100,160],"label":"Paraórtica"}]},{"anatomy":[{"closed":true,"critical":false,"kind":"margen","label_off":[0.05,-0.05],"label_t":0.9,"name":"Margen de resección","pts":[[0.25,0.08333],[0.2462,0.10986],[0.23492,0.13559],[0.21651,0.15972],[0.19151,0.18154],[0.1607,0.20037],[0.125,0.21564],[0.08551,0.2269],[0.04341,0.23379],[0.0,0.23611],[-0.04341,0.23379],[-0.08551,0.2269],[-0.125,0.21564],[-0.1607,0.20037],[-0.19151,0.18154],[-0.21651,0.15972],[-0.23492,0.13559],[-0.2462,0.10986],[-0.25,0.08333],[-0.2462,0.0568],[-0.23492,0.03108],[-0.21651,0.00694],[-0.19151,-0.01487],[-0.1607,-0.0337],[-0.125,-0.04898],[-0.08551,-0.06023],[-0.04341,-0.06712],[-0.0,-0.06944],[0.04341,-0.06712],[0.08551,-0.06023],[0.125,-0.04898],[0.1607,-0.0337],[0.19151,-0.01487],[0.21651,0.00694],[0.23492,0.03108],[0.2462,0.0568]],"target":true,"width":0.012},{"closed":false,"color":"peligro","critical":true,"kind":"ureter","label_off":[-0.45,-0.1],"label_t":0.5,"name":"Pared anterior (próstata / vagina)","pts":[[-0.24552,-0.06987],[-0.19916,-0.09415],[-0.14674,-0.11303],[-0.08987,-0.12595],[-0.03026,-0.13251],[0.03026,-0.13251],[0.08987,-0.12595],[0.14674,-0.11303],[0.19916,-0.09415],[0.24552,-0.06987]],"target":false,"width":0.03}],"collision":false,"id":3,"key":"tamis","legend":[["referencia","Plataforma / canal anal"],["objetivo","Margen de resección (≈1 cm)"],["trayectoria","Sutura de cierre"],["peligro","Pared anterior: no-go"]],"name":"TAMIS","scale":1.0,"steps":["Centra la plataforma y la óptica en el canal (azul).","Marca el margen de resección con puntos de coagulación (amarillo).","Reseca siguiendo el margen, espesor completo, sin perder el plano.","Cierra el defecto con sutura continua siguiendo el anillo verde."],"title":"TAMIS"},{"anatomy":[{"closed":false,"critical":true,"kind":"arteria","label_off":[0.06,0.08],"label_t":0.95,"name":"Arteria pulmonar","pts":[[-0.55,-0.02],[-0.1,-0.06],[0.3,0.02]],"target":false,"width":0.08},{"closed":false,"critical":true,"kind":"bronquio","label_off":[0.08,0],"label_t":0.9,"name":"Bronquio","pts":[[-0.08,0.02],[-0.08,0.45]],"target":false,"width":0.09},{"closed":false,"critical":true,"kind":"nervio","label_off":[-0.62,-0.02],"label_t":0.0,"name":"N. laríngeo recurrente","pts":[[-0.72,-0.64],[-0.62,-0.3],[-0.66,-0.08]],"target":false,"width":0.025},{"closed":false,"critical":true,"kind":"nervio","label_off":[0.05,0],"label_t":0.1,"name":"N. frénico","pts":[[0.72,-0.62],[0.76,-0.1],[0.7,0.45]],"target":false,"width":0.025},{"closed":false,"critical":false,"kind":"ganglio","label_off":[0.07,0.04],"label_t":0.5,"name":"Ganglio 4","pts":[[-0.38,-0.22]],"target":true,"width":0.05},{"closed":false,"critical":false,"kind":"ganglio","label_off":[0.07,0.04],"label_t":0.5,"name":"Ganglio 7","pts":[[0.33,-0.22]],"target":true,"width":0.055},{"closed":false,"critical":false,"kind":"ganglio","label_off":[0.07,0],"label_t":0.5,"name":"Ganglio 10","pts":[[0.1,0.28]],"target":true,"width":0.045}],"collision":false,"id":4,"key":"vats","legend":[["objetivo","Estaciones / ganglios"],["arteria","Arteria pulmonar"],["bronquio","Bronquio"],["nervio","Nervios (recurrente / frénico)"],["peligro","Halo rojo: no-go (alerta)"]],"name":"VATS","scale":1.0,"steps":["Identifica AP, bronquio, recurrente y frénico (halo rojo) antes de disecar.","Estación 4R/4L: paratraqueal baja; cuidado con el nervio laríngeo recurrente.","Estación 7: subcarinal, en bloque, controla arterias bronquiales.","Estaciones 10/11: hiliares e interlobares, tracción del pulmón hacia fuera.","Hemostasia y control aerostático."],"title":"VATS · LINFADENECTOMÍA MEDIASTÍNICA","zones_ref":[{"a":[-220,-160],"b":[-60,-40],"label":"4R / 4L"},{"a":[40,-140],"b":[200,-20],"label":"7 (subcarinal)"},{"a":[-100,20],"b":[80,140],"label":"10 / 11"}]},{"anatomy":[{"closed":false,"critical":false,"kind":"bronquio","label_off":[-0.05,-0.12],"label_t":0.0,"name":"Bronquio","pts":[[-0.41667,0.05556],[0.41667,0.05556]],"target":false,"width":0.1},{"closed":false,"critical":true,"kind":"zona","label_off":[-0.05,-0.08],"label_t":0.0,"name":"Zona del puerto (conflicto)","pts":[[-0.16667,-0.19444],[0.16667,-0.19444],[0.16667,0],[-0.16667,0]],"target":false,"width":0.05}],"collision":true,"id":5,"key":"uniportal","legend":[["referencia","Campo uniportal"],["trayectoria","Línea de anastomosis (sleeve)"],["objetivo","Puntos de sutura"],["bronquio","Bronquio"],["peligro","Zona de conflicto en el puerto / choque"]],"name":"VATS Uniportal","scale":0.82,"steps":["Coloca la óptica en la parte posterior del puerto; instrumentos por debajo.","Evita cruzar instrumentos en la zona roja: alterna planos, no en paralelo.","Sutura la pared posterior del bronquio siguiendo la línea verde.","Completa la cara anterior y comprueba la tensión de la anastomosis."],"title":"VATS UNIPORTAL · SLEEVE"},{"anatomy_set":"pelvic","collision":false,"id":6,"key":"dissection","legend":[["grasa","Grasa a retirar (pasa la punta)"],["objetivo","Zona objetivo / ganglios"],["arteria","Arteria"],["vena","Vena"],["nervio","Nervio"],["peligro","Halo rojo: no-go (alerta)"]],"name":"Disección linfática","scale":1.0,"steps":["Retira la grasa de la fosa obturatriz (contorno amarillo) con pases cortos.","Expón los ganglios sin tocar el nervio obturador ni los vasos ilíacos.","Completa ≥ 90 % de la zona objetivo con 0 invasiones."],"title":"DISECCIÓN LINFÁTICA INTERACTIVA"}],"optic":{"bevel_offset":0.1,"bevel_step_deg":15},"overlay":{"alpha":0.25,"struct_alpha_factor":2.6},"path_min_step":0.004,"reference":{"height":720,"width":1280},"suture":{"_nota":"Hilo de color (HSV + morfologia 3x3). Un punto cuenta cuando, estando 'armado' (sin hilo >= arm_frames), el hilo pasa a <= tolerance (normalizado) del punto durante >= confirm_frames. Tension = flecha (sag) del hilo entre dos cruces consecutivos / longitud de la cuerda, en la proyeccion 2D: es una ESTIMACION visual aproximada, no una fuerza.","arm_frames":3,"auto_advance":true,"centered_fraction":0.5,"color":"violeta","colors":{"naranja":{"bgr_demo":[0,140,255],"lower":[10,150,120],"upper":[24,255,255]},"violeta":{"bgr_demo":[170,40,150],"lower":[125,80,60],"upper":[165,255,255]}},"confirm_frames":3,"demo":{"_nota":"Hilo sintetico para demos/pruebas: cruces = puntos planificados + offsets; entre cruces una curva con flecha sags[i]*cuerda; cola hacia abajo.","approach_frames":4,"offsets":[[0,0],[0.004,-0.003],[-0.006,0.004],[0.012,0.0],[0.0,0.006],[-0.004,-0.004],[0.025,0.002],[0.0,0.0]],"pass_frames":4,"sags":[0.03,0.12,0.1,0.35,0.11,0.02,0.13],"samples":16,"tail":0.3},"min_pixels":6,"sag_corridor":0.6,"sag_gap_factor":3,"sag_loose":0.2,"sag_percentile":95,"sag_t_range":[0.1,0.9],"sag_tight":0.06,"sag_walk_step":0.012,"spacing_tolerance":0.35,"tolerance":0.035},"tissue":{"_demo_script":"[fase, x, y, cerrada, frames] para demos/pruebas (Python y web, 0.05 s por frame)","_nota":"Malla elastica 2D (PBD/Jacobi) sobre la grasa del modo 6. Pinza CERRADA sobre grasa = traccion; al soltar vuelve; traccion > tear_traction (unidades normalizadas) = desgarro + sangrado menor. Valores APROXIMADOS, no validados clinicamente.","banner_s":2.0,"bleed_near_vessel":0.08,"bleed_s":4.0,"damping":0.9,"demo_script":[["abierta",-0.05,0.62,false,4],["agarre",-0.05,0.62,true,4],["traccion",-0.025,0.6,true,2],["traccion",0.0,0.58,true,2],["traccion",0.025,0.56,true,2],["traccion",0.05,0.54,true,2],["traccion",0.075,0.52,true,2],["traccion",0.1,0.5,true,2],["suelta",0.1,0.5,false,3],["suelta",0.3,0.7,false,12],["reposo",-0.05,0.62,false,4],["agarre2",-0.05,0.62,true,4],["desgarro",-0.08,0.65,true,2],["desgarro",-0.11,0.68,true,2],["desgarro",-0.14,0.71,true,2],["desgarro",-0.17,0.74,true,2],["desgarro",-0.2,0.77,true,2],["desgarro",-0.23,0.8,true,2],["desgarro",-0.26,0.83,true,2],["desgarro",-0.29,0.86,true,2],["fin",0.3,0.3,false,6]],"enabled":true,"grab_radius":0.1,"home_k":0.04,"iterations":4,"max_nodes":600,"spacing":0.12,"stiffness":0.9,"tear_clear_radius":0.07,"tear_traction":0.25,"warn_traction":0.17},"version":"0.7.0"}</script>
 <script>
 /* Endotrainer AR - logica pura (sin DOM). Misma geometria que endotrainer/core/geometry.py y anatomy.py.
    Usable en el navegador (window.EndoCore) y en node (module.exports) para los tests de paridad. */
@@ -341,6 +341,97 @@ input[type=range] { width:150px; height:var(--b); accent-color:#3caaff; }
       sangrados_menores: this.bleeds.length, eventos_desgarro: this.tears.map((e) => ({ ...e })), malla_nodos: this.nNodes, umbral_desgarro: this.cfg.tear_traction }; }
   }
 
+
+  /** Hilo de sutura (= endotrainer/core/suture.py) */
+  function needlePoints(n) {
+    const ref = []; for (let i = -150; i <= 150; i += 10) ref.push([i / 360, Math.trunc(40 * Math.sin(i * 0.03)) / 360]);
+    return linspaceIdxRound(ref.length, n).map((k) => ref[k]);
+  }
+  function linspaceIdxRound(len, n) {   // = np.linspace(0, len-1, n).round() (redondeo bancario como numpy)
+    const out = []; for (let i = 0; i < n; i++) { const v = n === 1 ? 0 : (i * (len - 1)) / (n - 1), f = Math.floor(v), d = v - f;
+      out.push(d > 0.5 ? f + 1 : d < 0.5 ? f : f % 2 === 0 ? f : f + 1); } return out;
+  }
+  function percentile(v, q) { const a = Array.from(v).sort((x, y) => x - y); if (!a.length) return null;
+    const r = (q / 100) * (a.length - 1), i = Math.floor(r), f = r - i; return i + 1 >= a.length ? a[i] : a[i] + (a[i + 1] - a[i]) * f; }
+  function tensionLabel(sag, c) { return sag === null ? "sin datos" : sag < c.sag_tight ? "tensa" : sag < c.sag_loose ? "adecuada" : "floja"; }
+  const r4 = (v) => Math.round(v * 1e4) / 1e4;
+  class SutureMonitor {
+    constructor(cfg, n) { this.cfg = { ...cfg }; this.n = n; this.planned = needlePoints(n); this.reset(); }
+    reset() { this.done = {}; this.cur = null; this.absent = 0; this.present = 0; this.armed = false; this.lastCount = 0; this.lastFeedback = ""; }
+    /** pts: array plano [x0,y0,x1,y1,...] normalizado */
+    sag(pts, a, b) {
+      const c = this.cfg, vx = b[0] - a[0], vy = b[1] - a[1], L = Math.hypot(vx, vy), N = pts.length / 2;
+      if (L < 1e-6 || !N) return null;
+      const t = new Float64Array(N), perp = new Float64Array(N); let cur = -1, dmin = Infinity;
+      for (let k = 0; k < N; k++) { const px = pts[2 * k] - a[0], py = pts[2 * k + 1] - a[1]; t[k] = (px * vx + py * vy) / (L * L); perp[k] = Math.abs(px * vy - py * vx) / L;
+        const d = Math.hypot(px, py); if (d < dmin) { dmin = d; cur = k; } }
+      if (dmin > c.tolerance) return null;
+      const path = [cur], r = c.sag_walk_step; let reached = false;
+      for (let it = 0; it < Math.trunc(4 / r); it++) {
+        if (Math.hypot(pts[2 * cur] - b[0], pts[2 * cur + 1] - b[1]) <= c.tolerance * 0.5) { reached = true; break; }
+        let best = -1;
+        for (const rr of [r, r * (c.sag_gap_factor || 3)]) { if (best >= 0) break;   // salto de huecos pequenos
+          for (let k = 0; k < N; k++) if (Math.hypot(pts[2 * k] - pts[2 * cur], pts[2 * k + 1] - pts[2 * cur + 1]) <= rr && t[k] > t[cur] && perp[k] <= c.sag_corridor * L && (best < 0 || t[k] > t[best])) best = k; }
+        if (best < 0) return null; cur = best; path.push(cur);
+      }
+      if (!reached) return null;
+      const sel = path.filter((k) => c.sag_t_range[0] < t[k] && t[k] < c.sag_t_range[1]).map((k) => perp[k]);
+      return sel.length < 3 ? null : percentile(sel, c.sag_percentile) / L;
+    }
+    update(pts, step, now) {
+      const c = this.cfg; if (step !== this.cur) { this.cur = step; this.absent = 0; this.present = 0; this.armed = false; }
+      if (step == null || step >= this.n || step in this.done) return null;
+      const P = this.planned[step], N = pts.length / 2; let cnt = 0, sx = 0, sy = 0;
+      for (let k = 0; k < N; k++) if (Math.hypot(pts[2 * k] - P[0], pts[2 * k + 1] - P[1]) <= c.tolerance) { cnt++; sx += pts[2 * k]; sy += pts[2 * k + 1]; }
+      this.lastCount = cnt;
+      if (cnt < c.min_pixels) { this.absent++; this.present = 0; if (this.absent >= c.arm_frames) this.armed = true; return null; }
+      this.absent = 0; if (!this.armed) return null;
+      if (++this.present < c.confirm_frames) return null;
+      const cross = [sx / cnt, sy / cnt], off = Math.hypot(cross[0] - P[0], cross[1] - P[1]);
+      const rec = { punto: step + 1, t: Math.round(now * 100) / 100, cruce: [r4(cross[0]), r4(cross[1])], desviacion: r4(off), centrado: off <= c.centered_fraction * c.tolerance,
+        espaciado: null, espaciado_plan: null, espaciado_ok: null, tension_sag: null, tension: "sin datos" };
+      const prev = this.done[step - 1];
+      if (prev) { const q = prev._cross, Q = this.planned[step - 1], sp = Math.hypot(cross[0] - q[0], cross[1] - q[1]), spp = Math.hypot(P[0] - Q[0], P[1] - Q[1]), sg = this.sag(pts, q, cross);
+        Object.assign(rec, { espaciado: r4(sp), espaciado_plan: r4(spp), espaciado_ok: Math.abs(sp - spp) <= c.spacing_tolerance * spp, tension_sag: sg === null ? null : r4(sg), tension: tensionLabel(sg, c) }); }
+      rec._cross = cross; this.done[step] = rec; this.lastFeedback = SutureMonitor.feedback(rec); this.present = 0; this.armed = false;
+      return rec;
+    }
+    static feedback(r) {
+      let s = `Punto ${r.punto}: ` + (r.centrado ? "centrado" : `desviado ${r.desviacion.toFixed(3)}`);
+      if (r.espaciado !== null) s += ` · espaciado ${r.espaciado.toFixed(3)} (plan ${r.espaciado_plan.toFixed(3)}) ${r.espaciado_ok ? "OK" : "IRREGULAR"} · tensión ${r.tension}`;
+      return s;
+    }
+    report() {
+      const recs = Object.keys(this.done).map(Number).sort((a, b) => a - b).map((i) => { const { _cross, ...r } = this.done[i]; return r; });
+      const sp = recs.filter((r) => r.espaciado !== null).map((r) => r.espaciado), mean = sp.length ? sp.reduce((a, b) => a + b, 0) / sp.length : null;
+      const cv = sp.length && mean ? Math.sqrt(sp.reduce((a, x) => a + (x - mean) ** 2, 0) / sp.length) / mean : null, tens = {};
+      for (const r of recs) if (r.espaciado !== null) tens[r.tension] = (tens[r.tension] || 0) + 1;
+      return { puntos_hechos: recs.length, puntos_total: this.n, por_punto: recs, espaciado_medio: mean === null ? null : r4(mean),
+        espaciado_cv: cv === null ? null : Math.round(cv * 1000) / 1000, tension: tens, limites: "Estimacion 2D aproximada: la tension es la flecha visual del hilo, no una fuerza." };
+    }
+  }
+  function sutureDemoThread(planned, k, demo) {
+    const cr = []; for (let i = 0; i <= k; i++) cr.push([planned[i][0] + demo.offsets[i][0], planned[i][1] + demo.offsets[i][1]]);
+    const start = [planned[0][0] - 0.15, planned[0][1] - 0.2], out = [start]; let prev = start;
+    cr.forEach((c, i) => { const sag = i === 0 ? 0.05 : demo.sags[i - 1], vx = c[0] - prev[0], vy = c[1] - prev[1], L = Math.hypot(vx, vy);
+      const nx = L > 0 ? -vy / L : 0, ny = L > 0 ? vx / L : 0;
+      for (let s = 1; s <= demo.samples; s++) { const t = s / demo.samples, b = 4 * t * (1 - t) * sag * L; out.push([prev[0] + vx * t + nx * b, prev[1] + vy * t + ny * b]); }
+      prev = c; });
+    out.push([prev[0], prev[1] + demo.tail]); return out;
+  }
+  /** mascara de hilo (HSV + apertura y cierre 3x3) sobre RGBA w x h -> Uint8Array */
+  function threadMask(rgba, w, h, r) {
+    let m = new Uint8Array(w * h);
+    for (let i = 0; i < w * h; i++) { const q = rgbToHsvCv(rgba[4 * i], rgba[4 * i + 1], rgba[4 * i + 2]);
+      m[i] = q[0] >= r.lower[0] && q[0] <= r.upper[0] && q[1] >= r.lower[1] && q[1] <= r.upper[1] && q[2] >= r.lower[2] && q[2] <= r.upper[2] ? 1 : 0; }
+    const morph = (src, erode) => { const o = new Uint8Array(w * h);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let v = erode ? 1 : 0;
+        for (let dy = -1; dy <= 1 && v === (erode ? 1 : 0); dy++) for (let dx = -1; dx <= 1; dx++) { const yy = y + dy, xx = x + dx;
+          const s = yy < 0 || yy >= h || xx < 0 || xx >= w ? (erode ? 1 : 0) : src[yy * w + xx]; if (erode && !s) { v = 0; break; } if (!erode && s) { v = 1; break; } }
+        o[y * w + x] = v; } return o; };
+    m = morph(morph(m, true), false); m = morph(morph(m, false), true); return m;
+  }
+
   /** RGB -> HSV en la escala de OpenCV (H 0-179, S,V 0-255) */
   function rgbToHsvCv(r, g, b) {
     const v = Math.max(r, g, b), mn = Math.min(r, g, b), d = v - mn;
@@ -487,7 +578,7 @@ input[type=range] { width:150px; height:var(--b); accent-color:#3caaff; }
 
   const api = { REF_W, REF_H, HALF, MODEL_XM, MODEL_YM, Transform, bevelTransform, distPointPolyline, pointInPolygon,
     KIND_COLOR, makeStructure, structColor, distancePx, labelPoint, AlertManager, DissectionMask, rgbToHsvCv, hsvFromSample,
-    ColorTracker, GraspMonitor, TissueSim, OPEN, CLOSED, bevelClock, structuresFor, stepText, nSteps, pyRound };
+    ColorTracker, GraspMonitor, TissueSim, SutureMonitor, needlePoints, sutureDemoThread, threadMask, percentile, OPEN, CLOSED, bevelClock, structuresFor, stepText, nSteps, pyRound };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.EndoCore = api;
 })(typeof window !== "undefined" ? window : globalThis);
 
@@ -527,6 +618,13 @@ window.EndoApp = function () {
   const diss = new C.DissectionMask(DATA.dissection);
   const tissue = DATA.tissue && DATA.tissue.enabled ? new C.TissueSim(DATA.tissue) : null;
   const tissueFrameMs = [];
+  // hilo de sutura (modo 1)
+  const TH_KEY = "endotrainer_thread_v1";
+  st.threadColor = DATA.suture.color; st.threadRanges = JSON.parse(JSON.stringify(Object.fromEntries(Object.entries(DATA.suture.colors).map(([k, v]) => [k, { lower: v.lower, upper: v.upper }]))));
+  try { Object.assign(st.threadRanges, JSON.parse(localStorage.getItem(TH_KEY)) || {}); } catch (e) {}
+  st.threadCal = false; st.threadPts = null; st.demoThread = null;
+  const suture = new C.SutureMonitor(DATA.suture, C.nSteps(DATA.modes.find((m) => m.id === 1)));
+  const tcan = Object.assign(document.createElement("canvas"), { width: 640, height: 360 }), tctx = tcan.getContext("2d", { willReadFrequently: true });
 
   // ---------------- DOM ----------------
   const $ = (id) => document.getElementById(id);
@@ -591,6 +689,9 @@ window.EndoApp = function () {
     for (let x = 0; x < W; x += step) c.fillRect(x, 0, 1, H);
     for (let y = 0; y < H; y += step) c.fillRect(0, y, W, 1);
     c.fillStyle = "rgb(160,90,70)"; c.beginPath(); c.ellipse(W >> 1, H >> 1, Math.trunc(W / 3), Math.trunc(H / 3), 0, 0, 7); c.fill();
+    if (st.demoThread && st.demoThread.length > 1) { const b = DATA.suture.colors[st.threadColor].bgr_demo;
+      c.strokeStyle = `rgb(${b[2]},${b[1]},${b[0]})`; c.lineWidth = Math.max(6, Math.trunc(W / 200)); c.lineJoin = "round";
+      c.beginPath(); c.moveTo(...st.demoThread[0]); for (const p of st.demoThread.slice(1)) c.lineTo(...p); c.stroke(); }
     for (const [hand, p] of Object.entries(tips || {})) if (p) drawInstrument(c, [p[0], p[1]], hand, p[2]);
   }
 
@@ -687,7 +788,8 @@ window.EndoApp = function () {
       const pts = []; for (let i = -150; i <= 150; i += 10) pts.push(T.pt(i, Math.trunc(40 * Math.sin(i * 0.03))));
       cv.polyline(pts, "trayectoria", 3);
       linspaceIdx(pts.length, C.nSteps(m)).forEach((k, i) => {
-        const p = pts[k], col = i < step ? "hecho" : i === step ? "siguiente" : "objetivo";
+        const r = suture.done[i], p = pts[k], col = i < step || r ? "hecho" : i === step ? "siguiente" : "objetivo";
+        if (r && r.espaciado !== null) cv.text(r.tension + (r.espaciado_ok ? "" : " · esp!"), [p[0], p[1] + cv.sc(24)], { adecuada: "hecho", tensa: "objetivo", floja: "peligro" }[r.tension] || "texto2", 12, true, "mt");
         if (i === step) cv.circle(p, 14, "siguiente", 3);
         cv.circle(p, 7, col); cv.text(String(i + 1), [p[0], p[1] - cv.sc(16)], col, 15, true, "mb");
       });
@@ -802,7 +904,7 @@ window.EndoApp = function () {
       const ok = !!st.tips[k], col = st.markers[k].color || "mano_der", jaw = grasp.state[k];
       cv.text(`${handName(k)}: ${ok ? "OK" : "--"}${ok && jaw ? " · " + jaw : ""}`, [W - s(12), y], ok ? (jaw === C.CLOSED ? "peligro" : col) : "hecho", 14, true, "rt"); y += s(18);
     }
-    const extra = [st.camStatus, st.calibrating ? `CALIBRANDO ${handName(st.calibrating)}: toca el marcador` : "", st.msg, `Opacidad ${st.alpha.toFixed(2)}`].filter(Boolean).join(" · ");
+    const extra = [st.camStatus, st.calibrating ? `CALIBRANDO ${handName(st.calibrating)}: toca el marcador` : "", st.threadCal ? `CALIBRANDO HILO (${st.threadColor}): toca el hilo` : "", st.msg, `Opacidad ${st.alpha.toFixed(2)}`].filter(Boolean).join(" · ");
     cv.text(extra, [W - s(12), y], "texto2", 13, false, "rt"); y += s(18);
     const tb = st.mode === 6 ? tissueBanner() : null;
     const banner = grasp.banner && !st.alerts.collisionNow ? ["peligro", grasp.banner] : tb && !st.alerts.collisionNow ? tb : st.alerts.banner;
@@ -860,6 +962,15 @@ window.EndoApp = function () {
     }
     st.prevTips = { ...tips }; st.tips = tips;
     const m = modes[st.mode];
+    if (m && m.id === 1) {   // hilo: mascara HSV a 640 px de ancho -> pixeles normalizados -> monitor de puntos
+      const tw = 640, th = Math.max(1, Math.round((640 * H) / W)); if (tcan.width !== tw || tcan.height !== th) { tcan.width = tw; tcan.height = th; }
+      tctx.drawImage(disp, 0, 0, tw, th);
+      const mask = C.threadMask(tctx.getImageData(0, 0, tw, th).data, tw, th, st.threadRanges[st.threadColor]), f = W / tw, buf = [];
+      for (let y = 0; y < th; y++) for (let x = 0; x < tw; x++) if (mask[y * tw + x]) { const n = T.toNorm(x * f, y * f); buf.push(n[0], n[1]); }
+      st.threadPts = Float64Array.from(buf);
+      const rec = suture.update(st.threadPts, st.steps[1], now);
+      if (rec) { st.msg = suture.lastFeedback; toast(st.msg); if (DATA.suture.auto_advance && st.steps[1] + 1 < C.nSteps(m)) st.steps[1]++; }
+    } else st.threadPts = null;
     if (m) {
       st.alerts.update(tips, anatomy[m.id], T, now, !!m.collision, handNames());
       grasp.update(openings, tips, anatomy[m.id], T, now);
@@ -906,6 +1017,14 @@ window.EndoApp = function () {
       cv.circlePx(p, cv.sc(13), st.alerts.collisionNow ? "peligro" : col, 3);
       cv.text(handName(k), [p[0] + cv.sc(16), p[1] - cv.sc(12)], col, 13, true, "lm");
     }
+    if (m && m.id === 1 && metrics) {
+      const r = suture.report(); metrics.push(`Puntos con hilo: ${r.puntos_hechos}/${r.puntos_total} (${st.threadColor})`);
+      if (r.espaciado_medio !== null) metrics.push(`Espaciado medio ${r.espaciado_medio.toFixed(3)} · CV ${r.espaciado_cv.toFixed(2)}`);
+      if (Object.keys(r.tension).length) metrics.push("Tensión: " + Object.entries(r.tension).map(([k, v]) => `${k} ${v}`).join(" · "));
+      if (st.threadPts) metrics.push(`Hilo: ${st.threadPts.length / 2} px · en punto ${suture.lastCount}`);
+    }
+    if (st.threadPts && st.threadPts.length) cv.after.push((c) => { c.fillStyle = "rgb(255,80,255)";
+      for (let k = 0; k < st.threadPts.length / 2; k += 2) { const p = T.toPx(st.threadPts[2 * k], st.threadPts[2 * k + 1]); c.fillRect(p[0], p[1], 2, 2); } });
     drawHud(cv, m, metrics);
     if (st.tracking) cv.after.push((c) => {
       for (const k of HANDS) { const t = tracker.trails[k]; c.strokeStyle = rgb(st.markers[k].color || "mano_der");
@@ -958,8 +1077,15 @@ window.EndoApp = function () {
         try { localStorage.setItem("endotrainer_jaw_thr_v1", JSON.stringify(grasp.thr)); } catch (e) {} } catch (e) { st.msg = e.message; } st.jawCal = null; }
     toast(st.msg);
   }
-  function resetCounters() { grasp.reset(); st.alerts.reset(); st.path = {}; resetFat(); }
+  function resetCounters() { suture.reset(); grasp.reset(); st.alerts.reset(); st.path = {}; resetFat(); }
   function toCanvas(ev) { const r = canvas.getBoundingClientRect(); return [Math.round(((ev.clientX - r.left) / r.width) * W), Math.round(((ev.clientY - r.top) / r.height) * H)]; }
+  function calibrateThreadAt(p) {
+    const x = Math.max(0, Math.min(W - 1, Math.round(p[0]))), y = Math.max(0, Math.min(H - 1, Math.round(p[1]))), k = 7;
+    const x0 = Math.max(0, x - k), y0 = Math.max(0, y - k), img = dctx.getImageData(x0, y0, Math.min(W, x + k + 1) - x0, Math.min(H, y + k + 1) - y0);
+    const r = C.hsvFromSample(img.data, img.width, img.height, x - x0, y - y0, k, 10, 60, 60);
+    st.threadRanges[st.threadColor] = r; try { localStorage.setItem(TH_KEY, JSON.stringify(st.threadRanges)); } catch (e) {}
+    toast(`Hilo ${st.threadColor} calibrado: H ${r.lower[0]}–${r.upper[0]}`); return r;
+  }
   function calibrateAt(hand, p) {
     const x = Math.max(0, Math.min(W - 1, p[0])), y = Math.max(0, Math.min(H - 1, p[1])), k = 7;
     const x0 = Math.max(0, x - k), y0 = Math.max(0, y - k), img = dctx.getImageData(x0, y0, Math.min(W, x + k + 1) - x0, Math.min(H, y + k + 1) - y0);
@@ -972,6 +1098,7 @@ window.EndoApp = function () {
   canvas.addEventListener("pointerdown", (ev) => {
     ev.preventDefault(); const p = toCanvas(ev);
     if (st.calibrating) { calibrateAt(st.calibrating, p); st.calibrating = null; return; }
+    if (st.threadCal) { calibrateThreadAt(p); st.threadCal = false; return; }
     canvas.setPointerCapture(ev.pointerId); st.touchTip = p;
   });
   canvas.addEventListener("pointermove", (ev) => { if (st.touchTip) { ev.preventDefault(); st.touchTip = toCanvas(ev); } });
@@ -989,7 +1116,7 @@ window.EndoApp = function () {
       invasiones_total: st.alerts.invasions, invasiones_por_estructura: { ...st.alerts.perStructure }, colisiones_instrumentos: st.alerts.collisions,
       recorrido_por_mano_unidades: Object.fromEntries(Object.entries(st.path).map(([k, v]) => [k, Math.round(v * 100) / 100])),
       nota_recorrido: "unidades normalizadas (1.0 = media altura del campo); independiente de la resolución",
-      diseccion: { ...diss.metrics(anatomy[6], now), ...(tissue ? { tejido: tissue.report() } : {}) }, pinza: grasp.report(), bisel_deg: st.bevel, horizonte_bloqueado: st.lock };
+      diseccion: { ...diss.metrics(anatomy[6], now), ...(tissue ? { tejido: tissue.report() } : {}) }, pinza: grasp.report(), sutura: suture.report(), bisel_deg: st.bevel, horizonte_bloqueado: st.lock };
   }
   function summaryCanvas(rep) {
     const pw = Math.trunc(W * 0.42), out = mk(W + pw, H), c = out.getContext("2d"), s = Math.min(W / 1280, H / 720), sc = (v) => Math.max(1, Math.round(v * s));
@@ -998,6 +1125,7 @@ window.EndoApp = function () {
     for (const [k, v] of Object.entries(rep.invasiones_por_estructura)) lines.push([`   · ${k}: ${v}`, 14, false]);
     lines.push([`Choques de instrumentos: ${rep.colisiones_instrumentos}`, 16, true]);
     lines.push([`Agarres: ${Object.entries(rep.pinza.agarres_por_mano).map(([k, v]) => k + " " + v).join(", ") || 0}`, 15, false], [`Pinza sobre estructura crítica: ${rep.pinza.pinza_sobre_critica_total}`, 15, true]);
+    if (rep.sutura.puntos_hechos) lines.push([`Sutura: ${rep.sutura.puntos_hechos}/${rep.sutura.puntos_total} puntos · espaciado CV ${rep.sutura.espaciado_cv}`, 15, true], [`Tensión: ${Object.entries(rep.sutura.tension).map(([k, v]) => k + " " + v).join(", ") || "-"}`, 15, false]);
     for (const [k, v] of Object.entries(rep.recorrido_por_mano_unidades)) lines.push([`Recorrido ${k}: ${v}`, 15, false]);
     const d = rep.diseccion; lines.push(["", 8, false], ["Disección linfática", 16, true], [`Zona objetivo despejada: ${d.zona_objetivo_despejada_pct} %`, 15, false], [`Ganglios expuestos: ${d.ganglios_expuestos}/${d.ganglios_total}`, 15, false], [`Tiempo: ${d.tiempo_s} s`, 15, false]);
     let y = sc(24); c.textBaseline = "top"; c.fillStyle = "#fff";
@@ -1023,6 +1151,8 @@ window.EndoApp = function () {
     on("bevm", () => (st.bevel -= st.bevelStep)); on("bevp", () => (st.bevel += st.bevelStep)); on("bev0", () => (st.bevel = 0));
     on("lock", () => (st.lock = !st.lock));
     on("track", () => (st.tracking = !st.tracking));
+    on("thread", () => { const ks = Object.keys(st.threadRanges); st.threadColor = ks[(ks.indexOf(st.threadColor) + 1) % ks.length]; });
+    on("threadcal", () => (st.threadCal = !st.threadCal));
     on("jaw", () => (st.fingerJawClosed = !st.fingerJawClosed)); on("jawcal", jawCalStep);
     on("hand", () => (st.touchHand = st.touchHand === "izquierda" ? "derecha" : "izquierda"));
     on("calL", () => (st.calibrating = st.calibrating === "izquierda" ? null : "izquierda"));
@@ -1040,6 +1170,7 @@ window.EndoApp = function () {
       else if (k === "[") st.bevel -= st.bevelStep; else if (k === "]") st.bevel += st.bevelStep; else if (k === "r") st.bevel = 0;
       else if (k === "l") st.lock = !st.lock; else if (k === "t") st.tracking = !st.tracking; else if (k === "c") resetCounters();
       else if (k === "e") saveSession(); else if (k === "+" || k === "=") st.alpha = Math.min(0.9, st.alpha + 0.05); else if (k === "-") st.alpha = Math.max(0.05, st.alpha - 0.05);
+      else if (k === "v") st.threadCal = !st.threadCal; else if (k === "o") $("thread").click();
       else if (k === "g") st.fingerJawClosed = !st.fingerJawClosed; else if (k === "j") jawCalStep();
       else if (k === "k") st.calibrating = st.calibrating ? null : "izquierda";
     });
@@ -1053,6 +1184,7 @@ window.EndoApp = function () {
     $("hand").textContent = `Dedo: ${handName(st.touchHand)}`;
     $("jaw").textContent = st.fingerJawClosed ? "Pinza dedo: CERRADA" : "Pinza dedo: abierta"; $("jaw").classList.toggle("on", st.fingerJawClosed);
     $("jawcal").classList.toggle("on", st.jawCal !== null);
+    $("thread").textContent = `Hilo: ${st.threadColor}`; $("threadcal").classList.toggle("on", st.threadCal);
     $("calL").classList.toggle("on", st.calibrating === "izquierda"); $("calR").classList.toggle("on", st.calibrating === "derecha");
     $("bevval").textContent = `${st.bevel >= 0 ? "+" : ""}${st.bevel}°`;
     if (+$("opacity").value !== st.alpha) $("opacity").value = st.alpha;
@@ -1061,7 +1193,8 @@ window.EndoApp = function () {
 
   // ---------------- API para pruebas (playwright) ----------------
   window.endo = {
-    state: st, data: DATA, modes, anatomy, diss, grasp, tissue, tissueFrameMs,
+    state: st, data: DATA, modes, anatomy, diss, grasp, tissue, tissueFrameMs, suture,
+    setDemoThreadNorm(poly) { const T = transform(); st.demoThread = poly ? poly.map((p) => T.toPx(p[0], p[1])) : null; },
     setMode, step, resetCounters, report, saveSession, calibrateAt,
     pause() { running = false; }, resume() { running = true; },
     /** dibuja instrumentos sinteticos con marcadores en estas posiciones normalizadas (o null) */
