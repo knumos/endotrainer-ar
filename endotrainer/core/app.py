@@ -136,6 +136,9 @@ def draw(disp, st, T, now, fps=0.0, cam_status=""):
         if m:
             metrics += [f"Zona despejada: {m['zona_objetivo_despejada_pct']} %",
                         f"Ganglios expuestos: {m['ganglios_expuestos']}/{m['ganglios_total']}", f"Tiempo: {m['tiempo_s']} s"]
+            if "tejido" in m:
+                tj = m["tejido"]
+                metrics.append(f"Tracciones: {tj['agarres_grasa']} · máx {tj['traccion_max']:.2f} · Desgarros: {tj['desgarros']}")
     for k, p in st.tips.items():
         if p is None:
             continue
@@ -157,7 +160,8 @@ def draw(disp, st, T, now, fps=0.0, cam_status=""):
                                     f"Opacidad {st.alpha:.2f}"] if x)
     draw_hud(cv, ov.name if ov else "Sin overlay", ov, st.steps.get(st.mode, 0), fps, extra, st.show_help,
              st.status_suffix, hands if st.tracker or st.mouse_tip else None,
-             (("peligro", st.grasp.banner) if st.grasp.banner and not (st.alerts.banner and st.alerts.banner[0] == "peligro" and st.alerts.collision_now)
+             (ov.banner(now) if ov and hasattr(ov, "banner") and ov.banner(now) and not st.grasp.banner and not st.alerts.collision_now else
+              ("peligro", st.grasp.banner) if st.grasp.banner and not (st.alerts.banner and st.alerts.banner[0] == "peligro" and st.alerts.collision_now)
               else st.alerts.banner), metrics,
              st.bevel, st.horizon_lock)
     out = cv.compose()
@@ -249,14 +253,39 @@ def render_all(outdir, w, h, cfg):
     path = demo_dissection_path(T)
     now = t0
     right_park = T.to_px(0.75, 0.6)
+    jaw = int(0.12 * T.u)   # pinzas ABIERTAS: con require_jaw=open retiran grasa
     for i, p in enumerate(path[: int(len(path) * 0.7)]):
-        render(synthetic_frame(w, h, tips={"izquierda": p, "derecha": right_park}), st, 0.0, "", now); now += 0.25
+        render(synthetic_frame(w, h, tips={"izquierda": (*p, jaw), "derecha": (*right_park, jaw)}), st, 0.0, "", now); now += 0.25
     nerve = next(s for s in st.modes[6].anatomy if s.name.startswith("N. obturador"))
     hit = T.to_px(*nerve.pts[1])
-    out = _settle(st, w, h, {"izquierda": hit, "derecha": right_park}, now, 6)
+    out = _settle(st, w, h, {"izquierda": (*hit, jaw), "derecha": (*right_park, jaw)}, now, 6)
     cv2.imwrite(os.path.join(outdir, "demo_mode6_dissection.png"), out); print("OK demo_mode6_dissection", st.modes[6].metrics(now))
     stem, rep = st.session.save(st, st.alerts, out, os.path.join(outdir, "sessions"))
+    tissue_demo(outdir, w, h, cfg)
     return rep
+
+
+TISSUE_SCRIPT = [tuple(r) for r in shared.data()["tissue"]["demo_script"]]  # agarre, traccion, suelta, desgarro
+
+
+def tissue_demo(outdir, w, h, cfg, shots=("agarre", "traccion", "suelta", "desgarro")):
+    """Guion del tejido 2D (modo 6) con tracking real de mordazas sobre frames sinteticos."""
+    st = State(cfg); st.mode = 6; T = st.transform(w, h)
+    jaw, now, saved, times = int(0.12 * T.u), 1000.0, {}, []
+    park = (*T.to_px(0.75, 0.6), jaw)
+    for ph, x, y, closed, n in TISSUE_SCRIPT:
+        p = T.to_px(x, y)
+        for _ in range(n):
+            t = time.perf_counter()
+            out = render(synthetic_frame(w, h, tips={"izquierda": (*p, 0 if closed else jaw), "derecha": park}), st, 0.0, "", now)
+            times.append(time.perf_counter() - t); now += 0.05
+        saved[ph] = out
+    for ph in shots:
+        cv2.imwrite(os.path.join(outdir, f"demo_tissue_{ph}.png"), saved[ph])
+    rep = st.modes[6].metrics(now)["tejido"]
+    print("OK demo_tissue", {k: rep[k] for k in ("agarres_grasa", "traccion_max", "desgarros")},
+          f"frame medio {1000 * np.mean(times):.1f} ms")
+    return rep, saved, times
 
 
 def run(cfg, camera_index=None, test=False):

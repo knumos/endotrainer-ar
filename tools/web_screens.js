@@ -29,8 +29,8 @@ fs.mkdirSync(out, { recursive: true });
   await fresh();
   const r6 = await page.evaluate(() => { endo.setMode(6); const T = endo.transform(); let now = 1000; const path = [];
     for (let row = 0; row < 7; row++) { const y = -0.38 + row * 0.76 / 6; let xs = Array.from({ length: 14 }, (_, i) => -0.15 + i * 0.65 / 13); if (row % 2) xs.reverse(); xs.forEach((x) => path.push([x, y])); }
-    for (const p of path.slice(0, Math.trunc(path.length * 0.7))) { endo.setDemoTipsNorm({ izquierda: p, derecha: [0.75, 0.6] }); endo.renderAt(now); now += 0.25; }
-    const nerve = endo.anatomy[6].find((s) => s.name.startsWith("N. obturador")); endo.setDemoTipsNorm({ izquierda: nerve.pts[1], derecha: [0.75, 0.6] }); endo.renderAt(now, 6);
+    for (const p of path.slice(0, Math.trunc(path.length * 0.7))) { endo.setDemoTipsNorm({ izquierda: [p[0], p[1], 0.12], derecha: [0.75, 0.6, 0.12] }); endo.renderAt(now); now += 0.25; }
+    const nerve = endo.anatomy[6].find((s) => s.name.startsWith("N. obturador")); endo.setDemoTipsNorm({ izquierda: [...nerve.pts[1], 0.12], derecha: [0.75, 0.6, 0.12] }); endo.renderAt(now, 6);
     return endo.report(now + 0.2).diseccion; });
   console.log("mode6", JSON.stringify(r6)); await saveCanvas("web_demo_mode6_dissection");
   // pagina completa (UI tactil) en iPad horizontal y vertical
@@ -40,6 +40,20 @@ fs.mkdirSync(out, { recursive: true });
       let now = 1000; for (let k = 0; k < 4; k++) { endo.setDemoTipsNorm({ izquierda: [p[0], p[1] + 0.004, 0.12], derecha: [0.75, 0.6, 0.12] }); endo.renderAt(now); now += 0.1; }
       if (closed) for (let k = 0; k < 4; k++) { endo.setDemoTipsNorm({ izquierda: [p[0], p[1] + 0.004, 0], derecha: [0.75, 0.6, 0.12] }); endo.renderAt(now); now += 0.1; }
       return [endo.grasp.state, endo.grasp.critical]; }, closed); console.log("jaws", closed, JSON.stringify(r)); await saveCanvas(closed ? "web_demo_jaws_closed_critical" : "web_demo_jaws_open"); }
+  await fresh();
+  const tsum = { frames: [] };
+  for (const [ph, x, y, closed, n] of await page.evaluate(() => endo.data.tissue.demo_script)) {
+    const r = await page.evaluate(([ph, x, y, closed, n]) => { endo.setMode(6); const fr = [];
+      window._tnow = window._tnow || 1000;
+      for (let k = 0; k < n; k++) { endo.setDemoTipsNorm({ izquierda: [x, y, closed ? 0 : 0.12], derecha: [0.75, 0.6, 0.12] }); const t = performance.now(); endo.renderAt(window._tnow); fr.push(performance.now() - t); window._tnow += 0.05; }
+      return fr; }, [ph, x, y, closed, n]);
+    tsum.frames.push(...r);
+    if (["agarre", "traccion", "suelta", "desgarro"].includes(ph)) await saveCanvas("web_demo_tissue_" + ph);
+  }
+  const trep = await page.evaluate(() => [endo.tissue.report(), endo.tissueFrameMs.slice(), (endo.tissue.deformMs||[]).reduce((s,v)=>s+v,0)/Math.max(1,(endo.tissue.deformMs||[]).length)]);
+  const avg = (a) => a.reduce((s, v) => s + v, 0) / a.length;
+  console.log("tissue", JSON.stringify({ agarres: trep[0].agarres_grasa, desgarros: trep[0].desgarros, traccion_max: trep[0].traccion_max,
+    frame_ms_medio: +avg(tsum.frames).toFixed(1), frame_ms_max: +Math.max(...tsum.frames).toFixed(1), sim_ms_medio: +avg(trep[1]).toFixed(2), deform_ms_ult: trep[2] && +trep[2].toFixed(1) }));
   await page.screenshot({ path: path.join(out, "web_ui_ipad_landscape.png") });
   await page.setViewportSize({ width: 820, height: 1180 }); await page.waitForTimeout(100);
   await page.screenshot({ path: path.join(out, "web_ui_ipad_portrait.png") });

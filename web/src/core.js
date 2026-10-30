@@ -161,6 +161,7 @@
       this.t0 = null; this.tLast = null; this._expCache = new Map();
     }
     /** borra un disco alrededor de la punta (coords normalizadas); devuelve el centro en px de modelo */
+    fatAt(x, y) { const [fx, fy] = this.toModel(x, y), mx = Math.trunc(fx), my = Math.trunc(fy); return mx >= 0 && mx < this.W && my >= 0 && my < this.H && this.fat[my * this.W + mx] > 0; }
     clear(nx, ny, now, radius) {
       const r = Math.max(1, Math.trunc(radius * this.G));
       const [fx, fy] = this.toModel(nx, ny); const mx = Math.trunc(fx), my = Math.trunc(fy);
@@ -172,7 +173,7 @@
     }
     _structPixels(st) {
       if (this._expCache.has(st.name)) return this._expCache.get(st.name);
-      const P = st.pts.map((p) => this.toModel(p[0], p[1]).map(Math.trunc));
+      const P = (st.restPts || st.pts).map((p) => this.toModel(p[0], p[1]).map(Math.trunc));
       const thick = Math.max(1, Math.trunc(st.width * this.G));
       const lim = st.kind === "ganglio" ? thick : thick / 2;
       let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
@@ -196,6 +197,84 @@
       return { zona_objetivo_despejada_pct: Math.round(1000 * (1 - n / this.targetPx)) / 10, ganglios_expuestos: exposed,
         ganglios_total: nodes.length, tiempo_s: Math.round(t * 10) / 10 };
     }
+  }
+
+
+  /** Tejido 2D del modo 6 (= endotrainer/core/tissue.py): malla PBD con restricciones de distancia (Jacobi). */
+  class TissueSim {
+    constructor(cfg) {
+      this.cfg = { ...cfg }; let sp = cfg.spacing, nx, ny;
+      for (;;) { nx = Math.round((2 * MODEL_XM) / sp) + 1; ny = Math.round((2 * MODEL_YM) / sp) + 1; if (nx * ny <= cfg.max_nodes) break; sp *= 1.1; }
+      this.nx = nx; this.ny = ny; this.sx = (2 * MODEL_XM) / (nx - 1); this.sy = (2 * MODEL_YM) / (ny - 1);
+      const n = nx * ny; this.rest = new Float64Array(2 * n);
+      for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const k = j * nx + i; this.rest[2 * k] = -MODEL_XM + i * this.sx; this.rest[2 * k + 1] = -MODEL_YM + j * this.sy; }
+      const E = [];
+      for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const k = j * nx + i;
+        if (i + 1 < nx) E.push(k, k + 1); if (j + 1 < ny) E.push(k, k + nx); if (i + 1 < nx && j + 1 < ny) E.push(k, k + nx + 1, k + 1, k + nx); }
+      this.E = Int32Array.from(E); const m = E.length / 2; this.L0 = new Float64Array(m); this.deg = new Float64Array(n);
+      for (let e = 0; e < m; e++) { const a = this.E[2 * e], b = this.E[2 * e + 1];
+        this.L0[e] = Math.hypot(this.rest[2 * b] - this.rest[2 * a], this.rest[2 * b + 1] - this.rest[2 * a + 1]); this.deg[a]++; this.deg[b]++; }
+      this.corr = new Float64Array(2 * n); this.reset();
+    }
+    get nNodes() { return this.nx * this.ny; }
+    reset() { this.x = Float64Array.from(this.rest); this.xp = Float64Array.from(this.rest); this.grab = {}; this.prevState = {};
+      this.grabs = 0; this.tears = []; this.maxTraction = 0; this.bleeds = []; this.banner = null; this.bannerUntil = -1e9; this.lastNow = 0; }
+    dispAt(x, y) {
+      const fx = Math.min(Math.max((x + MODEL_XM) / this.sx, 0), this.nx - 1.000001), fy = Math.min(Math.max((y + MODEL_YM) / this.sy, 0), this.ny - 1.000001);
+      const i = Math.trunc(fx), j = Math.trunc(fy), a = fx - i, b = fy - j, k = j * this.nx + i, X = this.x, R = this.rest, nx = this.nx;
+      const D = (q, c) => X[2 * q + c] - R[2 * q + c];
+      return [0, 1].map((c) => D(k, c) * (1 - a) * (1 - b) + D(k + 1, c) * a * (1 - b) + D(k + nx, c) * (1 - a) * b + D(k + nx + 1, c) * a * b);
+    }
+    traction(h, tip) { const g = this.grab[h]; return !g || !tip ? 0 : Math.hypot(tip[0] - g.tip0[0], tip[1] - g.tip0[1]); }
+    _fatNear(tip, fatAt) { const r = this.cfg.grab_radius; if (fatAt(tip[0], tip[1])) return true;
+      for (let a = 0; a < 8; a++) if (fatAt(tip[0] + r * Math.cos((a * Math.PI) / 4), tip[1] + r * Math.sin((a * Math.PI) / 4))) return true; return false; }
+    _pin(ntips) { for (const [h, g] of Object.entries(this.grab)) { const t = ntips[h]; g.idx.forEach((q, n) => { this.x[2 * q] = g.off[2 * n] + t[0]; this.x[2 * q + 1] = g.off[2 * n + 1] + t[1]; }); } }
+    step(ntips, states, fatAt, now, vesselDist) {
+      const c = this.cfg, ev = [], N = this.nNodes; this.lastNow = now;
+      for (const h of [...new Set([...Object.keys(ntips), ...Object.keys(states)])].sort()) {
+        const tip = ntips[h] ?? null, s = states[h] ?? null;
+        if (s !== CLOSED || !tip) delete this.grab[h];
+        else if ((this.prevState[h] ?? null) !== CLOSED && !(h in this.grab) && this._fatNear(tip, fatAt)) {
+          const idx = []; for (let q = 0; q < N; q++) if (Math.hypot(this.x[2 * q] - tip[0], this.x[2 * q + 1] - tip[1]) <= c.grab_radius) idx.push(q);
+          if (idx.length) { const off = new Float64Array(2 * idx.length); idx.forEach((q, n) => { off[2 * n] = this.x[2 * q] - tip[0]; off[2 * n + 1] = this.x[2 * q + 1] - tip[1]; });
+            this.grab[h] = { idx, off, tip0: [tip[0], tip[1]], t: now }; this.grabs++; }
+        }
+        this.prevState[h] = s;
+      }
+      const X = this.x, P = this.xp, R = this.rest;
+      for (let i = 0; i < 2 * N; i++) { const v = (X[i] - P[i]) * c.damping; P[i] = X[i]; X[i] = X[i] + v; X[i] = X[i] + (R[i] - X[i]) * c.home_k; }
+      const E = this.E, M = this.L0.length, C = this.corr;
+      for (let it = 0; it < c.iterations; it++) {
+        this._pin(ntips); C.fill(0);
+        for (let e = 0; e < M; e++) { const a = E[2 * e], b = E[2 * e + 1], dx = X[2 * b] - X[2 * a], dy = X[2 * b + 1] - X[2 * a + 1], L = Math.hypot(dx, dy);
+          const k = L > 1e-12 ? ((L - this.L0[e]) / Math.max(L, 1e-12)) * 0.5 * c.stiffness : 0;
+          C[2 * a] += k * dx; C[2 * a + 1] += k * dy; C[2 * b] += -(k * dx); C[2 * b + 1] += -(k * dy); }
+        for (let q = 0; q < N; q++) { X[2 * q] = X[2 * q] + C[2 * q] / this.deg[q]; X[2 * q + 1] = X[2 * q + 1] + C[2 * q + 1] / this.deg[q]; }
+      }
+      this._pin(ntips);
+      for (const h of Object.keys(this.grab).sort()) {
+        const tr = this.traction(h, ntips[h]); this.maxTraction = Math.max(this.maxTraction, tr);
+        if (tr > c.tear_traction) {
+          const t0 = this.grab[h].tip0; delete this.grab[h];
+          const near = vesselDist ? vesselDist(t0[0], t0[1]) : [1e9, null], r = (v, d) => Math.round(v * 10 ** d) / 10 ** d;
+          const e = { t: r(now, 2), mano: h, x: r(t0[0], 4), y: r(t0[1], 4), traccion: r(tr, 3), sangrado: "menor", cerca_de_vaso: near[0] <= c.bleed_near_vessel ? near[1] : null };
+          this.tears.push(e); ev.push(e); this.bleeds.push([t0, now]);
+          this.banner = "DESGARRO DE GRASA: sangrado menor" + (e.cerca_de_vaso ? ` junto a ${e.cerca_de_vaso}` : ""); this.bannerUntil = now + c.banner_s;
+        }
+      }
+      if (now > this.bannerUntil) this.banner = null;
+      return ev;
+    }
+    lastTip(h) { const g = this.grab[h]; if (!g) return null; const q = g.idx[0]; return [this.x[2 * q] - g.off[0], this.x[2 * q + 1] - g.off[1]]; }
+    strainedEdges(minStrain = 0.06, full = 0.5) {
+      const out = [], X = this.x, E = this.E;
+      for (let e = 0; e < this.L0.length; e++) { const a = E[2 * e], b = E[2 * e + 1], sN = Math.hypot(X[2 * b] - X[2 * a], X[2 * b + 1] - X[2 * a + 1]) / this.L0[e] - 1;
+        if (sN > minStrain) out.push([a, b, Math.min(1, Math.max(0, sN / full))]); }
+      return out;
+    }
+    maxDisp() { let m = 0; for (let q = 0; q < this.nNodes; q++) m = Math.max(m, Math.hypot(this.x[2 * q] - this.rest[2 * q], this.x[2 * q + 1] - this.rest[2 * q + 1])); return m; }
+    report() { return { agarres_grasa: this.grabs, traccion_max: Math.round(this.maxTraction * 1000) / 1000, desgarros: this.tears.length,
+      sangrados_menores: this.bleeds.length, eventos_desgarro: this.tears.map((e) => ({ ...e })), malla_nodos: this.nNodes, umbral_desgarro: this.cfg.tear_traction }; }
   }
 
   /** RGB -> HSV en la escala de OpenCV (H 0-179, S,V 0-255) */
@@ -344,6 +423,6 @@
 
   const api = { REF_W, REF_H, HALF, MODEL_XM, MODEL_YM, Transform, bevelTransform, distPointPolyline, pointInPolygon,
     KIND_COLOR, makeStructure, structColor, distancePx, labelPoint, AlertManager, DissectionMask, rgbToHsvCv, hsvFromSample,
-    ColorTracker, GraspMonitor, OPEN, CLOSED, bevelClock, structuresFor, stepText, nSteps, pyRound };
+    ColorTracker, GraspMonitor, TissueSim, OPEN, CLOSED, bevelClock, structuresFor, stepText, nSteps, pyRound };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.EndoCore = api;
 })(typeof window !== "undefined" ? window : globalThis);

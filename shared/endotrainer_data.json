@@ -1,5 +1,5 @@
 {
- "version": "0.5.0",
+ "version": "0.6.0",
  "_nota": "Fuente UNICA de contenido compartido (Python + Web). Coordenadas normalizadas: origen centro, 1.0 = media altura (360 px a 1280x720), y hacia abajo. Contenido clinico APROXIMADO, pendiente de revision.",
  "reference": {
   "width": 1280,
@@ -316,8 +316,8 @@
     0.45
    ]
   ],
-  "require_jaw": "any",
-  "_require_jaw": "any = cualquier punta retira grasa; closed = solo con la pinza CERRADA; open = solo ABIERTA"
+  "require_jaw": "open",
+  "_require_jaw": "open (defecto v0.6) = la punta ABIERTA (o sin marcas de mordaza en modo ratón/dedo abierto) retira grasa y la CERRADA tracciona el tejido; any = cualquier punta retira grasa (usar si el instrumento solo lleva una marca); closed = solo la CERRADA retira"
  },
  "modes": [
   {
@@ -1094,5 +1094,172 @@
   "calib_close_frac": 0.35,
   "calib_open_frac": 0.65,
   "calib_min_span": 0.02
+ },
+ "tissue": {
+  "enabled": true,
+  "spacing": 0.12,
+  "max_nodes": 600,
+  "damping": 0.9,
+  "home_k": 0.04,
+  "stiffness": 0.9,
+  "iterations": 4,
+  "grab_radius": 0.1,
+  "tear_traction": 0.25,
+  "warn_traction": 0.17,
+  "tear_clear_radius": 0.07,
+  "bleed_near_vessel": 0.08,
+  "bleed_s": 4.0,
+  "banner_s": 2.0,
+  "_nota": "Malla elastica 2D (PBD/Jacobi) sobre la grasa del modo 6. Pinza CERRADA sobre grasa = traccion; al soltar vuelve; traccion > tear_traction (unidades normalizadas) = desgarro + sangrado menor. Valores APROXIMADOS, no validados clinicamente.",
+  "demo_script": [
+   [
+    "abierta",
+    -0.05,
+    0.62,
+    false,
+    4
+   ],
+   [
+    "agarre",
+    -0.05,
+    0.62,
+    true,
+    4
+   ],
+   [
+    "traccion",
+    -0.025,
+    0.6,
+    true,
+    2
+   ],
+   [
+    "traccion",
+    0.0,
+    0.58,
+    true,
+    2
+   ],
+   [
+    "traccion",
+    0.025,
+    0.56,
+    true,
+    2
+   ],
+   [
+    "traccion",
+    0.05,
+    0.54,
+    true,
+    2
+   ],
+   [
+    "traccion",
+    0.075,
+    0.52,
+    true,
+    2
+   ],
+   [
+    "traccion",
+    0.1,
+    0.5,
+    true,
+    2
+   ],
+   [
+    "suelta",
+    0.1,
+    0.5,
+    false,
+    3
+   ],
+   [
+    "suelta",
+    0.3,
+    0.7,
+    false,
+    12
+   ],
+   [
+    "reposo",
+    -0.05,
+    0.62,
+    false,
+    4
+   ],
+   [
+    "agarre2",
+    -0.05,
+    0.62,
+    true,
+    4
+   ],
+   [
+    "desgarro",
+    -0.08,
+    0.65,
+    true,
+    2
+   ],
+   [
+    "desgarro",
+    -0.11,
+    0.68,
+    true,
+    2
+   ],
+   [
+    "desgarro",
+    -0.14,
+    0.71,
+    true,
+    2
+   ],
+   [
+    "desgarro",
+    -0.17,
+    0.74,
+    true,
+    2
+   ],
+   [
+    "desgarro",
+    -0.2,
+    0.77,
+    true,
+    2
+   ],
+   [
+    "desgarro",
+    -0.23,
+    0.8,
+    true,
+    2
+   ],
+   [
+    "desgarro",
+    -0.26,
+    0.83,
+    true,
+    2
+   ],
+   [
+    "desgarro",
+    -0.29,
+    0.86,
+    true,
+    2
+   ],
+   [
+    "fin",
+    0.3,
+    0.3,
+    false,
+    6
+   ]
+  ],
+  "_demo_script": "[fase, x, y, cerrada, frames] para demos/pruebas (Python y web, 0.05 s por frame)"
  }
 }

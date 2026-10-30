@@ -71,6 +71,8 @@ class TestJsParity(unittest.TestCase):
         cls.Tg = Tg
         cls.grasp_pts = [list(Tg.to_px_f(*p)) for s in modes[2].anatomy for p in s.pts] + rng.uniform([0, 0], [1280, 720], (30, 2)).tolist()
         cases["grasp_pts"] = cls.grasp_pts
+        from tests.test_tissue import tissue_seq
+        cases["tissue_seq"] = [[list(p), s] for p, s in tissue_seq()]
         f = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False); json.dump(cases, f); f.close()
         out = subprocess.run([NODE, os.path.join(ROOT, "tools", "js_parity_runner.js"), f.name], capture_output=True, text=True, check=True)
         os.unlink(f.name)
@@ -127,6 +129,15 @@ class TestJsParity(unittest.TestCase):
             crit.append(g2.events[0]["estructura_critica"])
         self.assertEqual(crit, self.js["grasp"]["crit"])
         self.assertTrue(any(crit) and not all(crit))
+
+    def test_tissue_parity(self):
+        from tests.test_tissue import tissue_seq, run_seq
+        t, disp = run_seq(tissue_seq())
+        j = self.js["tissue"]
+        np.testing.assert_allclose(t.x.ravel(), j["x"], atol=1e-9)
+        np.testing.assert_allclose(disp, j["disp"], atol=1e-9)
+        self.assertEqual(t.report(), j["report"])
+        np.testing.assert_allclose(t.disp_at(0.05, 0.25), j["dispAt"], atol=1e-9)
 
     def test_js_unit_tests(self):
         r = subprocess.run([NODE, "--test", os.path.join(ROOT, "tests", "js", "core.test.js")], capture_output=True, text=True)

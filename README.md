@@ -57,6 +57,16 @@ Limites de la web (honestos):
 - Calibrar: `j` (web: **Calibrar pinza**): cierra ambas → j, abre ambas → j. Ratón/dedo: `g` / **Pinza dedo**.
 - Métricas: agarres por mano, tiempo cerrada, «pinza sobre estructura crítica» (evento distinto de la alerta de proximidad). Umbrales aproximados.
 
+## Tejido 2D en el modo 6 (v0.6)
+![tejido](docs/preview_tissue.png)
+- Malla elástica 2D (PBD, ≤600 nodos, `tissue` en el JSON) sobre la grasa. Idéntica en Python y web (prueba de paridad 1e-9).
+- **Pinza CERRADA sobre grasa = agarre + tracción** (la grasa y los ganglios siguen a la punta; aristas estiradas en amarillo→rojo; aviso a partir de 0.17).
+- **Abrir = soltar**: el tejido vuelve a su sitio (muelle a reposo con amortiguación).
+- **Tracción > 0.25** (unidades normalizadas, aprox.) = **desgarro**: se arranca ese paquete de grasa, mancha de **sangrado menor**, banner y evento en el informe (`diseccion.tejido.eventos_desgarro`, indica si fue junto a un vaso).
+- **Despejar (limpiar grasa) = punta ABIERTA** (`dissection.require_jaw = "open"`). Si tu instrumento lleva una sola marca (siempre se ve "CERRADA"), pon `"any"`.
+- Vasos y nervios no se mueven; los ganglios se mueven con su paquete de grasa. Simulación didáctica, no biomecánica real.
+- Coste medido (headless): simulación 0.5 ms/frame en web y ~0.8 ms en Python; deformación de la grasa ~4 ms en web (solo en la zona deformada, a media resolución).
+
 ## Controles (version modular)
 | Tecla / raton | Accion |
 |---|---|

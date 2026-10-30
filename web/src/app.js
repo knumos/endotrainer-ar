@@ -30,6 +30,8 @@ window.EndoApp = function () {
   try { Object.assign(grasp.thr, JSON.parse(localStorage.getItem("endotrainer_jaw_thr_v1")) || {}); } catch (e) {}
   st.fingerJawClosed = false; st.jawCal = null; st.jawCalClosed = null; st.msg = ""; st.openings = {};
   const diss = new C.DissectionMask(DATA.dissection);
+  const tissue = DATA.tissue && DATA.tissue.enabled ? new C.TissueSim(DATA.tissue) : null;
+  const tissueFrameMs = [];
 
   // ---------------- DOM ----------------
   const $ = (id) => document.getElementById(id);
@@ -41,10 +43,11 @@ window.EndoApp = function () {
   let fillL = mk(W, H), structL = mk(W, H), bandL = mk(W, H);
   const small = mk(320, 180), sctx = small.getContext("2d", { willReadFrequently: true });
   // textura de grasa en espacio del modelo
-  const fatTex = mk(diss.W, diss.H), fatCtx = fatTex.getContext("2d");
+  const fatTex = mk(diss.W, diss.H), fatCtx = fatTex.getContext("2d", { willReadFrequently: true });   // CPU: lectura barata para la deformacion
   function seeded(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
   function resetFat() {
-    diss.reset();
+    diss.reset(); if (tissue) tissue.reset();
+    for (const s of anatomy[6] || []) if (s.restPts) s.pts = s.restPts.map((p) => [...p]);
     const g = PAL.grasa, rnd = seeded(7);
     fatCtx.globalCompositeOperation = "source-over"; fatCtx.clearRect(0, 0, diss.W, diss.H);
     const tex = mk(diss.W, diss.H), t = tex.getContext("2d");
@@ -211,11 +214,74 @@ window.EndoApp = function () {
       const T = cv.T;
       cv.postFill.push((c) => {
         const M = T.modelToDisplay(diss.G);
-        c.save(); c.setTransform(...M); c.globalAlpha = DATA.dissection.fat_opacity; c.imageSmoothingEnabled = true; c.drawImage(fatTex, 0, 0); c.restore();
+        c.save(); c.setTransform(...M); c.globalAlpha = DATA.dissection.fat_opacity; c.imageSmoothingEnabled = true; c.drawImage(deformedFat(), 0, 0); c.restore();
+        drawTissueMarks(c, T);
       });
       cv.polyline(DATA.dissection.target.map((p) => T.toPx(p[0], p[1])), "objetivo", 2, true);
     },
   };
+
+  // ---------------- tejido: grasa deformada + marcas ----------------
+  const fatDef = mk(diss.W, diss.H), fatDefCtx = fatDef.getContext("2d");
+  function deformedFat() {
+    if (!tissue) return fatTex; const md = tissue.maxDisp(); if (md < 1e-3) return fatTex;
+    const t0 = performance.now(), Wm = diss.W, Hm = diss.H, G = diss.G, tx = tissue.x, tr = tissue.rest, nx = tissue.nx, ny = tissue.ny;
+    // caja de nodos desplazados (+ margen = desplazamiento max + 1 celda): solo se remapea ahi
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (let q = 0; q < tissue.nNodes; q++) if (Math.abs(tx[2 * q] - tr[2 * q]) + Math.abs(tx[2 * q + 1] - tr[2 * q + 1]) > 1e-3) {
+      x0 = Math.min(x0, tr[2 * q]); x1 = Math.max(x1, tr[2 * q]); y0 = Math.min(y0, tr[2 * q + 1]); y1 = Math.max(y1, tr[2 * q + 1]); }
+    const pad = md + tissue.sx;
+    const bx0 = Math.max(0, Math.floor((x0 - pad + C.MODEL_XM) * G)), bx1 = Math.min(Wm - 1, Math.ceil((x1 + pad + C.MODEL_XM) * G));
+    const by0 = Math.max(0, Math.floor((y0 - pad + C.MODEL_YM) * G)), by1 = Math.min(Hm - 1, Math.ceil((y1 + pad + C.MODEL_YM) * G));
+    const bw = bx1 - bx0 + 1, bh = by1 - by0 + 1;
+    const src = fatCtx.getImageData(bx0, by0, bw, bh), out = fatDefCtx.createImageData(bw, bh), S = src.data, O = out.data;
+    const csx = tissue.sx * G, csy = tissue.sy * G;   // celda de la malla en px de modelo
+    for (let y = by0; y <= by1; y += 2) {   // paso 2: se calcula 1 de cada 2x2 y se replica (4x menos coste en iPad)
+      const fy = Math.min(y / csy, ny - 1.000001), j = Math.trunc(fy), b = fy - j;
+      for (let x = bx0; x <= bx1; x += 2) {
+        const fx = Math.min(x / csx, nx - 1.000001), i = Math.trunc(fx), a = fx - i, k = 2 * (j * nx + i), k1 = k + 2, k2 = k + 2 * nx, k3 = k2 + 2;
+        const w0 = (1 - a) * (1 - b), w1 = a * (1 - b), w2 = (1 - a) * b, w3 = a * b;
+        const dx = (tx[k] - tr[k]) * w0 + (tx[k1] - tr[k1]) * w1 + (tx[k2] - tr[k2]) * w2 + (tx[k3] - tr[k3]) * w3;
+        const dy = (tx[k + 1] - tr[k + 1]) * w0 + (tx[k1 + 1] - tr[k1 + 1]) * w1 + (tx[k2 + 1] - tr[k2 + 1]) * w2 + (tx[k3 + 1] - tr[k3 + 1]) * w3;
+        const sx = x - dx * G - bx0, sy = y - dy * G - by0, ix = Math.floor(sx), iy = Math.floor(sy), o = 4 * ((y - by0) * bw + (x - bx0));
+        if (ix < 0 || iy < 0 || ix >= bw - 1 || iy >= bh - 1) continue;   // alfa 0 = sin grasa
+        const ux = sx - ix, uy = sy - iy, i00 = 4 * (iy * bw + ix), i10 = i00 + 4, i01 = i00 + 4 * bw, i11 = i01 + 4;
+        const v0 = (1 - ux) * (1 - uy), v1 = ux * (1 - uy), v2 = (1 - ux) * uy, v3 = ux * uy;
+        O[o] = S[i00] * v0 + S[i10] * v1 + S[i01] * v2 + S[i11] * v3; O[o + 1] = S[i00 + 1] * v0 + S[i10 + 1] * v1 + S[i01 + 1] * v2 + S[i11 + 1] * v3;
+        O[o + 2] = S[i00 + 2] * v0 + S[i10 + 2] * v1 + S[i01 + 2] * v2 + S[i11 + 2] * v3; O[o + 3] = S[i00 + 3] * v0 + S[i10 + 3] * v1 + S[i01 + 3] * v2 + S[i11 + 3] * v3;
+        const r1 = x + 1 <= bx1, r2 = y + 1 <= by1;
+        for (let c = 0; c < 4; c++) { const v = O[o + c]; if (r1) O[o + 4 + c] = v; if (r2) { O[o + 4 * bw + c] = v; if (r1) O[o + 4 * bw + 4 + c] = v; } }
+      }
+    }
+    fatDefCtx.globalCompositeOperation = "copy"; fatDefCtx.drawImage(fatTex, 0, 0); fatDefCtx.globalCompositeOperation = "source-over";
+    fatDefCtx.putImageData(out, bx0, by0); tissue.lastDeformMs = performance.now() - t0; (tissue.deformMs = tissue.deformMs || []).push(tissue.lastDeformMs);
+    return fatDef;
+  }
+  function drawTissueMarks(c, T) {
+    if (!tissue) return; const now = tissue.lastNow;
+    c.save(); c.globalAlpha = 0.85;
+    for (const [[x, y], t0] of tissue.bleeds) {
+      const k = Math.min(1, Math.max(0, (now - t0) / DATA.tissue.bleed_s)), d = tissue.dispAt(x, y), p = T.toPx(x + d[0], y + d[1]), r = Math.max(3, Math.trunc((0.025 + 0.03 * k) * T.u));
+      c.fillStyle = "rgb(150,20,20)"; c.beginPath(); c.arc(p[0], p[1], r, 0, 7); c.fill();
+      c.fillStyle = "rgb(120,10,10)"; c.beginPath(); c.arc(p[0] + r / 2, p[1] + r, Math.max(2, r / 2), 0, 7); c.fill();
+    }
+    c.lineWidth = 1;
+    for (const [a, b, k] of tissue.strainedEdges()) {
+      if (!diss.fatAt((tissue.rest[2 * a] + tissue.rest[2 * b]) / 2, (tissue.rest[2 * a + 1] + tissue.rest[2 * b + 1]) / 2)) continue;
+      const pa = T.toPx(tissue.x[2 * a], tissue.x[2 * a + 1]), pb = T.toPx(tissue.x[2 * b], tissue.x[2 * b + 1]);
+      c.strokeStyle = `rgb(255,${Math.trunc(230 * (1 - k))},0)`; c.beginPath(); c.moveTo(...pa); c.lineTo(...pb); c.stroke();
+    }
+    for (const h of Object.keys(tissue.grab)) {
+      const g = tissue.grab[h], p0 = T.toPx(...g.tip0), tip = tissue.lastTip(h), col = tissue.traction(h, tip) > DATA.tissue.warn_traction ? "rgb(255,0,0)" : "rgb(255,220,0)";
+      c.strokeStyle = col; c.fillStyle = col; c.lineWidth = 2; c.beginPath(); c.moveTo(...p0); c.lineTo(...T.toPx(...tip)); c.stroke(); c.beginPath(); c.arc(p0[0], p0[1], 4, 0, 7); c.fill();
+    }
+    c.restore();
+  }
+  function tissueBanner() {
+    if (!tissue) return null; if (tissue.banner) return ["peligro", tissue.banner];
+    for (const h of Object.keys(tissue.grab)) { const tr = tissue.traction(h, tissue.lastTip(h)); if (tr > DATA.tissue.warn_traction) return ["objetivo", `Tracción ${h}: ${tr.toFixed(2)} / ${DATA.tissue.tear_traction}`]; }
+    return null;
+  }
 
   // ---------------- HUD (= hud.py) ----------------
   function drawDial(cv, center, bevel, lock) {
@@ -243,7 +309,8 @@ window.EndoApp = function () {
     }
     const extra = [st.camStatus, st.calibrating ? `CALIBRANDO ${handName(st.calibrating)}: toca el marcador` : "", st.msg, `Opacidad ${st.alpha.toFixed(2)}`].filter(Boolean).join(" · ");
     cv.text(extra, [W - s(12), y], "texto2", 13, false, "rt"); y += s(18);
-    const banner = grasp.banner && !st.alerts.collisionNow ? ["peligro", grasp.banner] : st.alerts.banner;
+    const tb = st.mode === 6 ? tissueBanner() : null;
+    const banner = grasp.banner && !st.alerts.collisionNow ? ["peligro", grasp.banner] : tb && !st.alerts.collisionNow ? tb : st.alerts.banner;
     if (banner) {
       const [col, msg] = banner, bw = Math.trunc(cv.textW(msg, 20, true)) + s(40), x0 = (W - bw) >> 1, y0 = s(92);
       cv.panel([x0, y0], [x0 + bw, y0 + s(36)], 0.75); cv.rect([x0, y0], [x0 + bw, y0 + s(36)], col, 3);
@@ -269,7 +336,8 @@ window.EndoApp = function () {
   function transform() { const m = modes[st.mode]; return C.bevelTransform(W, H, st.bevel, st.lock, m ? m.scale : 1, st.bevelOffset); }
   function demoAnimTips(now) {
     const T = transform(), tt = now;
-    return { izquierda: T.toPx(0.15 + 0.35 * Math.sin(tt * 0.7), 0.35 * Math.sin(tt * 1.1)), derecha: T.toPx(0.55 + 0.25 * Math.cos(tt * 0.9), 0.30 * Math.cos(tt * 0.6)) };
+    const jaw = 0.12 * T.u;   // demo: la pinza izquierda se cierra a ratos, la derecha va abierta
+    return { izquierda: [...T.toPx(0.15 + 0.35 * Math.sin(tt * 0.7), 0.35 * Math.sin(tt * 1.1)), Math.sin(tt * 0.5) > 0.6 ? 0 : jaw], derecha: [...T.toPx(0.55 + 0.25 * Math.cos(tt * 0.9), 0.30 * Math.cos(tt * 0.6)), jaw] };
   }
   function frame(now) {
     // 1) fuente (camara o demo) en 'disp', contra-rotada si el horizonte esta fijo
@@ -305,6 +373,19 @@ window.EndoApp = function () {
         const n = T.toNorm(p[0], p[1]), [mx, my, r] = diss.clear(n[0], n[1], now, DATA.dissection.radius);
         fatCtx.beginPath(); fatCtx.arc(mx, my, r, 0, 7); fatCtx.fill();
       }
+      if (m.id === 6 && tissue) {
+        const t0 = performance.now();
+        const ntips = Object.fromEntries(Object.entries(tips).map(([k, p]) => [k, p ? T.toNorm(p[0], p[1]) : null]));
+        const vessels = anatomy[6].filter((s) => s.kind === "arteria" || s.kind === "vena");
+        const vd = (x, y) => { const p = T.toPx(x, y); let best = [1e9, null]; for (const s of vessels) { const d = C.distancePx(s, p, T) / T.u; if (d < best[0]) best = [d, s.name]; } return best; };
+        for (const e of tissue.step(ntips, { ...grasp.state }, (x, y) => diss.fatAt(x, y), now, vd)) {
+          const [mx, my, r] = diss.clear(e.x, e.y, now, DATA.tissue.tear_clear_radius); if (diss.t0 === null) diss.t0 = now;
+          fatCtx.beginPath(); fatCtx.arc(mx, my, r, 0, 7); fatCtx.fill();
+        }
+        for (const s of anatomy[6]) if (s.kind === "ganglio") { if (!s.restPts) s.restPts = s.pts.map((p) => [...p]);
+          s.pts = s.restPts.map(([x, y]) => { const d = tissue.dispAt(x, y); return [x + d[0], y + d[1]]; }); }
+        tissueFrameMs.push(performance.now() - t0); if (tissueFrameMs.length > 120) tissueFrameMs.shift();
+      }
     } else { st.alerts.levels = {}; st.alerts.banner = null; }
     const mname = m ? m.name : "Sin overlay";
     if (st.session.t0 === null) st.session.t0 = now;
@@ -321,7 +402,8 @@ window.EndoApp = function () {
       if (Object.keys(st.path).length) metrics.push("Recorrido " + Object.entries(st.path).map(([k, v]) => `${handName(k)} ${v.toFixed(2)}`).join(" · "));
       if (Object.keys(grasp.grasps).length) metrics.push("Agarres " + Object.entries(grasp.grasps).map(([k, v]) => `${handName(k)} ${v}`).join(" · ") + (Object.keys(grasp.closedTime).length ? " · cerrada " + Object.values(grasp.closedTime).map((v) => v.toFixed(1) + "s").join(" · ") : ""));
       if (grasp.critical) metrics.push(`Pinza sobre crítica: ${grasp.critical}`);
-      if (m.id === 6) { const d = diss.metrics(anatomy[6], now); metrics.push(`Zona despejada: ${d.zona_objetivo_despejada_pct} %`, `Ganglios expuestos: ${d.ganglios_expuestos}/${d.ganglios_total}`, `Tiempo: ${d.tiempo_s} s`); }
+      if (m.id === 6) { const d = diss.metrics(anatomy[6], now); metrics.push(`Zona despejada: ${d.zona_objetivo_despejada_pct} %`, `Ganglios expuestos: ${d.ganglios_expuestos}/${d.ganglios_total}`, `Tiempo: ${d.tiempo_s} s`);
+        if (tissue) { const tj = tissue.report(); metrics.push(`Tracciones: ${tj.agarres_grasa} · máx ${tj.traccion_max.toFixed(2)} · Desgarros: ${tj.desgarros}`); } }
     }
     for (const k of HANDS) {
       const p = tips[k]; if (!p) continue;
@@ -412,7 +494,7 @@ window.EndoApp = function () {
       invasiones_total: st.alerts.invasions, invasiones_por_estructura: { ...st.alerts.perStructure }, colisiones_instrumentos: st.alerts.collisions,
       recorrido_por_mano_unidades: Object.fromEntries(Object.entries(st.path).map(([k, v]) => [k, Math.round(v * 100) / 100])),
       nota_recorrido: "unidades normalizadas (1.0 = media altura del campo); independiente de la resolución",
-      diseccion: diss.metrics(anatomy[6], now), pinza: grasp.report(), bisel_deg: st.bevel, horizonte_bloqueado: st.lock };
+      diseccion: { ...diss.metrics(anatomy[6], now), ...(tissue ? { tejido: tissue.report() } : {}) }, pinza: grasp.report(), bisel_deg: st.bevel, horizonte_bloqueado: st.lock };
   }
   function summaryCanvas(rep) {
     const pw = Math.trunc(W * 0.42), out = mk(W + pw, H), c = out.getContext("2d"), s = Math.min(W / 1280, H / 720), sc = (v) => Math.max(1, Math.round(v * s));
@@ -484,7 +566,7 @@ window.EndoApp = function () {
 
   // ---------------- API para pruebas (playwright) ----------------
   window.endo = {
-    state: st, data: DATA, modes, anatomy, diss, grasp,
+    state: st, data: DATA, modes, anatomy, diss, grasp, tissue, tissueFrameMs,
     setMode, step, resetCounters, report, saveSession, calibrateAt,
     pause() { running = false; }, resume() { running = true; },
     /** dibuja instrumentos sinteticos con marcadores en estas posiciones normalizadas (o null) */

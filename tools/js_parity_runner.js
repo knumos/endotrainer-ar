@@ -26,4 +26,10 @@ if (cases.grasp_seq) {
   const T = C.bevelTransform(1280, 720, 30, false, 1, data.optic.bevel_offset), A = C.structuresFor(data, 2), g2 = new C.GraspMonitor(data.grasp);
   out.grasp.crit = cases.grasp_pts.map((p, i) => { g2.reset(); g2.update({ izquierda: 0.1 }, { izquierda: p }, A, T, 0); g2.update({ izquierda: 0.0 }, { izquierda: p }, A, T, 0.1); return g2.events[0].estructura_critica; });
 }
+if (cases.tissue_seq) {
+  const fatBox = (x, y) => x >= -0.6 && x <= 0.6 && y >= -0.6 && y <= 0.8;
+  const t = new C.TissueSim(data.tissue); const disp = [];
+  cases.tissue_seq.forEach(([p, s], i) => { t.step({ izquierda: p }, { izquierda: s }, fatBox, 1000 + 0.05 * i); disp.push(t.maxDisp()); });
+  out.tissue = { x: Array.from(t.x), disp, report: t.report(), dispAt: t.dispAt(0.05, 0.25) };
+}
 process.stdout.write(JSON.stringify(out));
