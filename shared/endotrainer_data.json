@@ -1,0 +1,1084 @@
+{
+ "version": "0.4.0",
+ "_nota": "Fuente UNICA de contenido compartido (Python + Web). Coordenadas normalizadas: origen centro, 1.0 = media altura (360 px a 1280x720), y hacia abajo. Contenido clinico APROXIMADO, pendiente de revision.",
+ "reference": {
+  "width": 1280,
+  "height": 720
+ },
+ "colors_rgb": {
+  "trayectoria": [
+   40,
+   220,
+   90
+  ],
+  "objetivo": [
+   255,
+   210,
+   0
+  ],
+  "peligro": [
+   240,
+   40,
+   40
+  ],
+  "referencia": [
+   60,
+   170,
+   255
+  ],
+  "siguiente": [
+   255,
+   0,
+   220
+  ],
+  "hecho": [
+   150,
+   150,
+   150
+  ],
+  "arteria": [
+   225,
+   45,
+   55
+  ],
+  "vena": [
+   60,
+   110,
+   235
+  ],
+  "nervio": [
+   255,
+   235,
+   140
+  ],
+  "ureter": [
+   245,
+   240,
+   230
+  ],
+  "bronquio": [
+   200,
+   230,
+   255
+  ],
+  "grasa": [
+   238,
+   205,
+   120
+  ],
+  "mano_izq": [
+   0,
+   230,
+   255
+  ],
+  "mano_der": [
+   40,
+   230,
+   60
+  ],
+  "texto": [
+   255,
+   255,
+   255
+  ],
+  "texto2": [
+   215,
+   215,
+   215
+  ]
+ },
+ "alerts": {
+  "warn_distance": 0.1,
+  "critical_distance": 0.025,
+  "cooldown_s": 1.5,
+  "collision_ratio": 0.06
+ },
+ "optic": {
+  "bevel_step_deg": 15,
+  "bevel_offset": 0.1
+ },
+ "overlay": {
+  "alpha": 0.25,
+  "struct_alpha_factor": 2.6
+ },
+ "anatomy_sets": {
+  "pelvic": [
+   {
+    "name": "A. ilíaca externa",
+    "kind": "arteria",
+    "pts": [
+     [
+      -0.95,
+      -0.62
+     ],
+     [
+      -0.72,
+      -0.05
+     ],
+     [
+      -0.56,
+      0.62
+     ]
+    ],
+    "width": 0.07,
+    "critical": true,
+    "target": false,
+    "closed": false,
+    "label_t": 0.04,
+    "label_off": [
+     -0.4,
+     -0.06
+    ]
+   },
+   {
+    "name": "V. ilíaca externa",
+    "kind": "vena",
+    "pts": [
+     [
+      -0.62,
+      -0.64
+     ],
+     [
+      -0.38,
+      -0.05
+     ],
+     [
+      -0.2,
+      0.62
+     ]
+    ],
+    "width": 0.085,
+    "critical": true,
+    "target": false,
+    "closed": false,
+    "label_t": 0.9,
+    "label_off": [
+     0.08,
+     0
+    ]
+   },
+   {
+    "name": "Uréter (no-go)",
+    "kind": "ureter",
+    "pts": [
+     [
+      -1.05,
+      -0.4
+     ],
+     [
+      -0.55,
+      -0.32
+     ],
+     [
+      0.05,
+      -0.5
+     ],
+     [
+      0.55,
+      -0.75
+     ]
+    ],
+    "width": 0.04,
+    "critical": true,
+    "target": false,
+    "closed": false,
+    "label_t": 0.75,
+    "label_off": [
+     0.05,
+     -0.07
+    ]
+   },
+   {
+    "name": "N. obturador",
+    "kind": "nervio",
+    "pts": [
+     [
+      -0.1,
+      -0.38
+     ],
+     [
+      0.12,
+      0.05
+     ],
+     [
+      0.28,
+      0.55
+     ]
+    ],
+    "width": 0.03,
+    "critical": true,
+    "target": false,
+    "closed": false,
+    "label_t": 0.85,
+    "label_off": [
+     0.06,
+     0
+    ]
+   },
+   {
+    "name": "Ganglio obturador 1",
+    "kind": "ganglio",
+    "pts": [
+     [
+      0.02,
+      -0.2
+     ]
+    ],
+    "width": 0.06,
+    "critical": false,
+    "target": true,
+    "closed": false,
+    "label_t": 0.5,
+    "label_off": [
+     0.08,
+     0
+    ]
+   },
+   {
+    "name": "Ganglio obturador 2",
+    "kind": "ganglio",
+    "pts": [
+     [
+      0.3,
+      -0.05
+     ]
+    ],
+    "width": 0.055,
+    "critical": false,
+    "target": true,
+    "closed": false,
+    "label_t": 0.5,
+    "label_off": [
+     0.08,
+     0
+    ]
+   },
+   {
+    "name": "Ganglio ilíaco ext.",
+    "kind": "ganglio",
+    "pts": [
+     [
+      -0.3,
+      0.18
+     ]
+    ],
+    "width": 0.05,
+    "critical": false,
+    "target": true,
+    "closed": false,
+    "label_t": 0.5,
+    "label_off": [
+     0.08,
+     0
+    ]
+   }
+  ]
+ },
+ "dissection": {
+  "grid_px_per_unit": 200,
+  "radius": 0.06,
+  "fat_opacity": 0.75,
+  "node_exposed_fraction": 0.6,
+  "label_visible_fraction": 0.3,
+  "field": [
+   [
+    -1.15,
+    -0.85
+   ],
+   [
+    0.85,
+    -0.85
+   ],
+   [
+    0.85,
+    0.8
+   ],
+   [
+    -1.15,
+    0.8
+   ]
+  ],
+  "target": [
+   [
+    -0.25,
+    -0.45
+   ],
+   [
+    0.55,
+    -0.45
+   ],
+   [
+    0.6,
+    0.45
+   ],
+   [
+    -0.45,
+    0.45
+   ]
+  ]
+ },
+ "modes": [
+  {
+   "id": 1,
+   "key": "anastomosis",
+   "name": "Anastomosis",
+   "title": "ANASTOMOSIS MANUAL",
+   "legend": [
+    [
+     "trayectoria",
+     "Trayectoria ideal de sutura"
+    ],
+    [
+     "objetivo",
+     "Puntos de aguja"
+    ],
+    [
+     "siguiente",
+     "Siguiente punto"
+    ],
+    [
+     "hecho",
+     "Puntos completados"
+    ],
+    [
+     "referencia",
+     "Zona de tensión recomendada"
+    ]
+   ],
+   "steps": [],
+   "collision": false,
+   "scale": 1.0,
+   "anatomy": [],
+   "needle_points": 8,
+   "step_template": {
+    "text": "Punto {i}/{n}: aguja perpendicular al tejido, {side}; avanza siguiendo la curva.",
+    "side_even": "entrada (borde izquierdo)",
+    "side_odd": "salida (borde derecho)"
+   }
+  },
+  {
+   "id": 2,
+   "key": "lymphadenectomy",
+   "name": "Linfadenectomía",
+   "title": "LINFADENECTOMÍA PÉLVICA / PARAÓRTICA",
+   "legend": [
+    [
+     "objetivo",
+     "Zonas / ganglios a disecar"
+    ],
+    [
+     "arteria",
+     "Arteria"
+    ],
+    [
+     "vena",
+     "Vena"
+    ],
+    [
+     "nervio",
+     "Nervio"
+    ],
+    [
+     "ureter",
+     "Uréter"
+    ],
+    [
+     "peligro",
+     "Halo rojo: no-go (alerta)"
+    ]
+   ],
+   "steps": [
+    "Identifica uréter, vasos ilíacos y nervio obturador (halo rojo) antes de disecar.",
+    "Zona ilíaca: disección de lateral a medial, tracción suave del tejido ganglionar.",
+    "Zona obturatriz: mantén visible el nervio obturador; no coagules a ciegas.",
+    "Zona paraórtica: disección en bloque siguiendo el plano vascular.",
+    "Revisa hemostasia y recuento de piezas."
+   ],
+   "collision": false,
+   "scale": 1.0,
+   "anatomy_set": "pelvic",
+   "zones_ref": [
+    {
+     "a": [
+      -200,
+      -150
+     ],
+     "b": [
+      -50,
+      -30
+     ],
+     "label": "Ilíaca"
+    },
+    {
+     "a": [
+      20,
+      -120
+     ],
+     "b": [
+      180,
+      20
+     ],
+     "label": "Obturatriz"
+    },
+    {
+     "a": [
+      -80,
+      40
+     ],
+     "b": [
+      100,
+      160
+     ],
+     "label": "Paraórtica"
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "key": "tamis",
+   "name": "TAMIS",
+   "title": "TAMIS",
+   "legend": [
+    [
+     "referencia",
+     "Plataforma / canal anal"
+    ],
+    [
+     "objetivo",
+     "Margen de resección (≈1 cm)"
+    ],
+    [
+     "trayectoria",
+     "Sutura de cierre"
+    ],
+    [
+     "peligro",
+     "Pared anterior: no-go"
+    ]
+   ],
+   "steps": [
+    "Centra la plataforma y la óptica en el canal (azul).",
+    "Marca el margen de resección con puntos de coagulación (amarillo).",
+    "Reseca siguiendo el margen, espesor completo, sin perder el plano.",
+    "Cierra el defecto con sutura continua siguiendo el anillo verde."
+   ],
+   "collision": false,
+   "scale": 1.0,
+   "anatomy": [
+    {
+     "name": "Margen de resección",
+     "kind": "margen",
+     "pts": [
+      [
+       0.25,
+       0.08333
+      ],
+      [
+       0.2462,
+       0.10986
+      ],
+      [
+       0.23492,
+       0.13559
+      ],
+      [
+       0.21651,
+       0.15972
+      ],
+      [
+       0.19151,
+       0.18154
+      ],
+      [
+       0.1607,
+       0.20037
+      ],
+      [
+       0.125,
+       0.21564
+      ],
+      [
+       0.08551,
+       0.2269
+      ],
+      [
+       0.04341,
+       0.23379
+      ],
+      [
+       0.0,
+       0.23611
+      ],
+      [
+       -0.04341,
+       0.23379
+      ],
+      [
+       -0.08551,
+       0.2269
+      ],
+      [
+       -0.125,
+       0.21564
+      ],
+      [
+       -0.1607,
+       0.20037
+      ],
+      [
+       -0.19151,
+       0.18154
+      ],
+      [
+       -0.21651,
+       0.15972
+      ],
+      [
+       -0.23492,
+       0.13559
+      ],
+      [
+       -0.2462,
+       0.10986
+      ],
+      [
+       -0.25,
+       0.08333
+      ],
+      [
+       -0.2462,
+       0.0568
+      ],
+      [
+       -0.23492,
+       0.03108
+      ],
+      [
+       -0.21651,
+       0.00694
+      ],
+      [
+       -0.19151,
+       -0.01487
+      ],
+      [
+       -0.1607,
+       -0.0337
+      ],
+      [
+       -0.125,
+       -0.04898
+      ],
+      [
+       -0.08551,
+       -0.06023
+      ],
+      [
+       -0.04341,
+       -0.06712
+      ],
+      [
+       -0.0,
+       -0.06944
+      ],
+      [
+       0.04341,
+       -0.06712
+      ],
+      [
+       0.08551,
+       -0.06023
+      ],
+      [
+       0.125,
+       -0.04898
+      ],
+      [
+       0.1607,
+       -0.0337
+      ],
+      [
+       0.19151,
+       -0.01487
+      ],
+      [
+       0.21651,
+       0.00694
+      ],
+      [
+       0.23492,
+       0.03108
+      ],
+      [
+       0.2462,
+       0.0568
+      ]
+     ],
+     "width": 0.012,
+     "critical": false,
+     "target": true,
+     "closed": true,
+     "label_t": 0.9,
+     "label_off": [
+      0.05,
+      -0.05
+     ]
+    },
+    {
+     "name": "Pared anterior (próstata / vagina)",
+     "kind": "ureter",
+     "pts": [
+      [
+       -0.24552,
+       -0.06987
+      ],
+      [
+       -0.19916,
+       -0.09415
+      ],
+      [
+       -0.14674,
+       -0.11303
+      ],
+      [
+       -0.08987,
+       -0.12595
+      ],
+      [
+       -0.03026,
+       -0.13251
+      ],
+      [
+       0.03026,
+       -0.13251
+      ],
+      [
+       0.08987,
+       -0.12595
+      ],
+      [
+       0.14674,
+       -0.11303
+      ],
+      [
+       0.19916,
+       -0.09415
+      ],
+      [
+       0.24552,
+       -0.06987
+      ]
+     ],
+     "width": 0.03,
+     "critical": true,
+     "target": false,
+     "closed": false,
+     "label_t": 0.5,
+     "label_off": [
+      -0.45,
+      -0.1
+     ],
+     "color": "peligro"
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "key": "vats",
+   "name": "VATS",
+   "title": "VATS · LINFADENECTOMÍA MEDIASTÍNICA",
+   "legend": [
+    [
+     "objetivo",
+     "Estaciones / ganglios"
+    ],
+    [
+     "arteria",
+     "Arteria pulmonar"
+    ],
+    [
+     "bronquio",
+     "Bronquio"
+    ],
+    [
+     "nervio",
+     "Nervios (recurrente / frénico)"
+    ],
+    [
+     "peligro",
+     "Halo rojo: no-go (alerta)"
+    ]
+   ],
+   "steps": [
+    "Identifica AP, bronquio, recurrente y frénico (halo rojo) antes de disecar.",
+    "Estación 4R/4L: paratraqueal baja; cuidado con el nervio laríngeo recurrente.",
+    "Estación 7: subcarinal, en bloque, controla arterias bronquiales.",
+    "Estaciones 10/11: hiliares e interlobares, tracción del pulmón hacia fuera.",
+    "Hemostasia y control aerostático."
+   ],
+   "collision": false,
+   "scale": 1.0,
+   "anatomy": [
+    {
+     "name": "Arteria pulmonar",
+     "kind": "arteria",
+     "pts": [
+      [
+       -0.55,
+       -0.02
+      ],
+      [
+       -0.1,
+       -0.06
+      ],
+      [
+       0.3,
+       0.02
+      ]
+     ],
+     "width": 0.08,
+     "critical": true,
+     "target": false,
+     "closed": false,
+     "label_t": 0.95,
+     "label_off": [
+      0.06,
+      0.08
+     ]
+    },
+    {
+     "name": "Bronquio",
+     "kind": "bronquio",
+     "pts": [
+      [
+       -0.08,
+       0.02
+      ],
+      [
+       -0.08,
+       0.45
+      ]
+     ],
+     "width": 0.09,
+     "critical": true,
+     "target": false,
+     "closed": false,
+     "label_t": 0.9,
+     "label_off": [
+      0.08,
+      0
+     ]
+    },
+    {
+     "name": "N. laríngeo recurrente",
+     "kind": "nervio",
+     "pts": [
+      [
+       -0.72,
+       -0.64
+      ],
+      [
+       -0.62,
+       -0.3
+      ],
+      [
+       -0.66,
+       -0.08
+      ]
+     ],
+     "width": 0.025,
+     "critical": true,
+     "target": false,
+     "closed": false,
+     "label_t": 0.0,
+     "label_off": [
+      -0.62,
+      -0.02
+     ]
+    },
+    {
+     "name": "N. frénico",
+     "kind": "nervio",
+     "pts": [
+      [
+       0.72,
+       -0.62
+      ],
+      [
+       0.76,
+       -0.1
+      ],
+      [
+       0.7,
+       0.45
+      ]
+     ],
+     "width": 0.025,
+     "critical": true,
+     "target": false,
+     "closed": false,
+     "label_t": 0.1,
+     "label_off": [
+      0.05,
+      0
+     ]
+    },
+    {
+     "name": "Ganglio 4",
+     "kind": "ganglio",
+     "pts": [
+      [
+       -0.38,
+       -0.22
+      ]
+     ],
+     "width": 0.05,
+     "critical": false,
+     "target": true,
+     "closed": false,
+     "label_t": 0.5,
+     "label_off": [
+      0.07,
+      0.04
+     ]
+    },
+    {
+     "name": "Ganglio 7",
+     "kind": "ganglio",
+     "pts": [
+      [
+       0.33,
+       -0.22
+      ]
+     ],
+     "width": 0.055,
+     "critical": false,
+     "target": true,
+     "closed": false,
+     "label_t": 0.5,
+     "label_off": [
+      0.07,
+      0.04
+     ]
+    },
+    {
+     "name": "Ganglio 10",
+     "kind": "ganglio",
+     "pts": [
+      [
+       0.1,
+       0.28
+      ]
+     ],
+     "width": 0.045,
+     "critical": false,
+     "target": true,
+     "closed": false,
+     "label_t": 0.5,
+     "label_off": [
+      0.07,
+      0
+     ]
+    }
+   ],
+   "zones_ref": [
+    {
+     "a": [
+      -220,
+      -160
+     ],
+     "b": [
+      -60,
+      -40
+     ],
+     "label": "4R / 4L"
+    },
+    {
+     "a": [
+      40,
+      -140
+     ],
+     "b": [
+      200,
+      -20
+     ],
+     "label": "7 (subcarinal)"
+    },
+    {
+     "a": [
+      -100,
+      20
+     ],
+     "b": [
+      80,
+      140
+     ],
+     "label": "10 / 11"
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "key": "uniportal",
+   "name": "VATS Uniportal",
+   "title": "VATS UNIPORTAL · SLEEVE",
+   "legend": [
+    [
+     "referencia",
+     "Campo uniportal"
+    ],
+    [
+     "trayectoria",
+     "Línea de anastomosis (sleeve)"
+    ],
+    [
+     "objetivo",
+     "Puntos de sutura"
+    ],
+    [
+     "bronquio",
+     "Bronquio"
+    ],
+    [
+     "peligro",
+     "Zona de conflicto en el puerto / choque"
+    ]
+   ],
+   "steps": [
+    "Coloca la óptica en la parte posterior del puerto; instrumentos por debajo.",
+    "Evita cruzar instrumentos en la zona roja: alterna planos, no en paralelo.",
+    "Sutura la pared posterior del bronquio siguiendo la línea verde.",
+    "Completa la cara anterior y comprueba la tensión de la anastomosis."
+   ],
+   "collision": true,
+   "scale": 0.82,
+   "anatomy": [
+    {
+     "name": "Bronquio",
+     "kind": "bronquio",
+     "pts": [
+      [
+       -0.41667,
+       0.05556
+      ],
+      [
+       0.41667,
+       0.05556
+      ]
+     ],
+     "width": 0.1,
+     "critical": false,
+     "target": false,
+     "closed": false,
+     "label_t": 0.0,
+     "label_off": [
+      -0.05,
+      -0.12
+     ]
+    },
+    {
+     "name": "Zona del puerto (conflicto)",
+     "kind": "zona",
+     "pts": [
+      [
+       -0.16667,
+       -0.19444
+      ],
+      [
+       0.16667,
+       -0.19444
+      ],
+      [
+       0.16667,
+       0
+      ],
+      [
+       -0.16667,
+       0
+      ]
+     ],
+     "width": 0.05,
+     "critical": true,
+     "target": false,
+     "closed": false,
+     "label_t": 0.0,
+     "label_off": [
+      -0.05,
+      -0.08
+     ]
+    }
+   ]
+  },
+  {
+   "id": 6,
+   "key": "dissection",
+   "name": "Disección linfática",
+   "title": "DISECCIÓN LINFÁTICA INTERACTIVA",
+   "legend": [
+    [
+     "grasa",
+     "Grasa a retirar (pasa la punta)"
+    ],
+    [
+     "objetivo",
+     "Zona objetivo / ganglios"
+    ],
+    [
+     "arteria",
+     "Arteria"
+    ],
+    [
+     "vena",
+     "Vena"
+    ],
+    [
+     "nervio",
+     "Nervio"
+    ],
+    [
+     "peligro",
+     "Halo rojo: no-go (alerta)"
+    ]
+   ],
+   "steps": [
+    "Retira la grasa de la fosa obturatriz (contorno amarillo) con pases cortos.",
+    "Expón los ganglios sin tocar el nervio obturador ni los vasos ilíacos.",
+    "Completa ≥ 90 % de la zona objetivo con 0 invasiones."
+   ],
+   "collision": false,
+   "scale": 1.0,
+   "anatomy_set": "pelvic"
+  }
+ ],
+ "markers_default": {
+  "izquierda": {
+   "lower": [
+    80,
+    120,
+    80
+   ],
+   "upper": [
+    100,
+    255,
+    255
+   ],
+   "label": "Izq.",
+   "color": "mano_izq"
+  },
+  "derecha": {
+   "lower": [
+    45,
+    120,
+    80
+   ],
+   "upper": [
+    75,
+    255,
+    255
+   ],
+   "label": "Der.",
+   "color": "mano_der"
+  }
+ },
+ "path_min_step": 0.004
+}

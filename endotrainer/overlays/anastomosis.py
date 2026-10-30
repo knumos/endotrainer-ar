@@ -4,10 +4,7 @@ from .base import Overlay
 
 
 class Anastomosis(Overlay):
-    name, title = "Anastomosis", "ANASTOMOSIS MANUAL"
-    legend = [("trayectoria", "Trayectoria ideal de sutura"), ("objetivo", "Puntos de aguja"),
-              ("siguiente", "Siguiente punto"), ("hecho", "Puntos completados"),
-              ("referencia", "Zona de tensión recomendada")]
+    mode_id = 1
 
     def _points(self, cv):
         return [cv.pt(i, int(40 * np.sin(i * 0.03))) for i in range(-150, 151, 10)]
@@ -17,11 +14,12 @@ class Anastomosis(Overlay):
         return [pts[i] for i in np.linspace(0, len(pts) - 1, n).round().astype(int)]
 
     def n_steps(self):
-        return int(self.cfg.get("needle_points", 8))
+        return int(self.cfg.get("needle_points", self.data.get("needle_points", 8)))
 
     def step_text(self, i):
-        side = "entrada (borde izquierdo)" if i % 2 == 0 else "salida (borde derecho)"
-        return f"Punto {i + 1}/{self.n_steps()}: aguja perpendicular al tejido, {side}; avanza siguiendo la curva."
+        t = self.data["step_template"]
+        side = t["side_even"] if i % 2 == 0 else t["side_odd"]
+        return t["text"].format(i=i + 1, n=self.n_steps(), side=side)
 
     def draw(self, cv, step):
         poly = cv.rect_poly((-180, -80), (180, 80))

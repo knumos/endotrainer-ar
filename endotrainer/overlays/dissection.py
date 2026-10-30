@@ -8,23 +8,17 @@ from endotrainer.core.anatomy import draw_structure
 from endotrainer.core.drawing import bgr
 from endotrainer.core.geometry import MODEL_XM, MODEL_YM
 from .base import Overlay
-from .lymphadenectomy import pelvic_anatomy
+from endotrainer import shared
 
-G = 200.0   # px de mascara por unidad normalizada
+_D = shared.data()["dissection"]
+G = float(_D["grid_px_per_unit"])   # px de mascara por unidad normalizada
 
 
 class Dissection(Overlay):
-    name, title = "Disección linfática", "DISECCIÓN LINFÁTICA INTERACTIVA"
-    legend = [("grasa", "Grasa a retirar (pasa la punta)"), ("objetivo", "Zona objetivo / ganglios"),
-              ("arteria", "Arteria"), ("vena", "Vena"), ("nervio", "Nervio"), ("peligro", "Halo rojo: no-go (alerta)")]
-    steps = ["Retira la grasa de la fosa obturatriz (contorno amarillo) con pases cortos.",
-             "Expón los ganglios sin tocar el nervio obturador ni los vasos ilíacos.",
-             "Completa ≥ 90 % de la zona objetivo con 0 invasiones."]
-    FIELD = [(-1.15, -0.85), (0.85, -0.85), (0.85, 0.80), (-1.15, 0.80)]
-    TARGET = [(-0.25, -0.45), (0.55, -0.45), (0.60, 0.45), (-0.45, 0.45)]
+    mode_id = 6
+    FIELD = [tuple(p) for p in _D["field"]]
+    TARGET = [tuple(p) for p in _D["target"]]
 
-    def build_anatomy(self):
-        return pelvic_anatomy()
 
     def reset(self):
         H, W = int(2 * MODEL_YM * G), int(2 * MODEL_XM * G)
@@ -43,8 +37,8 @@ class Dissection(Overlay):
 
     def __init__(self, cfg=None):
         super().__init__(cfg)
-        self.radius = float(self.cfg.get("dissection_radius", 0.06))
-        self.fat_alpha = float(self.cfg.get("fat_opacity", 0.75))
+        self.radius = float(self.cfg.get("dissection_radius", _D["radius"]))
+        self.fat_alpha = float(self.cfg.get("fat_opacity", _D["fat_opacity"]))
         self.show_hidden = bool(self.cfg.get("show_hidden_outline", False))
         self.reset()
 
@@ -78,13 +72,13 @@ class Dissection(Overlay):
     def metrics(self, now=None):
         cleared = 1.0 - float(((self.target > 0) & (self.fat > 0)).sum()) / self.target_px
         nodes = [s for s in self.anatomy if s.kind == "ganglio"]
-        exposed = sum(1 for s in nodes if self.exposure(s) >= 0.6)
+        exposed = sum(1 for s in nodes if self.exposure(s) >= _D["node_exposed_fraction"])
         t = 0.0 if self.t0 is None else ((now or time.time()) - self.t0)
         return {"zona_objetivo_despejada_pct": round(100 * cleared, 1), "ganglios_expuestos": exposed,
                 "ganglios_total": len(nodes), "tiempo_s": round(t, 1)}
 
     def labels_visible(self, st):
-        return self.exposure(st) > 0.3
+        return self.exposure(st) > _D["label_visible_fraction"]
 
     def draw(self, cv, step):
         T = cv.T

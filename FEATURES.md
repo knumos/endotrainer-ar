@@ -1,0 +1,26 @@
+# Matriz de funciones: Python (modular) vs Web — v0.4.0
+
+| Funcion | Python (`main.py`) | Web (`web/index.html`) | Notas |
+|---|---|---|---|
+| Modos 1-6 + 0 (sin overlay) | ✅ teclas 0-6 | ✅ botones y teclas 0-6 | Mismos datos (`shared/endotrainer_data.json`); test de paridad |
+| Pasos n / b | ✅ teclas | ✅ botones ◀ b / n ▶ y teclas | Mismos textos |
+| Leyenda | ✅ h | ✅ boton Leyenda / h | En web, `h` oculta leyenda (la ayuda de teclas no se dibuja) |
+| Anatomia (estructuras, halos no-go) | ✅ | ✅ | Misma geometria y hit-test (test JS vs Python, tolerancia 1e-3 px) |
+| Alertas aviso / critico + contadores por estructura | ✅ | ✅ | Mismos umbrales y enfriamiento |
+| Choque de instrumentos (uniportal) | ✅ | ✅ | |
+| Bisel 30° ±15° + horizonte fijo | ✅ [ ] r l | ✅ botones / teclas | Contra-rotacion del video identica |
+| Dial del bisel (reloj) | ✅ | ✅ | |
+| Opacidad | ✅ + / - | ✅ deslizador y + / - | |
+| Tracking HSV dos manos | ✅ OpenCV (blur + apertura morfologica, contornos) | ✅ JS sobre imagen reducida a 320 px, componente conexa mayor | Web menos robusto con luz dificil |
+| Calibracion de color | ✅ k + clic izq./der.; imprime HSV para config.yaml | ✅ Calibrar Izq./Der. + toque; se guarda en el navegador (localStorage) | |
+| Punta simulada | ✅ raton (mano configurable) | ✅ dedo o raton; boton "Dedo: Izq./Der." | |
+| Diseccion (modo 6), metricas | ✅ | ✅ | Mascara en espacio del modelo en ambos; "zona despejada" difiere < 1.5 % |
+| Recorrido por mano | ✅ | ✅ | Unidades normalizadas |
+| Resumen de sesion JSON + PNG | ✅ `sessions/` (e, y al salir) | ✅ descarga (Sesion ⬇ / e) | Mismas claves; web añade `"plataforma": "web"` |
+| Captura de pantalla | ✅ s | ➖ (usar captura del iPad o el PNG de sesion) | |
+| Camara | ✅ USB por indice, backends por SO, reintento | ✅ getUserMedia: trasera, frontal, USB-C/UVC; requiere HTTPS o localhost | Desde Archivos (file://) la camara suele bloquearse |
+| Sin camara | ✅ `--test` imagen sintetica | ✅ modo Demo (mismo marco sintetico) | |
+| Render headless de todos los modos | ✅ `--render-all` | ✅ `tools/web_screens.js` (playwright) | |
+| Texto con acentos | ✅ PIL + DejaVu | ✅ fuente del sistema | |
+| Ajustes por maquina | ✅ `config.yaml` | ➖ (HSV calibrado se guarda en el navegador) | |
+| Uso sin conexion | ✅ | ✅ archivo autocontenido (sin camara desde file://); sin PWA | |

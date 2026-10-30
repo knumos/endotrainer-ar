@@ -1,0 +1,476 @@
+/* Endotrainer AR - version web (iPad / escritorio). Dibujo con Canvas 2D usando EndoCore (misma geometria que Python). */
+window.EndoApp = function () {
+  "use strict";
+  const C = window.EndoCore;
+  const DATA = window.ENDO_DATA;
+  const PAL = DATA.colors_rgb;
+  const rgb = (c, a = 1) => { const v = typeof c === "string" ? PAL[c] : c; return a === 1 ? `rgb(${v[0]},${v[1]},${v[2]})` : `rgba(${v[0]},${v[1]},${v[2]},${a})`; };
+  const FONT = '"DejaVu Sans", "Helvetica Neue", Helvetica, Arial, sans-serif';
+  const HANDS = Object.keys(DATA.markers_default);
+
+  // ---------------- estado ----------------
+  const LS_KEY = "endotrainer_markers_v1";
+  const savedMarkers = (() => { try { return JSON.parse(localStorage.getItem(LS_KEY)) || null; } catch (e) { return null; } })();
+  const st = {
+    mode: 0, steps: {}, alpha: DATA.overlay.alpha, showLegend: true, bevel: 0, lock: false,
+    bevelStep: DATA.optic.bevel_step_deg, bevelOffset: DATA.optic.bevel_offset,
+    tracking: true, markers: savedMarkers || JSON.parse(JSON.stringify(DATA.markers_default)),
+    touchHand: "izquierda", touchTip: null, calibrating: null,
+    alerts: new C.AlertManager(DATA.alerts), tips: {}, prevTips: {}, path: {},
+    session: { t0: null, last: null, modeTime: {} }, demo: true, demoTips: null, demoAnim: true,
+    fps: 0, lastT: null, camStatus: "Demo (sin cámara)", frozenNow: null,
+  };
+  const modes = {}; const anatomy = {};
+  for (const m of DATA.modes) { modes[m.id] = m; st.steps[m.id] = 0; anatomy[m.id] = C.structuresFor(DATA, m.id); }
+  const handName = (k) => (st.markers[k] && st.markers[k].label) || k;
+  const handNames = () => Object.fromEntries(HANDS.map((k) => [k, handName(k)]));
+  let tracker = new C.ColorTracker(st.markers, {});
+  const diss = new C.DissectionMask(DATA.dissection);
+
+  // ---------------- DOM ----------------
+  const $ = (id) => document.getElementById(id);
+  const canvas = $("view"), ctx = canvas.getContext("2d");
+  const video = $("video");
+  const mk = (w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; };
+  let W = 1280, H = 720;
+  let disp = mk(W, H), dctx = disp.getContext("2d", { willReadFrequently: true });
+  let fillL = mk(W, H), structL = mk(W, H), bandL = mk(W, H);
+  const small = mk(320, 180), sctx = small.getContext("2d", { willReadFrequently: true });
+  // textura de grasa en espacio del modelo
+  const fatTex = mk(diss.W, diss.H), fatCtx = fatTex.getContext("2d");
+  function seeded(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
+  function resetFat() {
+    diss.reset();
+    const g = PAL.grasa, rnd = seeded(7);
+    fatCtx.globalCompositeOperation = "source-over"; fatCtx.clearRect(0, 0, diss.W, diss.H);
+    const tex = mk(diss.W, diss.H), t = tex.getContext("2d");
+    t.fillStyle = rgb(g); t.fillRect(0, 0, diss.W, diss.H);
+    for (let i = 0; i < 900; i++) {
+      const k = 0.8 + rnd() * 0.25; t.fillStyle = `rgb(${g.map((v) => Math.min(255, Math.trunc(v * k))).join(",")})`;
+      t.beginPath(); t.arc(rnd() * diss.W, rnd() * diss.H, 6 + rnd() * 12, 0, 7); t.fill();
+    }
+    fatCtx.filter = "blur(2px)"; fatCtx.drawImage(tex, 0, 0); fatCtx.filter = "none";
+    fatCtx.globalCompositeOperation = "destination-in";            // recorta a la mascara inicial (campo)
+    const m = fatCtx.createImageData(diss.W, diss.H);
+    for (let i = 0; i < diss.fat.length; i++) m.data[4 * i + 3] = diss.fat[i];
+    const mc = mk(diss.W, diss.H); mc.getContext("2d").putImageData(m, 0, 0); fatCtx.drawImage(mc, 0, 0);
+    fatCtx.globalCompositeOperation = "destination-out";
+  }
+  resetFat();
+
+  function resize(w, h) {
+    if (w === W && h === H) return;
+    W = w; H = h;
+    for (const c of [canvas, disp, fillL, structL, bandL]) { c.width = w; c.height = h; }
+    dctx = disp.getContext("2d", { willReadFrequently: true });
+    const sw = 320, sh = Math.max(1, Math.round((320 * h) / w)); small.width = sw; small.height = sh;
+  }
+  resize(1280, 721); resize(1280, 720);
+
+  // ---------------- marco sintetico (demo) ----------------
+  function drawInstrument(c, tip, hand) {
+    const base = hand === "izquierda" ? [Math.trunc(W * 0.08), H] : [Math.trunc(W * 0.92), H];
+    const t = Math.max(3, Math.trunc(W / 150));
+    c.lineCap = "round";
+    c.strokeStyle = "rgb(170,170,170)"; c.lineWidth = t * 2; c.beginPath(); c.moveTo(...base); c.lineTo(...tip); c.stroke();
+    c.strokeStyle = "rgb(210,210,210)"; c.lineWidth = Math.max(1, t >> 1); c.beginPath(); c.moveTo(...base); c.lineTo(...tip); c.stroke();
+    c.fillStyle = hand === "izquierda" ? "rgb(0,255,255)" : "rgb(0,255,0)";
+    c.beginPath(); c.arc(tip[0], tip[1], Math.max(5, Math.trunc(W / 110)), 0, 7); c.fill();
+  }
+  function syntheticFrame(c, t, tips) {
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.fillStyle = "rgb(90,50,40)"; c.fillRect(0, 0, W, H);
+    const step = Math.max(20, Math.trunc(W / 32)); c.fillStyle = "rgb(110,65,55)";
+    for (let x = 0; x < W; x += step) c.fillRect(x, 0, 1, H);
+    for (let y = 0; y < H; y += step) c.fillRect(0, y, W, 1);
+    c.fillStyle = "rgb(160,90,70)"; c.beginPath(); c.ellipse(W >> 1, H >> 1, Math.trunc(W / 3), Math.trunc(H / 3), 0, 0, 7); c.fill();
+    for (const [hand, p] of Object.entries(tips || {})) if (p) drawInstrument(c, p, hand);
+  }
+
+  // ---------------- capa de dibujo (equivalente a Canvas de drawing.py) ----------------
+  class Layered {
+    constructor(T) {
+      this.T = T; this.s = Math.min(W / C.REF_W, H / C.REF_H);
+      this.f = fillL.getContext("2d"); this.f.clearRect(0, 0, W, H);
+      this.g = structL.getContext("2d"); this.g.clearRect(0, 0, W, H);
+      this.postFill = []; this.panels = []; this.strokes = []; this.texts = []; this.after = [];
+    }
+    sc(v) { return Math.max(1, Math.round(v * this.s)); }
+    rectPoly(a, b) { const T = this.T; return [T.pt(a[0], a[1]), T.pt(b[0], a[1]), T.pt(b[0], b[1]), T.pt(a[0], b[1])]; }
+    static path(c, pts, closed) { c.beginPath(); pts.forEach((p, i) => (i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1]))); if (closed) c.closePath(); }
+    fillPoly(pts, col) { const c = this.f; c.fillStyle = rgb(col); Layered.path(c, pts, true); c.fill(); }
+    structLine(pts, wpx, col, closed) { const c = this.g; c.strokeStyle = rgb(col); c.lineWidth = Math.max(1, wpx); c.lineCap = c.lineJoin = "round"; Layered.path(c, pts, closed); c.stroke(); }
+    structCircle(p, r, col) { const c = this.g; c.fillStyle = rgb(col); c.beginPath(); c.arc(p[0], p[1], r, 0, 7); c.fill(); }
+    polyline(pts, col, t = 2, closed = false) { const w = this.sc(t); this.strokes.push((c) => { c.strokeStyle = rgb(col); c.lineWidth = w; c.lineCap = c.lineJoin = "round"; Layered.path(c, pts, closed); c.stroke(); }); }
+    polylinePx(pts, col, wpx, closed = false) { this.strokes.push((c) => { c.strokeStyle = rgb(col); c.lineWidth = wpx; c.lineJoin = "round"; Layered.path(c, pts, closed); c.stroke(); }); }
+    circle(p, r, col, t = -1) { const rr = this.sc(r), w = t < 0 ? 0 : this.sc(t); this.strokes.push((c) => this._circ(c, p, rr, col, w)); }
+    circlePx(p, r, col, t = -1) { this.strokes.push((c) => this._circ(c, p, Math.max(1, r), col, t < 0 ? 0 : t)); }
+    _circ(c, p, r, col, w) { c.beginPath(); c.arc(p[0], p[1], r, 0, 7); if (w) { c.strokeStyle = rgb(col); c.lineWidth = w; c.stroke(); } else { c.fillStyle = rgb(col); c.fill(); } }
+    refEllipse(cRef, axRef, col, t = 2) {
+      const T = this.T, c0 = T.pt(cRef[0], cRef[1]), ax = [Math.max(1, Math.trunc(axRef[0] * T.s)), Math.max(1, Math.trunc(axRef[1] * T.s))], w = this.sc(t);
+      this.strokes.push((c) => { c.strokeStyle = rgb(col); c.lineWidth = w; c.beginPath(); c.ellipse(c0[0], c0[1], ax[0], ax[1], (T.rotDeg * Math.PI) / 180, 0, 7); c.stroke(); });
+    }
+    rect(p1, p2, col, t = 2) { const w = this.sc(t); this.strokes.push((c) => { c.strokeStyle = rgb(col); c.lineWidth = w; c.strokeRect(p1[0], p1[1], p2[0] - p1[0], p2[1] - p1[1]); }); }
+    panel(p1, p2, a = 0.55) { this.panels.push((c) => { c.fillStyle = `rgba(0,0,0,${a})`; c.fillRect(p1[0], p1[1], p2[0] - p1[0], p2[1] - p1[1]); }); }
+    fontPx(size) { return Math.max(8, Math.trunc(size * this.s)); }
+    text(s, org, col = "texto", size = 16, bold = false, anchor = "ls") { this.texts.push([s, org, col, this.fontPx(size), bold, anchor]); }
+    textW(s, size = 16, bold = false) { ctx.font = `${bold ? "bold " : ""}${this.fontPx(size)}px ${FONT}`; return ctx.measureText(s).width; }
+    /** contorno de la banda de seguridad alrededor de una estructura (no la tapa) */
+    band(pts, closed, bandW, col, t, isZone) {
+      this.strokes.push((c) => {
+        const b = bandL.getContext("2d"); b.clearRect(0, 0, W, H); b.globalCompositeOperation = "source-over";
+        b.strokeStyle = rgb(col); b.lineCap = b.lineJoin = "round"; b.lineWidth = bandW + t; Layered.path(b, pts, closed || isZone); b.stroke();
+        b.globalCompositeOperation = "destination-out"; b.lineWidth = Math.max(1, bandW - t); b.stroke();
+        if (isZone) b.fill();
+        b.globalCompositeOperation = "source-over"; c.drawImage(bandL, 0, 0);
+      });
+    }
+    compose() {
+      ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.drawImage(disp, 0, 0);
+      ctx.globalAlpha = st.alpha; ctx.drawImage(fillL, 0, 0);
+      ctx.globalAlpha = Math.min(0.95, st.alpha * DATA.overlay.struct_alpha_factor); ctx.drawImage(structL, 0, 0);
+      ctx.globalAlpha = 1;
+      for (const f of this.postFill) f(ctx);
+      for (const f of this.panels) f(ctx);
+      for (const f of this.strokes) f(ctx);
+      for (const [s, org, col, px, bold, anchor] of this.texts) {
+        ctx.font = `${bold ? "bold " : ""}${px}px ${FONT}`;
+        ctx.textAlign = { l: "left", m: "center", r: "right" }[anchor[0]];
+        ctx.textBaseline = { a: "top", t: "top", m: "middle", s: "alphabetic", b: "bottom", d: "bottom" }[anchor[1]];
+        ctx.lineJoin = "round"; ctx.lineWidth = 2 * Math.max(1, px >> 3); ctx.strokeStyle = "#000"; ctx.strokeText(s, org[0], org[1]);
+        ctx.fillStyle = typeof col === "string" ? rgb(col) : rgb(col); ctx.fillText(s, org[0], org[1]);
+      }
+      for (const f of this.after) f(ctx);
+    }
+  }
+
+  // ---------------- dibujo de estructuras (= anatomy.draw_structure) ----------------
+  function drawStructure(cv, s, level, showLabel = true, outline = true) {
+    const T = cv.T, P = T.toPxMany(s.pts).map((p) => [C.pyRound(p[0]), C.pyRound(p[1])]);
+    const wpx = Math.max(2, Math.trunc(s.width * T.u)), col = C.structColor(s);
+    if (s.kind === "ganglio") {
+      if (s.critical) cv.structCircle(P[0], Math.trunc(wpx * 1.6), "peligro");
+      cv.structCircle(P[0], wpx, col);
+      if (outline) cv.circlePx(P[0], wpx, "objetivo", 2);
+    } else if (s.kind === "zona") { cv.fillPoly(P, col); cv.polyline(P, col, 2, true); }
+    else if (s.kind === "margen" || s.kind === "via") cv.polyline(P, col, Math.max(2, wpx / Math.max(T.s, 1e-6)), s.closed);
+    else { if (s.critical) cv.structLine(P, Math.trunc(wpx * 1.7), "peligro", s.closed); cv.structLine(P, wpx, col, s.closed); }
+    if (level) {
+      const lc = level === 2 ? "peligro" : "objetivo";
+      if (s.kind === "ganglio") cv.circlePx(P[0], Math.trunc(wpx * 1.8), lc, 4);
+      else if (s.kind === "zona") cv.band(P, true, 8, lc, level === 2 ? 4 : 2, true);
+      else cv.band(P, s.closed, Math.trunc(wpx * 2.0) + 8, lc, level === 2 ? 4 : 2, false);
+    }
+    if (showLabel) cv.text(s.name, C.labelPoint(s, T), s.critical && level === 2 ? "peligro" : "texto", 14, true, "lm");
+  }
+
+  // ---------------- esquemas por modo (= overlays/*.py draw) ----------------
+  const linspaceIdx = (len, n) => Array.from({ length: n }, (_, i) => C.pyRound(n === 1 ? 0 : (i * (len - 1)) / (n - 1)));
+  function zonesDraw(cv, m, step) {
+    (m.zones_ref || []).forEach((z, i) => {
+      const active = step === i + 1, poly = cv.rectPoly(z.a, z.b), col = active ? "siguiente" : "objetivo";
+      cv.fillPoly(poly, col); cv.polyline(poly, col, active ? 3 : 1, true);
+      cv.text(z.label, cv.T.pt(z.a[0] + 6, z.a[1] + 6), "texto", 15, true, "lt");
+    });
+  }
+  const SCHEMA = {
+    1(cv, m, step) {
+      const T = cv.T, poly = cv.rectPoly([-180, -80], [180, 80]);
+      cv.fillPoly(poly, "referencia"); cv.polyline(poly, "referencia", 1, true);
+      const pts = []; for (let i = -150; i <= 150; i += 10) pts.push(T.pt(i, Math.trunc(40 * Math.sin(i * 0.03))));
+      cv.polyline(pts, "trayectoria", 3);
+      linspaceIdx(pts.length, C.nSteps(m)).forEach((k, i) => {
+        const p = pts[k], col = i < step ? "hecho" : i === step ? "siguiente" : "objetivo";
+        if (i === step) cv.circle(p, 14, "siguiente", 3);
+        cv.circle(p, 7, col); cv.text(String(i + 1), [p[0], p[1] - cv.sc(16)], col, 15, true, "mb");
+      });
+    },
+    2: zonesDraw, 4: zonesDraw,
+    3(cv, m, step) {
+      cv.refEllipse([0, 30], [160, 100], "referencia", step === 0 ? 3 : 2);
+      const pts = []; for (let a = 0; a < 360; a += 15) pts.push(cv.T.pt(70 * Math.cos((a * Math.PI) / 180), 30 + 40 * Math.sin((a * Math.PI) / 180)));
+      const col = step === 3 ? "siguiente" : "trayectoria"; cv.polyline(pts, col, 1, true); pts.forEach((p) => cv.circle(p, 4, col));
+    },
+    5(cv, m, step) {
+      cv.refEllipse([0, 20], [200, 130], "referencia", step === 0 ? 3 : 2);
+      cv.text("Campo uniportal", cv.T.pt(0, 20 - 138), "referencia", 14, true, "mb");
+      const pts = []; for (let i = -120; i <= 120; i += 8) pts.push(cv.T.pt(i, 20 + Math.trunc(25 * Math.sin(i * 0.04))));
+      cv.polyline(pts, step === 2 || step === 3 ? "siguiente" : "trayectoria", 3);
+      pts.filter((_, i) => i % 6 === 0).forEach((p) => cv.circle(p, 5, "objetivo"));
+    },
+    6(cv) {
+      const T = cv.T;
+      cv.postFill.push((c) => {
+        const M = T.modelToDisplay(diss.G);
+        c.save(); c.setTransform(...M); c.globalAlpha = DATA.dissection.fat_opacity; c.imageSmoothingEnabled = true; c.drawImage(fatTex, 0, 0); c.restore();
+      });
+      cv.polyline(DATA.dissection.target.map((p) => T.toPx(p[0], p[1])), "objetivo", 2, true);
+    },
+  };
+
+  // ---------------- HUD (= hud.py) ----------------
+  function drawDial(cv, center, bevel, lock) {
+    const r = cv.sc(30);
+    cv.panel([center[0] - cv.sc(66), center[1] - r - cv.sc(8)], [center[0] + cv.sc(66), center[1] + r + cv.sc(34)]);
+    cv.circle(center, 30, "referencia", 2);
+    for (let k = 0; k < 12; k++) { const a = (k * 30 * Math.PI) / 180; cv.circle([center[0] + r * 0.82 * Math.sin(a), center[1] - r * 0.82 * Math.cos(a)], 1.5, "texto2"); }
+    const a = (bevel * Math.PI) / 180, tip = [center[0] + r * Math.sin(a), center[1] - r * Math.cos(a)];
+    cv.polyline([center, tip], "objetivo", 3); cv.circle(tip, 5, "objetivo");
+    cv.text(`Bisel ${C.bevelClock(bevel)} (${bevel >= 0 ? "+" : ""}${bevel.toFixed(0)}°)`, [center[0], center[1] + r + cv.sc(6)], "texto", 12, true, "mt");
+    cv.text(lock ? "Horizonte fijo" : "Horizonte libre", [center[0], center[1] + r + cv.sc(20)], lock ? "trayectoria" : "texto2", 11, false, "mt");
+  }
+  function drawHud(cv, m, metrics) {
+    const s = (v) => cv.sc(v), step = m ? st.steps[m.id] : 0;
+    if (m) {
+      const n = C.nSteps(m); cv.panel([0, 0], [W, n ? s(78) : s(48)]);
+      cv.text(m.title, [s(16), s(12)], "texto", 24, true, "lt");
+      if (n) cv.text(`Paso ${step + 1}/${n} → ${C.stepText(m, step)}`, [s(16), s(48)], "texto2", 16, false, "lt");
+    }
+    cv.text(`FPS ${st.fps.toFixed(1).padStart(4)}`, [W - s(12), s(12)], "trayectoria", 15, true, "rt");
+    let y = s(34);
+    if (st.tracking || st.touchTip) for (const k of HANDS) {
+      const ok = !!st.tips[k], col = st.markers[k].color || "mano_der";
+      cv.text(`${handName(k)}: ${ok ? "OK" : "--"}`, [W - s(12), y], ok ? col : "hecho", 14, true, "rt"); y += s(18);
+    }
+    const extra = [st.camStatus, st.calibrating ? `CALIBRANDO ${handName(st.calibrating)}: toca el marcador` : "", `Opacidad ${st.alpha.toFixed(2)}`].filter(Boolean).join(" · ");
+    cv.text(extra, [W - s(12), y], "texto2", 13, false, "rt"); y += s(18);
+    const banner = st.alerts.banner;
+    if (banner) {
+      const [col, msg] = banner, bw = Math.trunc(cv.textW(msg, 20, true)) + s(40), x0 = (W - bw) >> 1, y0 = s(92);
+      cv.panel([x0, y0], [x0 + bw, y0 + s(36)], 0.75); cv.rect([x0, y0], [x0 + bw, y0 + s(36)], col, 3);
+      cv.text(msg, [W >> 1, y0 + s(18)], col, 20, true, "mm");
+    }
+    drawDial(cv, [W - s(80), y + s(46)], st.bevel, st.lock);
+    if (metrics && metrics.length) {
+      const lh = s(20), x0 = s(12), y0 = s(92), bw = Math.max(...metrics.map((t) => cv.textW(t, 14))) + s(24);
+      cv.panel([x0, y0], [x0 + bw, y0 + lh * metrics.length + s(10)]);
+      metrics.forEach((t, i) => cv.text(t, [x0 + s(12), y0 + s(6) + i * lh], "texto", 14, i === 0, "lt"));
+    }
+    if (st.showLegend && m && m.legend && m.legend.length) {
+      const lh = s(24), bw = Math.max(...m.legend.map((l) => cv.textW(l[1], 15))) + s(48);
+      const x0 = W - bw - s(12), y0 = H - s(44) - lh * m.legend.length;
+      cv.panel([x0, y0 - s(8)], [x0 + bw, y0 + lh * m.legend.length]);
+      m.legend.forEach(([col, t], i) => { const yy = y0 + i * lh + (lh >> 1); cv.circle([x0 + s(16), yy - s(2)], 7, col); cv.text(t, [x0 + s(32), yy], "texto", 15, false, "lm"); });
+    }
+    cv.panel([0, H - s(36)], [W, H]);
+    cv.text(`Modo: ${m ? m.name : "Sin overlay"} | ${st.demo ? "Demo" : "Cámara"} · Web`, [s(16), H - s(16)], "texto", 17, true, "lm");
+  }
+
+  // ---------------- ciclo ----------------
+  function transform() { const m = modes[st.mode]; return C.bevelTransform(W, H, st.bevel, st.lock, m ? m.scale : 1, st.bevelOffset); }
+  function demoAnimTips(now) {
+    const T = transform(), tt = now;
+    return { izquierda: T.toPx(0.15 + 0.35 * Math.sin(tt * 0.7), 0.35 * Math.sin(tt * 1.1)), derecha: T.toPx(0.55 + 0.25 * Math.cos(tt * 0.9), 0.30 * Math.cos(tt * 0.6)) };
+  }
+  function frame(now) {
+    // 1) fuente (camara o demo) en 'disp', contra-rotada si el horizonte esta fijo
+    const src = mk1;
+    const sc = src.getContext("2d");
+    if (!st.demo && video.readyState >= 2 && video.videoWidth) { resize(video.videoWidth, video.videoHeight); src.width = W; src.height = H; sc.drawImage(video, 0, 0, W, H); }
+    else { if (src.width !== W || src.height !== H) { src.width = W; src.height = H; } syntheticFrame(sc, now, st.demoTips || (st.demoAnim && !st.touchTip ? demoAnimTips(now) : {})); }
+    dctx.setTransform(1, 0, 0, 1, 0, 0); dctx.fillStyle = "#000"; dctx.fillRect(0, 0, W, H);
+    if (st.lock && st.bevel % 360 !== 0) { dctx.translate(W / 2, H / 2); dctx.rotate((st.bevel * Math.PI) / 180); dctx.translate(-W / 2, -H / 2); }
+    dctx.drawImage(src, 0, 0); dctx.setTransform(1, 0, 0, 1, 0, 0);
+    const T = transform();
+    // 2) tracking + dedo/raton
+    const tips = Object.fromEntries(HANDS.map((k) => [k, null]));
+    if (st.tracking) {
+      sctx.drawImage(disp, 0, 0, small.width, small.height);
+      Object.assign(tips, tracker.update(sctx.getImageData(0, 0, small.width, small.height).data, small.width, small.height, W / small.width));
+    }
+    if (st.touchTip) tips[st.touchHand] = st.touchTip;
+    for (const k of HANDS) {
+      const p = tips[k], q = st.prevTips[k];
+      if (p && q) { const d = Math.hypot(p[0] - q[0], p[1] - q[1]) / T.base; if (d > DATA.path_min_step) st.path[k] = (st.path[k] || 0) + d; }
+    }
+    st.prevTips = { ...tips }; st.tips = tips;
+    const m = modes[st.mode];
+    if (m) {
+      st.alerts.update(tips, anatomy[m.id], T, now, !!m.collision, handNames());
+      if (m.id === 6) for (const p of Object.values(tips)) if (p) {
+        const n = T.toNorm(p[0], p[1]), [mx, my, r] = diss.clear(n[0], n[1], now, DATA.dissection.radius);
+        fatCtx.beginPath(); fatCtx.arc(mx, my, r, 0, 7); fatCtx.fill();
+      }
+    } else { st.alerts.levels = {}; st.alerts.banner = null; }
+    const mname = m ? m.name : "Sin overlay";
+    if (st.session.t0 === null) st.session.t0 = now;
+    if (st.session.last !== null) st.session.modeTime[mname] = (st.session.modeTime[mname] || 0) + (now - st.session.last);
+    st.session.last = now;
+    // 3) dibujo
+    const cv = new Layered(T); let metrics = null;
+    if (m) {
+      SCHEMA[m.id](cv, m, st.steps[m.id]);
+      for (const s of anatomy[m.id]) { const vis = m.id === 6 ? diss.exposure(s) > DATA.dissection.label_visible_fraction : true; drawStructure(cv, s, st.alerts.levels[s.name] || 0, vis, vis); }
+      const a = st.alerts;
+      metrics = [`Invasiones: ${a.invasions}` + (m.collision ? ` · Choques: ${a.collisions}` : "")];
+      for (const [k, v] of Object.entries(a.perStructure)) metrics.push(`  ${k}: ${v}`);
+      if (Object.keys(st.path).length) metrics.push("Recorrido " + Object.entries(st.path).map(([k, v]) => `${handName(k)} ${v.toFixed(2)}`).join(" · "));
+      if (m.id === 6) { const d = diss.metrics(anatomy[6], now); metrics.push(`Zona despejada: ${d.zona_objetivo_despejada_pct} %`, `Ganglios expuestos: ${d.ganglios_expuestos}/${d.ganglios_total}`, `Tiempo: ${d.tiempo_s} s`); }
+    }
+    for (const k of HANDS) {
+      const p = tips[k]; if (!p) continue;
+      const col = st.markers[k].color || "mano_der";
+      cv.circlePx(p, cv.sc(13), st.alerts.collisionNow ? "peligro" : col, 3);
+      cv.text(handName(k), [p[0] + cv.sc(16), p[1] - cv.sc(12)], col, 13, true, "lm");
+    }
+    drawHud(cv, m, metrics);
+    if (st.tracking) cv.after.push((c) => {
+      for (const k of HANDS) { const t = tracker.trails[k]; c.strokeStyle = rgb(st.markers[k].color || "mano_der");
+        for (let i = 1; i < t.length; i++) { c.lineWidth = 1 + Math.trunc((2 * i) / Math.max(1, t.length)); c.beginPath(); c.moveTo(...t[i - 1]); c.lineTo(...t[i]); c.stroke(); } }
+    });
+    cv.compose();
+    syncUi();
+  }
+  const mk1 = mk(1280, 720);
+
+  let running = true;
+  function loop(ts) {
+    const now = ts / 1000;
+    if (st.lastT !== null) st.fps = 0.9 * st.fps + 0.1 / Math.max(now - st.lastT, 1e-6);
+    st.lastT = now;
+    if (running) frame(now);
+    requestAnimationFrame(loop);
+  }
+
+  // ---------------- camara ----------------
+  let stream = null;
+  async function startCamera(choice) {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      st.camStatus = window.isSecureContext ? "Este navegador no permite cámara" : "Cámara bloqueada: abre por HTTPS o localhost"; st.demo = true; return;
+    }
+    if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
+    const v = { width: { ideal: 1280 }, height: { ideal: 720 } };
+    if (choice === "environment" || choice === "user") v.facingMode = { ideal: choice }; else v.deviceId = { exact: choice };
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: v, audio: false });
+      video.srcObject = stream; await video.play(); st.demo = false; st.camStatus = "";
+      await listCameras();
+    } catch (e) { st.demo = true; st.camStatus = `Sin cámara (${e.name || e}) · demo`; }
+  }
+  async function listCameras() {
+    const sel = $("camsel"), keep = sel.value;
+    const devs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "videoinput");
+    sel.innerHTML = '<option value="demo">Demo (sin cámara)</option><option value="environment">Trasera</option><option value="user">Frontal</option>' +
+      devs.map((d, i) => `<option value="${d.deviceId}">${d.label || "Cámara " + (i + 1)}${/usb|uvc|external|extern/i.test(d.label) ? " (USB-C)" : ""}</option>`).join("");
+    sel.value = [...sel.options].some((o) => o.value === keep) ? keep : sel.options[0].value;
+  }
+
+  // ---------------- interaccion ----------------
+  function setMode(i) { st.mode = i; }
+  function step(d) { const m = modes[st.mode]; if (m && C.nSteps(m)) st.steps[m.id] = (st.steps[m.id] + d + C.nSteps(m)) % C.nSteps(m); }
+  function resetCounters() { st.alerts.reset(); st.path = {}; resetFat(); }
+  function toCanvas(ev) { const r = canvas.getBoundingClientRect(); return [Math.round(((ev.clientX - r.left) / r.width) * W), Math.round(((ev.clientY - r.top) / r.height) * H)]; }
+  function calibrateAt(hand, p) {
+    const x = Math.max(0, Math.min(W - 1, p[0])), y = Math.max(0, Math.min(H - 1, p[1])), k = 7;
+    const x0 = Math.max(0, x - k), y0 = Math.max(0, y - k), img = dctx.getImageData(x0, y0, Math.min(W, x + k + 1) - x0, Math.min(H, y + k + 1) - y0);
+    const r = C.hsvFromSample(img.data, img.width, img.height, x - x0, y - y0, k);
+    Object.assign(st.markers[hand], r); tracker = new C.ColorTracker(st.markers, {});
+    try { localStorage.setItem(LS_KEY, JSON.stringify(st.markers)); } catch (e) {}
+    toast(`Calibrado ${handName(hand)}: H ${r.lower[0]}–${r.upper[0]}, S≥${r.lower[1]}, V≥${r.lower[2]}`);
+    return r;
+  }
+  canvas.addEventListener("pointerdown", (ev) => {
+    ev.preventDefault(); const p = toCanvas(ev);
+    if (st.calibrating) { calibrateAt(st.calibrating, p); st.calibrating = null; return; }
+    canvas.setPointerCapture(ev.pointerId); st.touchTip = p;
+  });
+  canvas.addEventListener("pointermove", (ev) => { if (st.touchTip) { ev.preventDefault(); st.touchTip = toCanvas(ev); } });
+  const up = () => { st.touchTip = null; st.prevTips[st.touchHand] = null; };
+  canvas.addEventListener("pointerup", up); canvas.addEventListener("pointercancel", up);
+  let toastT = null;
+  function toast(msg) { const t = $("toast"); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => (t.hidden = true), 3500); }
+
+  function report(now) {
+    now = now ?? st.session.last ?? performance.now() / 1000;
+    const m = modes[st.mode], r = (v) => Math.round(v * 10) / 10;
+    return { version: DATA.version, plataforma: "web", fecha: new Date().toISOString().slice(0, 19),
+      modo_final: m ? m.name : "Sin overlay", duracion_s: r(now - (st.session.t0 ?? now)),
+      tiempo_por_modo_s: Object.fromEntries(Object.entries(st.session.modeTime).map(([k, v]) => [k, r(v)])),
+      invasiones_total: st.alerts.invasions, invasiones_por_estructura: { ...st.alerts.perStructure }, colisiones_instrumentos: st.alerts.collisions,
+      recorrido_por_mano_unidades: Object.fromEntries(Object.entries(st.path).map(([k, v]) => [k, Math.round(v * 100) / 100])),
+      nota_recorrido: "unidades normalizadas (1.0 = media altura del campo); independiente de la resolución",
+      diseccion: diss.metrics(anatomy[6], now), bisel_deg: st.bevel, horizonte_bloqueado: st.lock };
+  }
+  function summaryCanvas(rep) {
+    const pw = Math.trunc(W * 0.42), out = mk(W + pw, H), c = out.getContext("2d"), s = Math.min(W / 1280, H / 720), sc = (v) => Math.max(1, Math.round(v * s));
+    c.drawImage(canvas, 0, 0); c.fillStyle = "rgb(25,25,25)"; c.fillRect(W, 0, pw, H);
+    const lines = [["RESUMEN DE SESIÓN", 22, true], [rep.fecha, 14, false], ["", 8, false], [`Modo final: ${rep.modo_final}`, 16, true], [`Duración: ${rep.duracion_s} s`, 16, false], [`Invasiones: ${rep.invasiones_total}`, 16, true]];
+    for (const [k, v] of Object.entries(rep.invasiones_por_estructura)) lines.push([`   · ${k}: ${v}`, 14, false]);
+    lines.push([`Choques de instrumentos: ${rep.colisiones_instrumentos}`, 16, true]);
+    for (const [k, v] of Object.entries(rep.recorrido_por_mano_unidades)) lines.push([`Recorrido ${k}: ${v}`, 15, false]);
+    const d = rep.diseccion; lines.push(["", 8, false], ["Disección linfática", 16, true], [`Zona objetivo despejada: ${d.zona_objetivo_despejada_pct} %`, 15, false], [`Ganglios expuestos: ${d.ganglios_expuestos}/${d.ganglios_total}`, 15, false], [`Tiempo: ${d.tiempo_s} s`, 15, false]);
+    let y = sc(24); c.textBaseline = "top"; c.fillStyle = "#fff";
+    for (const [t, sz, b] of lines) { c.font = `${b ? "bold " : ""}${Math.max(8, Math.trunc(sz * s))}px ${FONT}`; c.fillText(t, W + sc(20), y); y += sc(sz + 12); }
+    return out;
+  }
+  function download(name, blob) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000); }
+  function saveSession() {
+    const rep = report(), stem = "session_" + rep.fecha.replace(/[-:T]/g, "").replace(/(\d{8})(\d{6})/, "$1_$2");
+    download(stem + ".json", new Blob([JSON.stringify(rep, null, 2)], { type: "application/json" }));
+    summaryCanvas(rep).toBlob((b) => download(stem + ".png", b), "image/png");
+    toast("Sesión guardada (JSON + PNG)");
+  }
+
+  // ---------------- barra de controles ----------------
+  function buildUi() {
+    const mb = $("modes");
+    mb.innerHTML = '<button data-mode="0" title="Sin overlay (0)">Off</button>' + DATA.modes.map((m) => `<button data-mode="${m.id}" title="${m.title} (${m.id})"><b>${m.id}</b> ${m.name}</button>`).join("");
+    mb.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => setMode(+b.dataset.mode)));
+    const on = (id, f) => $(id).addEventListener("click", f);
+    on("prev", () => step(-1)); on("next", () => step(1));
+    on("legend", () => (st.showLegend = !st.showLegend));
+    on("bevm", () => (st.bevel -= st.bevelStep)); on("bevp", () => (st.bevel += st.bevelStep)); on("bev0", () => (st.bevel = 0));
+    on("lock", () => (st.lock = !st.lock));
+    on("track", () => (st.tracking = !st.tracking));
+    on("hand", () => (st.touchHand = st.touchHand === "izquierda" ? "derecha" : "izquierda"));
+    on("calL", () => (st.calibrating = st.calibrating === "izquierda" ? null : "izquierda"));
+    on("calR", () => (st.calibrating = st.calibrating === "derecha" ? null : "derecha"));
+    on("calReset", () => { st.markers = JSON.parse(JSON.stringify(DATA.markers_default)); tracker = new C.ColorTracker(st.markers, {}); try { localStorage.removeItem(LS_KEY); } catch (e) {} toast("Colores por defecto restaurados"); });
+    on("reset", resetCounters); on("save", saveSession);
+    on("fs", () => { const d = document.documentElement; (document.fullscreenElement ? document.exitFullscreen() : (d.requestFullscreen || d.webkitRequestFullscreen || (() => {})).call(d))?.catch?.(() => {}); });
+    $("opacity").addEventListener("input", (e) => (st.alpha = +e.target.value));
+    $("camsel").addEventListener("change", (e) => { const v = e.target.value; if (v === "demo") { if (stream) stream.getTracks().forEach((t) => t.stop()); stream = null; st.demo = true; st.camStatus = "Demo (sin cámara)"; } else startCamera(v); });
+    window.addEventListener("keydown", (e) => {
+      if (e.target.tagName === "SELECT" || e.target.tagName === "INPUT") return;
+      const k = e.key;
+      if (/^[0-6]$/.test(k)) setMode(+k);
+      else if (k === "n") step(1); else if (k === "b") step(-1); else if (k === "h") st.showLegend = !st.showLegend;
+      else if (k === "[") st.bevel -= st.bevelStep; else if (k === "]") st.bevel += st.bevelStep; else if (k === "r") st.bevel = 0;
+      else if (k === "l") st.lock = !st.lock; else if (k === "t") st.tracking = !st.tracking; else if (k === "c") resetCounters();
+      else if (k === "e") saveSession(); else if (k === "+" || k === "=") st.alpha = Math.min(0.9, st.alpha + 0.05); else if (k === "-") st.alpha = Math.max(0.05, st.alpha - 0.05);
+      else if (k === "k") st.calibrating = st.calibrating ? null : "izquierda";
+    });
+  }
+  function syncUi() {
+    document.querySelectorAll("#modes button").forEach((b) => b.classList.toggle("on", +b.dataset.mode === st.mode));
+    const m = modes[st.mode], n = m ? C.nSteps(m) : 0;
+    $("stepinfo").textContent = n ? `${st.steps[m.id] + 1}/${n}` : "–";
+    $("prev").disabled = $("next").disabled = !n;
+    $("legend").classList.toggle("on", st.showLegend); $("lock").classList.toggle("on", st.lock); $("track").classList.toggle("on", st.tracking);
+    $("hand").textContent = `Dedo: ${handName(st.touchHand)}`;
+    $("calL").classList.toggle("on", st.calibrating === "izquierda"); $("calR").classList.toggle("on", st.calibrating === "derecha");
+    $("bevval").textContent = `${st.bevel >= 0 ? "+" : ""}${st.bevel}°`;
+    if (+$("opacity").value !== st.alpha) $("opacity").value = st.alpha;
+    $("opv").textContent = st.alpha.toFixed(2);
+  }
+
+  // ---------------- API para pruebas (playwright) ----------------
+  window.endo = {
+    state: st, data: DATA, modes, anatomy, diss,
+    setMode, step, resetCounters, report, saveSession, calibrateAt,
+    pause() { running = false; }, resume() { running = true; },
+    /** dibuja instrumentos sinteticos con marcadores en estas posiciones normalizadas (o null) */
+    setDemoTipsNorm(t) { const T = transform(); st.demoTips = t ? Object.fromEntries(Object.entries(t).map(([k, p]) => [k, p ? T.toPx(p[0], p[1]) : null])) : null; },
+    setDemoTipsPx(t) { st.demoTips = t; },
+    renderAt(now, n = 1, dt = 0.04) { for (let i = 0; i < n; i++) frame(now + i * dt); },
+    transform, size: () => [W, H],
+    set(k, v) { st[k] = v; },
+  };
+
+  buildUi();
+  const qs = new URLSearchParams(location.search);
+  if (qs.has("mode")) st.mode = +qs.get("mode");
+  if (qs.has("test")) st.demoAnim = false;
+  if (qs.get("demo") === "1" || qs.has("test")) { st.demo = true; } else startCamera("environment");
+  if (!qs.has("test")) requestAnimationFrame(loop); else frame(0);
+};

@@ -28,7 +28,7 @@ class Session:
         ov = st.modes.get(st.mode)
         d6 = st.modes.get(6)
         return {
-            "version": "0.3.0", "fecha": datetime.now().isoformat(timespec="seconds"),
+            "version": __import__("endotrainer").__version__, "plataforma": "python", "fecha": datetime.now().isoformat(timespec="seconds"),
             "modo_final": ov.name if ov else "Sin overlay", "duracion_s": round(now - t0, 1),
             "tiempo_por_modo_s": {k: round(v, 1) for k, v in self.mode_time.items()},
             "invasiones_total": alerts.invasions, "invasiones_por_estructura": dict(alerts.per_structure),

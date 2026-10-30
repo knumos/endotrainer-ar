@@ -3,6 +3,7 @@ import json, math, os, time
 from datetime import datetime
 import cv2
 import numpy as np
+from endotrainer import shared
 from endotrainer.core import drawing
 from endotrainer.core.alerts import AlertManager
 from endotrainer.core.anatomy import draw_structure
@@ -28,12 +29,12 @@ class State:
         self.steps = {k: 0 for k in self.modes}
         ui = cfg.get("ui", {})
         self.show_help = ui.get("show_help", True)
-        self.alpha = cfg.get("overlay", {}).get("alpha", 0.25)
+        self.alpha = cfg.get("overlay", {}).get("alpha", shared.data()["overlay"]["alpha"])
         self.use_pil = ui.get("use_pil_text", True)
         self.status_suffix = ui.get("status_suffix", "Cámara USB 30°")
         o = cfg.get("optic", {})
-        self.bevel, self.bevel_step = float(o.get("bevel_deg", 0)), float(o.get("bevel_step_deg", 15))
-        self.horizon_lock, self.bevel_offset = bool(o.get("horizon_lock", False)), float(o.get("bevel_offset", 0.1))
+        self.bevel, self.bevel_step = float(o.get("bevel_deg", 0)), float(o.get("bevel_step_deg", shared.data()["optic"]["bevel_step_deg"]))
+        self.horizon_lock, self.bevel_offset = bool(o.get("horizon_lock", False)), float(o.get("bevel_offset", shared.data()["optic"]["bevel_offset"]))
         t = cfg.get("tracking", {})
         self.markers = {k: {**DEFAULT_MARKERS.get(k, {}), **v} for k, v in (t.get("markers") or DEFAULT_MARKERS).items()}
         self.make_tracker = lambda: ColorMarkerTracker(self.markers, t.get("min_area", 80), t.get("trail_len", 40),
@@ -229,7 +230,7 @@ def run(cfg, camera_index=None, test=False):
         cv2.namedWindow(WINDOW); cv2.setMouseCallback(WINDOW, on_mouse)
     except cv2.error:
         print("[error] Sin soporte de ventana (OpenCV headless). Usa --render-all DIR."); return
-    print("=== Endotrainer AR v0.3 ===  (h = ayuda en pantalla; arrastra con el raton para simular la punta)")
+    print("=== Endotrainer AR v0.4 ===  (h = ayuda en pantalla; arrastra con el raton para simular la punta)")
     t_demo = time.time()
     while True:
         frame = cam.read()

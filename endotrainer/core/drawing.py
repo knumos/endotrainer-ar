@@ -30,6 +30,11 @@ PALETTE = {
     "texto2": (215, 215, 215),
 }
 REF_W, REF_H = 1280, 720
+try:  # colores compartidos con la version web
+    from endotrainer import shared as _shared
+    PALETTE.update({k: tuple(v) for k, v in _shared.data()["colors_rgb"].items()})
+except Exception:
+    pass
 FONT_DIR = os.path.join(os.path.dirname(__file__), "..", "assets", "fonts")
 _font_cache = {}
 

@@ -4,7 +4,8 @@ import math
 
 class AlertManager:
     def __init__(self, cfg=None):
-        c = cfg or {}
+        from endotrainer import shared
+        c = {**shared.data()["alerts"], **(cfg or {})}
         self.warn = float(c.get("warn_distance", 0.10))        # unidades normalizadas (escala con el frame)
         self.crit = float(c.get("critical_distance", 0.025))
         self.cooldown = float(c.get("cooldown_s", 1.5))

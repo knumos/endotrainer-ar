@@ -16,6 +16,31 @@ pip install -r requirements.txt
 
 La version modular parte de la geometria del original y la mejora (ver Changelog). El original no se modifica. `docs/legacy_rebuild_prototype.py` es una reconstruccion previa que se conserva solo como referencia.
 
+## Version web (iPad y escritorio) — `web/index.html`
+Una sola pagina autocontenida (sin dependencias ni internet): mismos modos 1-6, pasos, leyenda, alertas, choque, bisel 30°/horizonte, opacidad, tracking de dos manos, diseccion con el dedo y resumen de sesion descargable (JSON + PNG). Se dibuja con la misma geometria que Python (comprobado por tests).
+
+**Importante (camara en iPad):** Safari solo da acceso a la camara (getUserMedia) en paginas servidas por **HTTPS** o desde **localhost**. Si abres `index.html` desde la app Archivos (file://) la pagina funciona, pero lo normal es que la camara quede **bloqueada** y solo veas el modo Demo.
+
+Opciones para usarla con camara:
+1. **GitHub Pages** (recomendado): sube el repositorio a GitHub → Settings → Pages → rama `main`, carpeta `/ (root)`. Abre `https://<usuario>.github.io/<repo>/web/` en Safari del iPad. Opcional: Compartir → "Añadir a pantalla de inicio" para abrirla a pantalla completa.
+2. Cualquier hosting HTTPS (Netlify, servidor del hospital...) con la carpeta del proyecto.
+3. En un ordenador: `python -m http.server 8000` en la carpeta del proyecto y abrir `http://localhost:8000/web/` (localhost cuenta como seguro; desde otro dispositivo de la red NO, porque es http).
+
+Uso en iPad (horizontal):
+- Selector de camara: **Trasera**, **Frontal** o la camara USB-C/UVC conectada (iPadOS 17+ las lista por nombre tras dar permiso). "Demo" usa una imagen sintetica sin camara.
+- Botones grandes a la derecha: modo, ◀ b / n ▶ (pasos), Leyenda, bisel ±15° y Horizonte fijo, Opacidad, Tracking, "Dedo: Izq./Der." (que mano simula el dedo), Calibrar Izq./Der. (pulsa y luego toca el marcador en la imagen; se guarda en el iPad), ↺ Color (valores por defecto), Contadores 0, Sesion ⬇ (descarga JSON + PNG; en iPad van a Descargas de Archivos), ⛶ pantalla completa.
+- Arrastrar el dedo sobre la imagen = punta del instrumento (en el modo 6 retira la grasa).
+- En escritorio funcionan las mismas teclas que en Python (0-6, n, b, h, [, ], r, l, t, k, c, e, +/-).
+
+Datos compartidos: `shared/endotrainer_data.json` (anatomia, modos, pasos, leyendas, colores, umbrales, diseccion) es la **unica fuente** para Python y web. Tras editarlo: `python tools/build_web.py` (lo embebe en `web/index.html`; un test falla si se olvida). Si la web esta alojada por http(s) intenta leer `../shared/endotrainer_data.json` (o `?data=URL`) y, si no puede, usa la copia embebida. `config.yaml` queda para ajustes de cada maquina (camara, HSV, interfaz) y puede sobrescribir `alerts:`, `overlays:` o `colors_rgb:`.
+
+Limites de la web (honestos):
+- Tracking HSV simple sobre una imagen reducida (320 px de ancho): menos preciso que OpenCV y sensible a la luz; calibrar con buena iluminacion. Sin suavizado morfologico ni desenfoque como en Python.
+- Rendimiento depende del iPad: el tracking y el modo 6 son lo mas costoso (probado solo en Chrome headless de escritorio, **no en un iPad real**).
+- Los colores y el texto pueden diferir unos pixeles de Python (fuente del sistema en vez de DejaVu; textura de grasa con otro generador aleatorio; mascara de diseccion rasterizada en JS: diferencia < 1.5 % en "zona despejada").
+- iPad: un solo stream de camara; al pasar Safari a segundo plano la camara se pausa. No hay grabacion de video.
+- No hay modo offline instalable (PWA/service worker); "Añadir a pantalla de inicio" funciona pero necesita conexion para cargar la pagina si esta alojada.
+
 ## Controles (version modular)
 | Tecla / raton | Accion |
 |---|---|
@@ -44,7 +69,7 @@ Prototipo original: teclas 0-5, s, q/ESC (sin cambios).
 - Distancias en unidades normalizadas (1.0 = media altura del campo), por eso funcionan igual a cualquier resolucion.
 
 ## Pruebas
-`python -m unittest discover -s tests -t . -v` (hit-test = dibujo bajo cualquier bisel, escala y resolucion; alertas y enfriamiento; mascara de diseccion; tracking de dos manos; original intacto).
+`python -m unittest discover -s tests -t . -v` (incluye paridad web: build no obsoleto, mismos modos/estructuras, y geometria/hit-tests/alertas/diseccion JS = Python sobre los mismos puntos; necesita `node`, si no se omite. Tests JS solos: `node --test tests/js/core.test.js`. Capturas web headless: `node tools/web_screens.js out/web` con `playwright-core` y Chrome. hit-test = dibujo bajo cualquier bisel, escala y resolucion; alertas y enfriamiento; mascara de diseccion; tracking de dos manos; original intacto).
 `python main.py --test --render-all out/` genera todos los modos y demos (alerta, choque, bisel, diseccion, resumen de sesion).
 
 ## Estructura
@@ -52,7 +77,10 @@ Prototipo original: teclas 0-5, s, q/ESC (sin cambios).
 - `endotrainer/overlays/` un modulo por modo
 - `endotrainer/core/geometry.py`, `anatomy.py`, `alerts.py`, `session.py` transformacion unica, estructuras, alertas, sesiones
 - `endotrainer/tracking/` tracker HSV de dos manos
-- `tests/` pruebas headless
+- `shared/endotrainer_data.json` contenido compartido Python/web
+- `web/src/` fuentes web (core.js logica pura, app.js, style.css, template.html) → `web/index.html` con `tools/build_web.py`
+- `FEATURES.md` matriz de funciones Python vs web
+- `tests/` pruebas headless (Python y `tests/js/`)
 - `docs/` vistas previas, demos y referencia
 - `endotrainer/models3d/`, `endotrainer/assets/` placeholders
 
@@ -63,12 +91,16 @@ Prototipo original: teclas 0-5, s, q/ESC (sin cambios).
 4. Metricas para residentes: tiempo, longitud de trayectoria, entradas a zonas de peligro, precision de puntos de sutura, puntuacion y registro de sesiones.
 
 ## Codigo de colores (todos los modos)
-Verde = trayectoria / zona segura · Amarillo = objetivos (puntos, estaciones, margen) · Rojo = peligro / estructura critica · Azul = referencia (plataforma, campo) · Magenta = paso actual · Gris = completado. Editable en `config.yaml` (`colors_rgb`, en RGB).
+Verde = trayectoria / zona segura · Amarillo = objetivos (puntos, estaciones, margen) · Rojo = peligro / estructura critica · Azul = referencia (plataforma, campo) · Magenta = paso actual · Gris = completado. Editable en `shared/endotrainer_data.json` (`colors_rgb`, en RGB; afecta a Python y web) o por maquina en `config.yaml`.
 
 ## Contenido clinico a revisar
 La anatomia es **esquematica y aproximada** (posiciones, trayectos y grosores elegidos para la practica en box-trainer, no anatomia real ni a escala). Revisar: relaciones de ureter / vasos iliacos / nervio obturador en el modo pelvico y el 6; posiciones de AP, bronquio, recurrente y frenico en VATS; arco no-go de pared anterior en TAMIS; textos de los pasos.
 
 ## Changelog
+### 0.4.0
+- Version web para iPad/escritorio (`web/index.html`, autocontenida): paridad con 0.3 (ver `FEATURES.md`), camara por getUserMedia con selector trasera/frontal/USB-C, controles tactiles grandes, diseno horizontal, modo Demo.
+- Fuente unica de contenido `shared/endotrainer_data.json`; Python la carga (renders identicos pixel a pixel a 0.3.0). `config.yaml` solo ajustes de maquina.
+- Tests de paridad (build obsoleto, modos/estructuras, geometria/hit-tests/alertas/diseccion JS vs Python) y tests JS en node.
 ### 0.3.0
 - Tracking HSV de dos instrumentos (cian/verde) con suavizado, retencion breve, estelas, estado por mano y recorrido por mano; calibracion con clic (`k`).
 - Modelo anatomico compartido (`core/anatomy.py`): vasos, nervios, ureter, bronquio, ganglios, margenes y zonas en coordenadas normalizadas; dibujo y hit-test usan la misma transformacion (`core/geometry.py`).

@@ -6,10 +6,9 @@ import cv2
 import numpy as np
 from .base import InstrumentTracker, TipDetection
 
-DEFAULT_MARKERS = {
-    "izquierda": {"lower": [80, 120, 80], "upper": [100, 255, 255], "label": "Izq.", "color": "mano_izq"},
-    "derecha": {"lower": [45, 120, 80], "upper": [75, 255, 255], "label": "Der.", "color": "mano_der"},
-}
+from endotrainer import shared
+# valores por defecto compartidos con la web; config.yaml (tracking.markers) los sobrescribe por maquina
+DEFAULT_MARKERS = {k: dict(v) for k, v in shared.data()["markers_default"].items()}
 
 
 def hsv_from_sample(frame, x, y, k=7, dh=10, ds=70, dv=70):

@@ -1,0 +1,117 @@
+"""Paridad Python <-> Web: build no obsoleto, mismos modos/estructuras, y geometria/hit-tests identicos (via node)."""
+import json, os, re, shutil, subprocess, sys, tempfile, unittest
+import numpy as np
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+import build_web  # noqa: E402
+from endotrainer import shared  # noqa: E402
+from endotrainer.core.alerts import AlertManager  # noqa: E402
+from endotrainer.core.geometry import bevel_transform  # noqa: E402
+from endotrainer.overlays import build_modes  # noqa: E402
+
+NODE = shutil.which("node")
+
+
+def embedded_data():
+    html = open(build_web.OUT, encoding="utf-8").read()
+    m = re.search(r'<script id="endotrainer-data" type="application/json">(.*?)</script>', html, re.S)
+    return json.loads(m.group(1).replace("<\\/", "</"))
+
+
+class TestWebBuild(unittest.TestCase):
+    def test_build_not_stale(self):
+        self.assertTrue(os.path.exists(build_web.OUT), "falta web/index.html: python tools/build_web.py")
+        self.assertEqual(open(build_web.OUT, encoding="utf-8").read(), build_web.build(),
+                         "web/index.html desactualizado (fuentes o shared JSON cambiaron): python tools/build_web.py")
+
+    def test_embedded_json_equals_shared(self):
+        self.assertEqual(embedded_data(), shared.data())
+
+    def test_same_modes_and_structures(self):
+        web, py = embedded_data(), build_modes({})
+        self.assertEqual([(m["id"], m["name"]) for m in web["modes"]], [(k, ov.name) for k, ov in py.items()])
+        for m in web["modes"]:
+            raw = web["anatomy_sets"][m["anatomy_set"]] if "anatomy_set" in m else m.get("anatomy", [])
+            self.assertEqual([s["name"] for s in raw], [s.name for s in py[m["id"]].anatomy], m["name"])
+            self.assertEqual(m["legend"], [list(x) for x in py[m["id"]].legend])
+
+
+@unittest.skipIf(NODE is None, "node no instalado: se omite la paridad JS")
+class TestJsParity(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        rng = np.random.default_rng(3)
+        cls.configs = [dict(w=1280, h=720, bevel=0, lock=False, mode=2), dict(w=1024, h=768, bevel=45, lock=False, mode=4),
+                       dict(w=1920, h=1080, bevel=-30, lock=True, mode=5), dict(w=1180, h=820, bevel=90, lock=False, mode=3),
+                       dict(w=640, h=480, bevel=15, lock=False, mode=6), dict(w=1280, h=720, bevel=0, lock=False, mode=1)]
+        modes = build_modes({})
+        cases = {"data_path": shared.DATA_PATH, "transforms": []}
+        for c in cls.configs:
+            c["scale"] = modes[c["mode"]].scale
+            T = bevel_transform(c["w"], c["h"], c["bevel"], c["lock"], c["scale"], shared.data()["optic"]["bevel_offset"])
+            # puntos aleatorios + puntos sobre/cerca de cada estructura (donde importan los umbrales)
+            px = [[float(x), float(y)] for x, y in rng.uniform([0, 0], [c["w"], c["h"]], (40, 2))]
+            for s in modes[c["mode"]].anatomy:
+                for p in s.pts:
+                    for d in (0.0, 0.03, 0.08, 0.15):
+                        X, Y = T.to_px_f(p[0] + d, p[1] - d / 2); px.append([X, Y])
+            c["norm_pts"] = rng.uniform(-1.5, 1.5, (30, 2)).tolist(); c["px_pts"] = px
+            cases["transforms"].append({k: c[k] for k in ("w", "h", "bevel", "lock", "scale", "mode", "norm_pts", "px_pts")})
+            c["T"] = T
+        path = []
+        for row, y in enumerate(np.linspace(-0.38, 0.38, 7)):
+            xs = np.linspace(-0.15, 0.5, 14); xs = xs if row % 2 == 0 else xs[::-1]
+            path += [[float(x), float(y)] for x in xs]
+        cls.path = path[: int(len(path) * 0.7)]
+        cases["dissection_path"] = cls.path
+        f = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False); json.dump(cases, f); f.close()
+        out = subprocess.run([NODE, os.path.join(ROOT, "tools", "js_parity_runner.js"), f.name], capture_output=True, text=True, check=True)
+        os.unlink(f.name)
+        cls.js, cls.modes = json.loads(out.stdout), modes
+
+    def test_modes_and_structures_js(self):
+        self.assertEqual([tuple(x) for x in self.js["modes"]], [(k, ov.name) for k, ov in self.modes.items()])
+        for k, ov in self.modes.items():
+            self.assertEqual(self.js["structures"][str(k)], [s.name for s in ov.anatomy])
+
+    def test_transform_and_hit_tests(self):
+        for c, r in zip(self.configs, self.js["transforms"]):
+            T, structs = c["T"], self.modes[c["mode"]].anatomy
+            self.assertEqual([list(T.to_px(*p)) for p in c["norm_pts"]], r["to_px"], c)
+            np.testing.assert_allclose([T.to_norm(*p) for p in c["px_pts"]], r["to_norm"], atol=1e-9)
+            py = [[s.distance_px(p, T) for s in structs] for p in c["px_pts"]]
+            np.testing.assert_allclose(py, r["dist"], rtol=0, atol=1e-3,  # zona: cv2.pointPolygonTest en float32
+                                       err_msg=str({k: c[k] for k in ("w", "h", "bevel", "mode")}))
+            self.assertEqual([list(s.label_point(T)) for s in structs], r["labels"])
+            am = AlertManager({})
+            lv = []
+            for p in c["px_pts"]:
+                am.update({"izquierda": tuple(p), "derecha": None}, structs, T, 0.0); lv.append(am.levels); am.reset()
+            edge = [min((abs(d - t * T.u) for d in py[i] for t in (am.warn, am.crit)), default=1) < 1e-3 for i in range(len(lv))]
+            for i, (a, b) in enumerate(zip(lv, r["levels"])):
+                if edge[i]:   # justo en el umbral: float32 de OpenCV vs float64 de JS, no comparable
+                    continue
+                self.assertEqual(a, b, (c["mode"], c["bevel"], i, c["px_pts"][i], py[i], r["dist"][i], am.warn * T.u))
+
+    def test_dissection_metrics_close(self):
+        ov = build_modes({})[6]
+        from endotrainer.core.geometry import Transform
+        T = Transform(1280, 720)
+        for i, (x, y) in enumerate(self.path):
+            ov.update({"izquierda": T.to_px_f(x, y)}, T, 1000 + i * 0.25)
+        m_py, m_js = ov.metrics(1000 + len(self.path) * 0.25), self.js["dissection"]["metrics"]
+        self.assertAlmostEqual(m_py["zona_objetivo_despejada_pct"], m_js["zona_objetivo_despejada_pct"], delta=1.5)
+        self.assertEqual(m_py["ganglios_expuestos"], m_js["ganglios_expuestos"])
+        self.assertEqual(m_py["ganglios_total"], m_js["ganglios_total"])
+        self.assertAlmostEqual(m_py["tiempo_s"], m_js["tiempo_s"], delta=0.01)
+        for s in ov.anatomy:
+            self.assertAlmostEqual(ov.exposure(s), self.js["dissection"]["exposure"][s.name], delta=0.05, msg=s.name)
+
+    def test_js_unit_tests(self):
+        r = subprocess.run([NODE, "--test", os.path.join(ROOT, "tests", "js", "core.test.js")], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout[-2000:])
+
+
+if __name__ == "__main__":
+    unittest.main()

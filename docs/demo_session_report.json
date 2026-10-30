@@ -1,6 +1,7 @@
 {
-  "version": "0.3.0",
-  "fecha": "2026-10-30T16:40:49",
+  "version": "0.4.0",
+  "plataforma": "python",
+  "fecha": "2026-10-30T17:09:26",
   "modo_final": "Disección linfática",
   "duracion_s": 17.2,
   "tiempo_por_modo_s": {

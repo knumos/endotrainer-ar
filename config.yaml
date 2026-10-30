@@ -7,38 +7,17 @@ camera:
   max_failures: 15
   reopen_interval_s: 2.0
 start_mode: 0
+# Contenido compartido (anatomia, modos, pasos, colores, umbrales de alerta, diseccion): shared/endotrainer_data.json
+# Aqui solo ajustes de esta maquina; se puede sobrescribir alerts:/overlays:/colors_rgb: si hace falta.
 overlay:
   alpha: 0.25           # opacidad de rellenos (teclas +/-); las estructuras usan ~2.6x
 ui:
   show_help: true
   use_pil_text: true
   status_suffix: "Cámara USB 30°"
-optic:                  # optica de 30 grados
+optic:                  # optica de 30 grados (paso y desplazamiento por defecto en shared/endotrainer_data.json)
   bevel_deg: 0          # posicion inicial del bisel ([ y ] cambian, r resetea)
-  bevel_step_deg: 15
   horizon_lock: false   # l: contra-rota el video para mantener el horizonte
-  bevel_offset: 0.10    # desplazamiento del centro del campo al girar el bisel (unidades normalizadas)
-colors_rgb:
-  trayectoria: [40, 220, 90]
-  objetivo: [255, 210, 0]
-  peligro: [240, 40, 40]
-  referencia: [60, 170, 255]
-  siguiente: [255, 0, 220]
-  hecho: [150, 150, 150]
-alerts:                 # distancias en unidades normalizadas (1.0 = media altura del campo)
-  warn_distance: 0.10   # aviso (amarillo)
-  critical_distance: 0.025  # invasion (rojo, cuenta)
-  cooldown_s: 1.5       # tiempo minimo entre conteos de la misma estructura/mano
-  collision_ratio: 0.06 # choque si las puntas estan a < 6 % del lado corto del frame (solo modos con collision)
-overlays:
-  anastomosis:
-    needle_points: 8
-  uniportal:
-    scale: 0.82         # campo mas estrecho por el puerto unico
-  dissection:
-    dissection_radius: 0.06   # radio de diseccion de la punta (unidades normalizadas)
-    fat_opacity: 0.75   # <1 para que el instrumento real siga viendose
-    show_hidden_outline: false  # true = contorno rojo tenue de estructuras criticas bajo la grasa
 tracking:
   enabled: true         # tecla 't'
   min_area: 80

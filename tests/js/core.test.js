@@ -1,0 +1,42 @@
+/* Tests unitarios de la logica web:  node --test tests/js */
+const test = require("node:test"), assert = require("node:assert");
+const C = require("../../web/src/core.js");
+const data = require("../../shared/endotrainer_data.json");
+
+test("to_px / to_norm son inversas con bisel y escala", () => {
+  const T = C.bevelTransform(1024, 768, 45, false, 0.82, 0.1);
+  const [x, y] = T.toNorm(...T.toPxF(0.3, -0.4));
+  assert.ok(Math.abs(x - 0.3) < 1e-9 && Math.abs(y + 0.4) < 1e-9);
+});
+test("reloj del bisel como Python", () => {
+  assert.equal(C.bevelClock(0), "12:00"); assert.equal(C.bevelClock(45), "1:30"); assert.equal(C.bevelClock(-15), "11:30"); assert.equal(C.bevelClock(360), "12:00");
+});
+test("alerta critica cuenta una vez y respeta el enfriamiento", () => {
+  const T = new C.Transform(1280, 720), s = C.structuresFor(data, 2), am = new C.AlertManager(data.alerts);
+  const ure = s.find((x) => x.kind === "ureter"), p = T.toPx(...ure.pts[3]), far = [5, 5];
+  am.update({ izquierda: p }, s, T, 0); am.update({ izquierda: p }, s, T, 0.1);
+  assert.equal(am.invasions, 1);
+  am.update({ izquierda: far }, s, T, 0.2); am.update({ izquierda: p }, s, T, 0.5); assert.equal(am.invasions, 1);   // enfriamiento
+  am.update({ izquierda: far }, s, T, 2.0); am.update({ izquierda: p }, s, T, 2.2); assert.equal(am.invasions, 2);
+});
+test("choque de instrumentos solo en modos con colision", () => {
+  const T = new C.Transform(1280, 720), am = new C.AlertManager(data.alerts);
+  am.update({ izquierda: [600, 400], derecha: [620, 405] }, [], T, 0, true); assert.equal(am.collisions, 1);
+  am.update({ izquierda: [600, 400], derecha: [620, 405] }, [], T, 1, false); assert.equal(am.collisions, 1);
+});
+test("tracker HSV encuentra un marcador cian y uno verde", () => {
+  const w = 64, h = 36, px = new Uint8ClampedArray(w * h * 4);
+  for (let i = 0; i < w * h; i++) px.set([90, 50, 40, 255], i * 4);
+  const dot = (cx, cy, c) => { for (let y = cy - 3; y <= cy + 3; y++) for (let x = cx - 3; x <= cx + 3; x++) px.set([...c, 255], (y * w + x) * 4); };
+  dot(10, 10, [0, 255, 255]); dot(50, 20, [0, 255, 0]);
+  const t = new C.ColorTracker(data.markers_default, { min_area: 80, smoothing: 0 });
+  const tips = t.update(px, w, h, 4);
+  assert.deepEqual(tips.izquierda, [42, 42]); assert.deepEqual(tips.derecha, [202, 82]);
+});
+test("calibracion HSV desde una muestra", () => {
+  const px = new Uint8ClampedArray(15 * 15 * 4); for (let i = 0; i < 225; i++) px.set([0, 255, 255, 255], i * 4);
+  const r = C.hsvFromSample(px, 15, 15, 7, 7); assert.deepEqual(r.lower, [80, 185, 185]); assert.deepEqual(r.upper, [100, 255, 255]);
+});
+test("todos los modos tienen titulo, leyenda y pasos", () => {
+  for (const m of data.modes) { assert.ok(m.title && m.legend.length); assert.ok(C.nSteps(m) > 0, m.name); }
+});
