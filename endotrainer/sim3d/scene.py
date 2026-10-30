@@ -52,24 +52,17 @@ class Scene:
         # huecos de las estructuras (vasos, nervio, ureter, ligamento): cuerpos cinematicos
         keep = np.ones(len(T), bool)
         self.structures = []
+        near = np.zeros(len(T), np.int32)
         for s in cfg["structures"]:
-            keep &= poly_dist(cent, s["pts"]) > s["radius"] * 1.05
+            d = poly_dist(cent, s["pts"])
+            keep &= d > s["radius"] * 1.05
+            near += d < s["radius"] + 0.5 * self.spacing
             self.structures.append({**s, "pts": np.asarray(s["pts"], float)})
+        # grasa atrapada entre 2+ estructuras casi en contacto (hueco < media celda): el choque la aplasta y voltea tets
+        keep &= near < 2
         T = T[keep]; cube = cube[keep]
         # proyectar a la superficie de cada estructura los vertices que quedaron dentro (pared lisa del hueco)
-        proj = np.zeros(len(self.X), bool)
-        for st in self.structures:
-            P = st["pts"]
-            for _ in range(2):
-                best = None
-                for i in range(len(P) - 1):
-                    d, t = seg_dist(self.X, P[i], P[i + 1])
-                    q = P[i] + t[:, None] * (P[i + 1] - P[i])
-                    best = (d, q) if best is None else (np.where(d < best[0], d, best[0]), np.where((d < best[0])[:, None], q, best[1]))
-                d, q = best; inside = d < st["radius"]
-                dirv = self.X[inside] - q[inside]; L = np.linalg.norm(dirv, axis=1, keepdims=True)
-                dirv = np.where(L > 1e-9, dirv / np.maximum(L, 1e-12), np.array([0, 0, 1.0]))
-                self.X[inside] = q[inside] + dirv * st["radius"]; proj |= inside
+        proj = self._project_out()
         P = self.X[T]; nominal = np.prod(np.asarray(cfg["field_m"]) / np.array([nx, ny])) * cfg["fat_thickness_m"] / nz / 5
         vol = np.abs(np.linalg.det(np.stack([P[:, 1] - P[:, 0], P[:, 2] - P[:, 0], P[:, 3] - P[:, 0]], -1))) / 6
         ok = vol > 0.15 * nominal * 0.75
@@ -139,6 +132,23 @@ class Scene:
         order = live[np.argsort(self.cube_class[live], kind="stable")]
         cnt = np.bincount(self.cube_class[order], minlength=8)
         self.blocks = {"cube_tets": ct[order], "starts": np.concatenate([[0], np.cumsum(cnt)]).astype(np.int32)}
+
+    def _project_out(self):
+        """Vertices dentro de una estructura -> a su superficie (pared lisa del hueco). Devuelve la mascara."""
+        proj = np.zeros(len(self.X), bool)
+        for st in self.structures:
+            P = st["pts"]
+            for _ in range(2):
+                best = None
+                for i in range(len(P) - 1):
+                    d, t = seg_dist(self.X, P[i], P[i + 1])
+                    q = P[i] + t[:, None] * (P[i + 1] - P[i])
+                    best = (d, q) if best is None else (np.where(d < best[0], d, best[0]), np.where((d < best[0])[:, None], q, best[1]))
+                d, q = best; inside = d < st["radius"]
+                dirv = self.X[inside] - q[inside]; L = np.linalg.norm(dirv, axis=1, keepdims=True)
+                dirv = np.where(L > 1e-9, dirv / np.maximum(L, 1e-12), np.array([0, 0, 1.0]))
+                self.X[inside] = q[inside] + dirv * st["radius"]; proj |= inside
+        return proj
 
     def _Ds(self, X):
         P = X[self.T]

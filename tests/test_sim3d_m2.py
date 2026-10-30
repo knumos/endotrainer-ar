@@ -172,3 +172,23 @@ class TestRectoTubular(unittest.TestCase):
         near = np.linalg.norm(X0[:, :2] - les[:2], axis=1) < 0.02
         self.assertLess(np.percentile(d, 95), 0.01)                        # igual que la losa plana (~7 mm, bordes libres)
         self.assertLess(np.median(d[near]), 0.0025)                        # zona de la lesion: no se aplana ni colapsa
+
+
+
+class TestMallaUniones(unittest.TestCase):
+    def test_arranque_sin_inversiones_ivor_alta(self):
+        """ivor_abdominal alta: un tet atrapado entre aorta, pilar dcho. y v. coronaria se volteaba al arrancar (J -1,9)."""
+        try:
+            import numpy as np
+            from endotrainer.sim3d import backend
+            backend.init(["cpu"], verbose=False)
+            from endotrainer.sim3d.scene import Scene
+            from endotrainer.sim3d.xpbd import XPBDSolver
+            from endotrainer.sim3d.app3d import proc_cfg
+        except Exception as e:
+            self.skipTest(str(e))
+        g = proc_cfg("ivor_abdominal"); sc = Scene(g, "alta"); s = XPBDSolver(sc, g); w = 9.0
+        for _ in range(12):
+            s.step(g["dt"], g["presets"]["alta"]["substeps"]); P = s.positions()[sc.T]
+            w = min(w, float((np.linalg.det(np.stack([P[:, k] - P[:, 0] for k in (1, 2, 3)], -1)) / 6 / sc.vol).min()))
+        self.assertGreater(w, 0.0)
