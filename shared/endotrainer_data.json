@@ -2439,6 +2439,11 @@
     "cinch_mps": 0.004,
     "single_first_slip_frac": 0.35,
     "secure_throws": 3,
+    "close_frac": 1.0,
+    "residual_m": 0.0005,
+    "close_s": 1.0,
+    "close_sigma_rad": 0.6,
+    "close_floor": 0.35,
     "default_throws": [
      2,
      1,

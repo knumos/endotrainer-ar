@@ -126,6 +126,8 @@ class Anastomosis3D:
 
     # ------------------------------------------------------------------ estado
     def reset(self):
+        self.solver.x0.from_numpy(self.scene.X.astype(np.float32)); self._x0_shift = 0.0
+        self.solver.home.from_numpy(np.asarray(self.scene.home_k, np.float32)); self.__dict__.pop("_w_close", None)
         self.solver.reset(); self.t = 0.0
         self.grab = {}; self.sim_ms = []; self.events = []; self.banner = None; self.banner_until = 0.0
         self.smoke = np.zeros((0, 7), np.float32); self.alert_levels = {}; self.jaw = {}
@@ -255,6 +257,7 @@ class Anastomosis3D:
                 tips[h] = p; tr[h] = 0.001
             self.jaw[hand] = jaw
         self._thread_forces(now)
+        self._knot_close()
         t0 = time.perf_counter()
         self.solver.step(dt, self.substeps, tips, tr)
         self.sim_ms.append((time.perf_counter() - t0) * 1000)
@@ -302,6 +305,7 @@ class Anastomosis3D:
         if self.knot is not None or len(self.stitches) < 1 or self.pending_A is not None or self.cur is not None:
             self._banner("Nudo: completa antes un punto (A y B)", now, 1.2); return False
         throws = list(throws or k["default_throws"])
+        self.__dict__.pop("_w_close", None)
         self.knot = {"throws": throws, "phase": "cierre", "t0": now, "aposicion_antes_mm": round(self.apposition_mm(), 2)}
         self.pulling = {}
         self._event("nudo_inicio", now, lazos=throws)
@@ -318,10 +322,39 @@ class Anastomosis3D:
                 if kn["throws"][0] < 2:      # primer lazo simple: desliza antes del segundo lazo
                     self.rest_len += max(0.0, L - L0) * (1 - k["single_first_slip_frac"])
                     self._event("nudo_deslizado", now); self._banner("EL PRIMER LAZO SIMPLE HA DESLIZADO (usa lazo doble)", now, 2.0)
+                # el nudo fija los bordes: objetivo de cierre = separacion actual - residual (menos si el 1er lazo deslizo)
+                frac = k.get("close_frac", 0.9) * (1 - k["single_first_slip_frac"] if kn["throws"][0] < 2 else 1.0)
+                kn["cierre_obj_m"] = max(0.0, (self.apposition_mm() / 1000 - k.get("residual_m", 0.0005)) * frac)
+                kn["t_lock"] = now; kn["separacion_en_puntos_antes_mm"] = self.stitch_gap_mm()
                 seg = len(kn["throws"]) >= k["secure_throws"]
                 kn["seguro"] = bool(seg); kn["aposicion_despues_mm"] = round(self.apposition_mm(), 2)
                 self._event("nudo", now, lazos=kn["throws"], seguro=seg, tension_N=round(T, 2))
                 self._banner(("Nudo seguro " if seg else "NUDO INSEGURO ") + "-".join(map(str, kn["throws"])), now, 1.5)
+
+    def _knot_close(self):
+        """Aproximacion de bordes tras el nudo: la forma de reposo (x0, a la que tira el soporte home_k) de cada cabo se
+        desplaza hacia la linea de sutura, con peso axial (0 en el extremo sujeto, 1 en el borde) y angular (maximo en
+        los puntos dados). Rampa de ~1 s para estabilidad. APROXIMADO (cierre geometrico, no friccion del nudo)."""
+        kn = self.knot
+        if not kn or "cierre_obj_m" not in kn or not self.stitches:
+            return
+        k = self.a["knot"]; ramp = min(1.0, (self.t - kn["t_lock"]) / k.get("close_s", 1.0))
+        c = kn["cierre_obj_m"] * ramp
+        if abs(c - self._x0_shift) < 2e-5:
+            return
+        sc = self.scene
+        if not hasattr(self, "_w_close"):
+            th = np.array([st["A"]["theta"] for st in self.stitches] + [st["B"]["theta"] for st in self.stitches])
+            d = np.abs((sc.theta_of_v[:, None] - th[None] + np.pi) % (2 * np.pi) - np.pi).min(1)
+            w_th = np.maximum(k.get("close_floor", 0.35), np.exp(-(d / k.get("close_sigma_rad", 0.6)) ** 2))
+            w_ax = (sc.j_of_v / sc.nl) ** 2
+            sign = np.where(sc.tube_of_v == 0, 1.0, -1.0)
+            self._w_close = (sign * w_th * w_ax)[:, None] * np.array([[1.0, 0, 0]])
+            # el nudo sujeta los bordes: soporte mas rigido cerca de los puntos (pin suave)
+            wpin = (w_th * w_ax ** 2).astype(np.float32)
+            self.solver.home.from_numpy(np.maximum(sc.home_k, k.get("pin_home", 0.05) * wpin).astype(np.float32))
+        X0 = sc.X + self._w_close * (c / 2)
+        self.solver.x0.from_numpy(X0.astype(np.float32)); self._x0_shift = c
 
     def _anchor_pos(self, an, x=None):
         x = self.positions() if x is None else x
@@ -461,6 +494,11 @@ class Anastomosis3D:
         lab = self.a["mesentery"].get("label", "Borde mesentérico")
         s.append(f"{lab}: " + ("cerrado" if self.mesenteric_closed() else "SIN CERRAR (zona de riesgo de fuga)") + f" · segmento {self.scene.segment}, pared {self.scene.wall * 1000:.1f} mm")
         s.append(f"superficiales {self.shallow} · pared post. {self.back_wall} · cortes por tensión {self.cheese}")
+        if self.knot:
+            g = self.stitch_gap_mm()
+            s.append(f"Nudo {'-'.join(map(str, self.knot['throws']))}: {self.knot['phase']}"
+                     + ("" if "seguro" not in self.knot else (" · SEGURO" if self.knot["seguro"] else " · INSEGURO"))
+                     + ("" if g is None else f" · bordes en los puntos {g:.1f} mm"))
         return s
 
     def apposition_mm(self):
@@ -469,6 +507,18 @@ class Anastomosis3D:
         top = (sc.j_of_v == sc.nl) & (np.sin(sc.theta_of_v) > 0.3) & (sc.k_of_v == sc.nr)
         a = x[top & (sc.tube_of_v == 0)][:, 0].mean(); b = x[top & (sc.tube_of_v == 1)][:, 0].mean()
         return float((b - a) * 1000)
+
+    def stitch_gap_mm(self):
+        """Separacion media de los bordes (mm) justo en los angulos de los puntos dados (lo que cierra el nudo)."""
+        if not self.stitches:
+            return None
+        x = self.positions(); sc = self.scene; g = []
+        for st in self.stitches:
+            d = np.abs((sc.theta_of_v - st["A"]["theta"] + np.pi) % (2 * np.pi) - np.pi)
+            m = (sc.j_of_v == sc.nl) & (sc.k_of_v == sc.nr) & (d < 0.2)
+            if (m & (sc.tube_of_v == 0)).any() and (m & (sc.tube_of_v == 1)).any():
+                g.append(x[m & (sc.tube_of_v == 1)][:, 0].mean() - x[m & (sc.tube_of_v == 0)][:, 0].mean())
+        return round(float(np.mean(g)) * 1000, 2) if g else None
 
     def classify(self, T):
         a = self.a
@@ -495,5 +545,6 @@ class Anastomosis3D:
                 "borde_mesenterico_cerrado": bool(self.mesenteric_closed()),
                 "hilo_roto": self.thread_broken, "superficiales": self.shallow, "pared_posterior": self.back_wall, "cortes_por_tension": self.cheese,
                 "cabo_equivocado": self.wrong_side,
-                "nudo": None if self.knot is None else {k: v for k, v in self.knot.items() if k != "t0"}, "sim_ms_medio": round(float(ms.mean()), 2),
+                "nudo": None if self.knot is None else {**{k: v for k, v in self.knot.items() if k not in ("t0", "t_lock", "cierre_obj_m")},
+                                                        **({"aposicion_despues_mm": round(self.apposition_mm(), 2), "separacion_en_puntos_mm": self.stitch_gap_mm()} if "t_lock" in self.knot else {})}, "sim_ms_medio": round(float(ms.mean()), 2),
                 "sim_ms_p95": round(float(np.percentile(ms, 95)), 2), "eventos": self.events[-50:]}

@@ -76,6 +76,9 @@ class TestNudoYPuerto(unittest.TestCase):
         k = A.report(); k = k.get("anastomosis_3d", k)["nudo"]
         self.assertEqual(k["phase"], "bloqueado"); self.assertTrue(k["seguro"])
         self.assertGreater(k["tension_cierre_N"], 0.5)
+        # el nudo aproxima los bordes en los puntos (antes ~7.5 mm de separacion)
+        self.assertLess(k["separacion_en_puntos_mm"], 0.5 * k["separacion_en_puntos_antes_mm"])
+        self.assertTrue(np.isfinite(A.positions()).all())
 
     def test_choque_ejes(self):
         S = app3d.Sim3D(640, 360, "baja", "cpu", verbose=False, procedure="uniportal")
