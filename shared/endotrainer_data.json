@@ -2499,7 +2499,20 @@
       0.4,
       4.5,
       0.8
-     ]
+     ],
+     "colors": {
+      "_nota": "Colon: serosa mas palida/amarillenta que el intestino delgado (grasa subserosa).",
+      "serosa": [
+       0.85,
+       0.68,
+       0.52
+      ],
+      "mucosa": [
+       0.7,
+       0.34,
+       0.32
+      ]
+     }
     },
     "hints": [
      "Pared más gruesa (2,5 mm): asegura bocados transmurales.",
@@ -2943,7 +2956,38 @@
       0.9
      ],
      "_fuentes": "PDS/Prolene 3-0 doble aguja, continua, pared posterior primero (Gonzalez-Rivas 2016; Bolufer 2020). pullthrough 8 N APROXIMADO, no verificado.",
-     "gap_m": 0.004
+     "gap_m": 0.004,
+     "colors": {
+      "_nota": "Bronquio: anillos de cartilago blanquecinos (anterior/lateral), pared membranosa posterior rosada, mucosa respiratoria palida.",
+      "serosa": [
+       0.86,
+       0.74,
+       0.68
+      ],
+      "mucosa": [
+       0.86,
+       0.6,
+       0.58
+      ],
+      "corte": [
+       0.85,
+       0.35,
+       0.35
+      ],
+      "cartilago": [
+       0.95,
+       0.93,
+       0.86
+      ],
+      "membranosa": [
+       0.78,
+       0.5,
+       0.5
+      ],
+      "membranosa_centro_deg": 180,
+      "membranosa_arco_deg": 110,
+      "anillo_paso_j": 2
+     }
     },
     "virtual_scope": {
      "trocar": [

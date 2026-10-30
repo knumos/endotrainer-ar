@@ -158,7 +158,15 @@ class Anastomosis3D:
     def vertex_colors(self):
         k = self.scene.k_of_v / max(self.scene.nr, 1)
         ser = np.array(self.a["colors"]["serosa"], np.float32); muc = np.array(self.a["colors"]["mucosa"], np.float32)
-        c = muc[None] * (1 - k[:, None]) + ser[None] * k[:, None]
+        C = self.a["colors"]
+        if "cartilago" in C:      # bronquio: anillos cartilaginosos (cara anterior/lateral) y pared membranosa posterior
+            th = np.mod(self.scene.theta_of_v, 2 * np.pi)
+            memb = np.abs(np.angle(np.exp(1j * (th - np.radians(C.get("membranosa_centro_deg", 180)))))) < np.radians(C.get("membranosa_arco_deg", 110)) / 2
+            ring = (self.scene.j_of_v // max(int(C.get("anillo_paso_j", 2)), 1)) % 2 == 0
+            out = np.where(memb[:, None], np.array(C["membranosa"], np.float32)[None],
+                           np.where(ring[:, None], np.array(C["cartilago"], np.float32)[None], ser[None]))
+            ser = out
+        c = muc[None] * (1 - k[:, None]) + (ser if ser.ndim == 2 else ser[None]) * k[:, None]
         cut = self.scene.j_of_v == self.scene.nl          # borde de corte: rojo vivo
         c[cut] = np.array(self.a["colors"]["corte"], np.float32)
         return c.astype(np.float32)

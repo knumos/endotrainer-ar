@@ -144,3 +144,16 @@ class TestMargen30(unittest.TestCase):
             out.append(T.excision_report()["margen_lateral_min_mm"])
         self.assertIsNotNone(out[0]); self.assertAlmostEqual(out[0], out[1], delta=1.0)
         self.assertGreater(out[0], 8.0)
+
+
+class TestColoresTejido(unittest.TestCase):
+    def test_bronquio_distinto_de_intestino(self):
+        from endotrainer.sim3d.bowel import Anastomosis3D as BowelSim
+        cb = app3d.proc_cfg("uniportal"); ci = app3d.proc_cfg("anastomosis")
+        B = BowelSim(cb, "baja"); I = BowelSim(ci, "baja")
+        cB = B.vertex_colors(); cI = I.vertex_colors()
+        ext = B.scene.k_of_v == B.scene.nr
+        cart = np.array(cb["anastomosis"]["colors"]["cartilago"]); memb = np.array(cb["anastomosis"]["colors"]["membranosa"])
+        self.assertTrue(np.isclose(cB[ext], cart, atol=1e-3).all(1).any())     # anillos
+        self.assertTrue(np.isclose(cB[ext], memb, atol=1e-3).all(1).any())     # pared membranosa
+        self.assertFalse(np.isclose(cI, cart, atol=1e-3).all(1).any())         # el intestino no tiene cartilago
