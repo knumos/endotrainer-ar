@@ -1,5 +1,5 @@
 {
- "version": "0.8.0",
+ "version": "0.9.0",
  "_nota": "Fuente UNICA de contenido compartido (Python + Web). Coordenadas normalizadas: origen centro, 1.0 = media altura (360 px a 1280x720), y hacia abajo. Contenido clinico APROXIMADO, pendiente de revision.",
  "reference": {
   "width": 1280,
@@ -1577,6 +1577,364 @@
     196,
     90
    ]
+  }
+ },
+ "sim3d_gpu": {
+  "_nota": "Simulador 3D Python (principal). Unidades SI (m, Pa, kg/m3). Anatomia y propiedades APROXIMADAS para entrenamiento, ver docs/REFERENCES.md. Campo = pared pelvica izquierda vista desde el laparoscopio; x craneal->caudal, y lateral->medial, z hacia la camara.",
+  "backend_order": [
+   "cuda",
+   "vulkan",
+   "cpu"
+  ],
+  "field_m": [
+   0.1,
+   0.07
+  ],
+  "fat_thickness_m": 0.022,
+  "presets": {
+   "ultra": {
+    "grid": [
+     56,
+     40,
+     12
+    ],
+    "substeps": 24,
+    "_nota": "RTX 3070+ / CUDA"
+   },
+   "alta": {
+    "grid": [
+     44,
+     32,
+     10
+    ],
+    "substeps": 20,
+    "_nota": "GPU NVIDIA media (CUDA) o Vulkan"
+   },
+   "media": {
+    "grid": [
+     30,
+     22,
+     7
+    ],
+    "substeps": 14,
+    "_nota": ">=10k tets; GPU integrada / Vulkan"
+   },
+   "baja": {
+    "grid": [
+     16,
+     12,
+     4
+    ],
+    "substeps": 10,
+    "_nota": "fallback CPU"
+   },
+   "test": {
+    "grid": [
+     10,
+     8,
+     3
+    ],
+    "substeps": 6,
+    "_nota": "pruebas deterministas"
+   }
+  },
+  "auto_preset": {
+   "cuda": "ultra",
+   "vulkan": "alta",
+   "metal": "media",
+   "cpu": "baja"
+  },
+  "budget_sim_ms": 7.0,
+  "min_substeps": 4,
+  "dt": 0.016666,
+  "gravity": -9.81,
+  "damping": 0.985,
+  "materials": {
+   "grasa": {
+    "E": 3000.0,
+    "nu": 0.45,
+    "rho": 920.0
+   },
+   "ganglio": {
+    "E": 20000.0,
+    "nu": 0.45,
+    "rho": 1050.0
+   },
+   "_vasos_nervio": "arteria ~1 MPa, vena ~0.3 MPa, nervio ~2-10 MPa, ureter ~1-3 MPa: >100x la grasa -> modelados como cuerpos cinematicos (rigidos) con colision"
+  },
+  "structures": [
+   {
+    "name": "A. iliaca externa",
+    "kind": "arteria",
+    "critical": true,
+    "radius": 0.0038,
+    "pts": [
+     [
+      0.0,
+      0.012,
+      0.01
+     ],
+     [
+      0.05,
+      0.016,
+      0.01
+     ],
+     [
+      0.1,
+      0.022,
+      0.009
+     ]
+    ]
+   },
+   {
+    "name": "V. iliaca externa",
+    "kind": "vena",
+    "critical": true,
+    "radius": 0.006,
+    "pts": [
+     [
+      0.0,
+      0.026,
+      0.007
+     ],
+     [
+      0.05,
+      0.03,
+      0.007
+     ],
+     [
+      0.1,
+      0.036,
+      0.006
+     ]
+    ]
+   },
+   {
+    "name": "N. obturador",
+    "kind": "nervio",
+    "critical": true,
+    "radius": 0.0015,
+    "pts": [
+     [
+      0.0,
+      0.044,
+      0.003
+     ],
+     [
+      0.05,
+      0.046,
+      0.0025
+     ],
+     [
+      0.1,
+      0.05,
+      0.002
+     ]
+    ]
+   },
+   {
+    "name": "Ureter",
+    "kind": "ureter",
+    "critical": true,
+    "radius": 0.0022,
+    "pts": [
+     [
+      0.0,
+      0.06,
+      0.006
+     ],
+     [
+      0.03,
+      0.063,
+      0.007
+     ],
+     [
+      0.06,
+      0.068,
+      0.008
+     ]
+    ]
+   },
+   {
+    "name": "Lig. umbilical medial",
+    "kind": "ligamento",
+    "critical": false,
+    "radius": 0.0025,
+    "pts": [
+     [
+      0.035,
+      0.069,
+      0.01
+     ],
+     [
+      0.07,
+      0.064,
+      0.011
+     ],
+     [
+      0.1,
+      0.06,
+      0.012
+     ]
+    ]
+   }
+  ],
+  "nodes": [
+   {
+    "name": "Ganglio obturador 1",
+    "c": [
+     0.035,
+     0.042,
+     0.01
+    ],
+    "r": 0.0045
+   },
+   {
+    "name": "Ganglio obturador 2",
+    "c": [
+     0.06,
+     0.046,
+     0.009
+    ],
+    "r": 0.004
+   },
+   {
+    "name": "Ganglio iliaco ext.",
+    "c": [
+     0.075,
+     0.02,
+     0.016
+    ],
+    "r": 0.0035
+   }
+  ],
+  "pinned": "bottom",
+  "grasp": {
+   "radius": 0.004,
+   "max_particles": 24,
+   "lift_m": 0.008,
+   "lift_time": 0.8
+  },
+  "tear": {
+   "stretch": 1.75,
+   "warn_stretch": 1.45,
+   "radius": 0.004,
+   "near_structure_m": 0.006,
+   "hold_s": 0.15
+  },
+  "clear": {
+   "tool": "pinza_abierta+energia",
+   "radius_open": 0.0035,
+   "radius_cautery": 0.003,
+   "interval_s": 0.05,
+   "require_jaw": "open",
+   "thermal_spread_m": 0.003
+  },
+  "node_exposed_fraction": 0.6,
+  "bleed": {
+   "grow_s": 3.0,
+   "radius_m": 0.007
+  },
+  "smoke": {
+   "rate": 120,
+   "life_s": 1.6,
+   "max": 600
+  },
+  "aruco": {
+   "dict": "DICT_4X4_50",
+   "ids": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "marker_mm": 25,
+   "sheet_mm": [
+    150,
+    100
+   ],
+   "_nota": "centros de los marcadores en las esquinas de un rectangulo de sheet_mm; el campo quirurgico se centra en la hoja"
+  },
+  "camera": {
+   "hfov_deg": 70,
+   "optic_deg": 30
+  },
+  "render": {
+   "vignette": 0.55,
+   "fisheye_k": -0.18,
+   "dof_focus_m": 0.17,
+   "dof_strength": 0.35,
+   "light_power": 1.8,
+   "spec_rough": 0.28
+  },
+  "colors": {
+   "grasa": [
+    0.93,
+    0.76,
+    0.38
+   ],
+   "ganglio": [
+    0.8,
+    0.52,
+    0.42
+   ],
+   "arteria": [
+    0.86,
+    0.52,
+    0.5
+   ],
+   "vena": [
+    0.36,
+    0.22,
+    0.42
+   ],
+   "nervio": [
+    0.95,
+    0.92,
+    0.8
+   ],
+   "ureter": [
+    0.9,
+    0.78,
+    0.7
+   ],
+   "ligamento": [
+    0.92,
+    0.88,
+    0.84
+   ]
+  },
+  "alerts": {
+   "warn_m": 0.005,
+   "crit_m": 0.002,
+   "cooldown_s": 1.5
+  },
+  "virtual_scope": {
+   "trocar": [
+    0.05,
+    -0.09,
+    0.16
+   ],
+   "aim": [
+    0.05,
+    -0.065,
+    -0.02
+   ],
+   "optic_deg": 30,
+   "phi_deg": 180,
+   "roll_deg": 0,
+   "trocars_tools": {
+    "izquierda": [
+     0.0,
+     -0.06,
+     0.11
+    ],
+    "derecha": [
+     0.1,
+     -0.06,
+     0.11
+    ]
+   }
   }
  }
 }

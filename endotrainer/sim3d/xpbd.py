@@ -1,0 +1,145 @@
+"""Solver XPBD de tejido blando tetraedrico en Taichi (GPU/CPU).
+Material neo-Hookeano estable como dos restricciones por tet (Macklin & Muller 2021): desviadora C_D=||F||_F
+(compliance 1/(mu V)) e hidrostatica C_H=det F - (1+mu/lambda) (compliance 1/(lambda V)).
+'Small steps' (Macklin 2019): muchos subpasos con 1 iteracion. Gauss-Seidel paralelo por bloques: 8 colores de
+cubos que no comparten vertices; cada hilo resuelve en serie los tets de su cubo -> sin carreras ni atomicos,
+determinista, 3 lanzamientos de kernel por subpaso. Colisiones con vasos/nervio/ureter (capsulas cinematicas) y con la punta del instrumento."""
+import numpy as np
+import taichi as ti
+
+
+@ti.data_oriented
+class XPBDSolver:
+    def __init__(self, scene, cfg):
+        self.scene, self.cfg = scene, cfg
+        n, m = len(scene.X), scene.n_tets
+        self.n, self.m = n, m
+        self.x = ti.Vector.field(3, ti.f32, n); self.xp = ti.Vector.field(3, ti.f32, n)
+        self.v = ti.Vector.field(3, ti.f32, n); self.x0 = ti.Vector.field(3, ti.f32, n)
+        self.w = ti.field(ti.f32, n); self.w0 = ti.field(ti.f32, n)
+        self.grab = ti.field(ti.i32, n); self.goff = ti.Vector.field(3, ti.f32, n)
+        self.tet = ti.Vector.field(4, ti.i32, m); self.Dmi = ti.Matrix.field(3, 3, ti.f32, m)
+        self.vol = ti.field(ti.f32, m); self.mu = ti.field(ti.f32, m); self.lam = ti.field(ti.f32, m)
+        self.active = ti.field(ti.i32, m); self.stretch = ti.field(ti.f32, m)
+        segs = []
+        for st in scene.structures:
+            for i in range(len(st["pts"]) - 1):
+                segs.append((st["pts"][i], st["pts"][i + 1], st["radius"]))
+        self.ns = len(segs)
+        self.sa = ti.Vector.field(3, ti.f32, self.ns); self.sb = ti.Vector.field(3, ti.f32, self.ns)
+        self.sr = ti.field(ti.f32, self.ns)
+        self.sa.from_numpy(np.array([q[0] for q in segs], np.float32)); self.sb.from_numpy(np.array([q[1] for q in segs], np.float32))
+        self.sr.from_numpy(np.array([q[2] for q in segs], np.float32))
+        self.tip = ti.Vector.field(3, ti.f32, 2); self.tip_prev = ti.Vector.field(3, ti.f32, 2)
+        self.tip_r = ti.field(ti.f32, 2)
+        B = scene.blocks
+        self.cube_tets = ti.Vector.field(5, ti.i32, len(B["cube_tets"])); self.cube_tets.from_numpy(B["cube_tets"])
+        self.cs = ti.field(ti.i32, 9); self.cs.from_numpy(B["starts"])
+        self.tet.from_numpy(scene.T.astype(np.int32)); self.Dmi.from_numpy(scene.Dm_inv.astype(np.float32))
+        self.vol.from_numpy(scene.vol.astype(np.float32)); self.mu.from_numpy(scene.mu.astype(np.float32))
+        self.lam.from_numpy(scene.lam.astype(np.float32))
+        self.x0.from_numpy(scene.X.astype(np.float32))
+        self.w0.from_numpy(scene.inv_mass.astype(np.float32))
+        self.reset()
+
+    def reset(self):
+        self.x.copy_from(self.x0); self.xp.copy_from(self.x0); self.v.fill(0)
+        self.w.copy_from(self.w0); self.grab.fill(0); self.goff.fill(0)
+        self.active.fill(1); self.stretch.fill(1.0)
+        self.tip.fill(-10.0); self.tip_prev.fill(-10.0); self.tip_r.fill(0.0)
+
+    # ---------------------------------------------------------------- kernels
+    @ti.kernel
+    def _predict(self, dt: ti.f32, g: ti.f32, damp: ti.f32, a: ti.f32):
+        for i in range(self.n):
+            self.xp[i] = self.x[i]
+            if self.grab[i] >= 0 and self.grab[i] > 0:
+                h = self.grab[i] - 1
+                self.x[i] = self.tip_prev[h] * (1 - a) + self.tip[h] * a + self.goff[i]
+            elif self.w[i] > 0:
+                self.v[i] = self.v[i] * damp + ti.Vector([0.0, 0.0, g]) * dt
+                self.x[i] += self.v[i] * dt
+
+    @ti.func
+    def _project(self, t, dt2):
+        idx = self.tet[t]
+        x0, x1, x2, x3 = self.x[idx[0]], self.x[idx[1]], self.x[idx[2]], self.x[idx[3]]
+        w0 = self.w[idx[0]] * ti.cast(self.grab[idx[0]] == 0, ti.f32)
+        w1 = self.w[idx[1]] * ti.cast(self.grab[idx[1]] == 0, ti.f32)
+        w2 = self.w[idx[2]] * ti.cast(self.grab[idx[2]] == 0, ti.f32)
+        w3 = self.w[idx[3]] * ti.cast(self.grab[idx[3]] == 0, ti.f32)
+        V = self.vol[t]; Dmi = self.Dmi[t]
+        for c in ti.static(range(2)):
+            Ds = ti.Matrix.cols([x1 - x0, x2 - x0, x3 - x0])
+            F = Ds @ Dmi
+            C = 0.0; dF = ti.Matrix.zero(ti.f32, 3, 3); alpha = 0.0
+            if ti.static(c == 0):
+                r = ti.sqrt((F.transpose() @ F).trace())
+                C = r; dF = F / ti.max(r, 1e-6); alpha = 1.0 / (self.mu[t] * V * dt2)
+                self.stretch[t] = r / 1.7320508
+            else:
+                f0 = ti.Vector([F[0, 0], F[1, 0], F[2, 0]]); f1 = ti.Vector([F[0, 1], F[1, 1], F[2, 1]])
+                f2 = ti.Vector([F[0, 2], F[1, 2], F[2, 2]])
+                C = F.determinant() - 1.0 - self.mu[t] / self.lam[t]
+                dF = ti.Matrix.cols([f1.cross(f2), f2.cross(f0), f0.cross(f1)])
+                alpha = 1.0 / (self.lam[t] * V * dt2)
+            H = dF @ Dmi.transpose()
+            g1 = ti.Vector([H[0, 0], H[1, 0], H[2, 0]]); g2 = ti.Vector([H[0, 1], H[1, 1], H[2, 1]])
+            g3 = ti.Vector([H[0, 2], H[1, 2], H[2, 2]]); g0 = -(g1 + g2 + g3)
+            den = w0 * g0.norm_sqr() + w1 * g1.norm_sqr() + w2 * g2.norm_sqr() + w3 * g3.norm_sqr() + alpha
+            if den > 1e-12:
+                dl = -C / den
+                x0 += w0 * dl * g0; x1 += w1 * dl * g1; x2 += w2 * dl * g2; x3 += w3 * dl * g3
+        self.x[idx[0]] = x0; self.x[idx[1]] = x1; self.x[idx[2]] = x2; self.x[idx[3]] = x3
+
+    @ti.kernel
+    def _solve(self, dt2: ti.f32):
+        for c in ti.static(range(8)):
+            for k in range(self.cs[c], self.cs[c + 1]):
+                ct = self.cube_tets[k]
+                for q in range(5):
+                    t = ct[q]
+                    if t >= 0:
+                        if self.active[t] == 1:
+                            self._project(t, dt2)
+
+    @ti.kernel
+    def _collide_update(self, dt: ti.f32):
+        for i in range(self.n):
+            if self.w[i] > 0 and self.grab[i] == 0:
+                p = self.x[i]
+                for s in range(self.ns):
+                    a, b = self.sa[s], self.sb[s]
+                    ab = b - a
+                    tt = ti.min(1.0, ti.max(0.0, (p - a).dot(ab) / ab.norm_sqr()))
+                    q = a + tt * ab; d = p - q; L = d.norm(); r = self.sr[s]
+                    if L < r:
+                        p = q + d / ti.max(L, 1e-7) * r
+                for h in range(2):
+                    if self.tip_r[h] > 0:
+                        d = p - self.tip[h]; L = d.norm()
+                        if L < self.tip_r[h]:
+                            p = self.tip[h] + d / ti.max(L, 1e-7) * self.tip_r[h]
+                if p[2] < 0.0:
+                    p[2] = 0.0
+                self.x[i] = p
+                self.v[i] = (self.x[i] - self.xp[i]) / dt
+            else:
+                self.v[i] = ti.Vector([0.0, 0.0, 0.0])
+
+    # ---------------------------------------------------------------- API
+    def step(self, dt, substeps, tips=None, tip_radius=None):
+        """tips: lista de 2 posiciones 3D (o None) de las puntas en este frame."""
+        tp = self.tip.to_numpy(); tips = tips or [None, None]
+        cur = np.array([t if t is not None else (-10, -10, -10) for t in tips], np.float32)
+        self.tip_prev.from_numpy(tp); self.tip.from_numpy(cur)
+        self.tip_r.from_numpy(np.array([(tip_radius or [0, 0])[k] if tips[k] is not None else 0 for k in range(2)], np.float32))
+        h = dt / substeps
+        g, damp = float(self.cfg["gravity"]), float(self.cfg["damping"]) ** (1.0 / substeps * 10)
+        for s in range(substeps):
+            self._predict(h, g, damp, (s + 1) / substeps)
+            self._solve(h * h)
+            self._collide_update(h)
+
+    def positions(self):
+        return self.x.to_numpy()

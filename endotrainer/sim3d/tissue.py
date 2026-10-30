@@ -1,0 +1,299 @@
+"""Capa de interaccion sobre el solver XPBD: agarre con la pinza (estado de mordazas), traccion, desgarro por
+estiramiento real del tet, disección roma con pinza abierta y energia (cauterio), sangrado y coagulacion, humo,
+alertas 3D de proximidad, exposicion de ganglios, metricas e informe. Valores APROXIMADOS."""
+import time
+import numpy as np
+from .scene import Scene, poly_dist
+from .xpbd import XPBDSolver
+
+OPEN, CLOSED = "ABIERTA", "CERRADA"
+_FACES = [(1, 2, 3), (0, 3, 2), (0, 1, 3), (0, 2, 1)]   # caras exteriores (tet orientado det>0)
+
+
+class Tissue3D:
+    def __init__(self, cfg, preset="media", substeps=None):
+        self.cfg = cfg
+        t0 = time.perf_counter()
+        self.scene = Scene(cfg, preset)
+        self.solver = XPBDSolver(self.scene, cfg)
+        self.build_s = time.perf_counter() - t0
+        self.substeps = int(substeps or cfg["presets"][preset]["substeps"])
+        sc = self.scene
+        self.cent0 = sc.X[sc.T].mean(1)
+        self.fat = sc.mat == 0
+        self.node_cols = []
+        for n, nd in enumerate(cfg["nodes"]):
+            c = np.asarray(nd["c"]); r = nd["r"]
+            col = self.fat & (np.linalg.norm(self.cent0[:, :2] - c[:2], axis=1) < r * 1.6) & (self.cent0[:, 2] > c[2])
+            if col.sum() < 3:
+                col = self.fat & (np.linalg.norm(self.cent0 - c, axis=1) < r * 2.5) & (self.cent0[:, 2] > c[2] - r)
+            self.node_cols.append(np.nonzero(col)[0])
+        self.reset()
+
+    # ------------------------------------------------------------------ estado
+    def reset(self):
+        self.solver.reset()
+        self.active = np.ones(self.scene.n_tets, bool)
+        self.topo = 0; self._surf = None
+        self.jaw = {}; self.grab = {}           # mano -> dict(idx, t0, center)
+        self.bleeds = []; self.smoke = np.zeros((0, 7), np.float32)   # x,y,z,vx,vy,vz,edad
+        self.events = []; self.banner, self.banner_until = None, -1.0
+        self.grasps, self.tears, self.tears_critical, self.thermal, self.contacts = 0, 0, 0, 0, 0
+        self.max_stretch, self.cleared_fat, self.cautery_s = 1.0, 0, 0.0
+        self.alert_levels, self.invasions, self._inside, self._last_alert = {}, 0, set(), {}
+        self._last_clear = {}; self.t = 0.0; self.sim_ms = []
+        self.exposed_at = {}
+
+    def _deactivate(self, tets):
+        tets = np.asarray(tets, np.int64)
+        tets = tets[self.active[tets]]
+        if len(tets) == 0:
+            return 0
+        self.active[tets] = False
+        self.solver.active.from_numpy(self.active.astype(np.int32))
+        live = np.zeros(len(self.scene.X), bool); live[self.scene.T[self.active].ravel()] = True
+        w = self.solver.w.to_numpy(); w[~live] = 0.0; self.solver.w.from_numpy(w)
+        self.topo += 1; self._surf = None
+        return len(tets)
+
+    # ------------------------------------------------------------------ geometria
+    def positions(self):
+        return self.solver.positions()
+
+    def surface(self):
+        """(caras Fx3, vertices vivos) de la frontera de los tets activos; cache por version de topologia."""
+        if self._surf is None:
+            T = self.scene.T[self.active]
+            F = np.concatenate([T[:, list(f)] for f in _FACES])
+            opp = np.concatenate([T[:, k] for k in range(4)])
+            key = np.sort(F, axis=1)
+            _, inv, cnt = np.unique(key, axis=0, return_inverse=True, return_counts=True)
+            b = cnt[inv.ravel()] == 1
+            F, opp = F[b], opp[b]
+            X = self.scene.X                     # orientar hacia fuera (lejos del 4o vertice) en reposo
+            n = np.cross(X[F[:, 1]] - X[F[:, 0]], X[F[:, 2]] - X[F[:, 0]])
+            flip = (n * (X[opp] - X[F[:, 0]])).sum(1) > 0
+            F[flip] = F[flip][:, [0, 2, 1]]
+            self._surf = F.astype(np.int32)
+        return self._surf
+
+    def surface_point(self, origin, direction, max_t=1.0):
+        """Rayo -> primer punto de la superficie (heightfield de los vertices de superficie). None si no corta."""
+        x = self.positions(); F = self.surface()
+        vs = np.unique(F); P = x[vs]
+        W, H = self.cfg["field_m"]; g = 72
+        ix = np.clip((P[:, 0] / W * g).astype(int), 0, g - 1); iy = np.clip((P[:, 1] / H * g).astype(int), 0, g - 1)
+        hm = np.full((g, g), -1.0); np.maximum.at(hm, (ix, iy), P[:, 2])
+        o = np.asarray(origin, float); d = np.asarray(direction, float); d = d / np.linalg.norm(d)
+        step = 0.0005
+        for k in range(int(max_t / step)):
+            p = o + d * (k * step)
+            if 0 <= p[0] < W and 0 <= p[1] < H:
+                h = hm[int(p[0] / W * g), int(p[1] / H * g)]
+                if h >= 0 and p[2] <= h:
+                    return p
+            if p[2] < 0:
+                return p
+        return None
+
+    def structure_distances(self, p):
+        """{nombre: distancia (m) de p a la pared de la estructura}"""
+        p = np.asarray(p, float)[None]
+        return {s["name"]: float(poly_dist(p, s["pts"])[0] - s["radius"]) for s in self.scene.structures}
+
+    def nearest_critical(self, p):
+        d = {s["name"]: v for s, v in zip(self.scene.structures, self.structure_distances(p).values()) if s.get("critical")}
+        if not d:
+            return None, 1e9
+        k = min(d, key=d.get); return k, d[k]
+
+    # ------------------------------------------------------------------ paso
+    def step(self, dt, tools, now=None):
+        """tools: {mano: {"pos": xyz punta (m) o None, "jaw": ABIERTA|CERRADA|None, "cautery": bool}}"""
+        now = self.t + dt if now is None else now
+        self.t = now
+        cfg = self.cfg; gc = cfg["grasp"]
+        x = self.positions()
+        tips = [None, None]; tr = [0.0, 0.0]
+        for h, (hand, tl) in enumerate(sorted(tools.items())[:2]):
+            p, jaw = tl.get("pos"), tl.get("jaw")
+            prev = self.jaw.get(hand)
+            if p is not None:
+                p = np.asarray(p, float)
+                if prev == OPEN and jaw == CLOSED:
+                    self._try_grasp(hand, h, p, x, now)
+                if jaw == OPEN and hand in self.grab:
+                    self._release(hand)
+                if hand in self.grab:
+                    g = self.grab[hand]; a = min(1.0, (now - g["t0"]) / gc["lift_time"])
+                    tips[h] = p + np.array([0, 0, gc["lift_m"] * a]) - g["anchor"] + g["center"]
+                else:
+                    tips[h] = p; tr[h] = 0.0012   # la punta empuja el tejido (radio de mordaza)
+                self._clear_and_energy(hand, p, jaw, bool(tl.get("cautery")), now, dt)
+                self._alerts(hand, p, now)
+            elif hand in self.grab:
+                self._release(hand)
+            self.jaw[hand] = jaw
+        t0 = time.perf_counter()
+        self.solver.step(dt, self.substeps, tips, tr)
+        self.sim_ms.append((time.perf_counter() - t0) * 1000)
+        if self.grab:
+            self._check_tear(now)
+        self._smoke_step(dt)
+        self._exposure(now)
+        if now > self.banner_until:
+            self.banner = None
+
+    def _try_grasp(self, hand, h, p, x, now):
+        gc = self.cfg["grasp"]
+        vs = np.unique(self.surface()); d = np.linalg.norm(x[vs] - p, axis=1)
+        sel = vs[np.argsort(d)[:gc["max_particles"]]]; sel = sel[np.linalg.norm(x[sel] - p, axis=1) < gc["radius"]]
+        w = self.solver.w.to_numpy(); sel = sel[w[sel] > 0]
+        if len(sel) == 0:
+            return
+        self.grasps += 1
+        grab = self.solver.grab.to_numpy(); goff = self.solver.goff.to_numpy()
+        center = x[sel].mean(0)
+        grab[sel] = h + 1; goff[sel] = x[sel] - center
+        self.solver.grab.from_numpy(grab); self.solver.goff.from_numpy(goff.astype(np.float32))
+        self.grab[hand] = {"idx": sel, "t0": now, "center": center, "anchor": p.copy(), "h": h}
+        name, dist = self.nearest_critical(center)
+        if dist < self.cfg["tear"]["near_structure_m"]:
+            self._event("agarre_sobre_critica", now, estructura=name, dist_mm=round(dist * 1000, 1))
+            self._banner(f"PINZA SOBRE ESTRUCTURA CRÍTICA: {name}", now)
+
+    def _release(self, hand):
+        g = self.grab.pop(hand)
+        grab = self.solver.grab.to_numpy(); grab[g["idx"]] = 0; self.solver.grab.from_numpy(grab)
+
+    def _check_tear(self, now):
+        tc = self.cfg["tear"]
+        st = self.solver.stretch.to_numpy(); st[~self.active] = 1.0
+        x = self.positions()
+        for hand, g in list(self.grab.items()):
+            c = x[g["idx"]].mean(0)
+            cent = x[self.scene.T].mean(1)
+            near = np.linalg.norm(cent - c, axis=1) < 4 * tc["radius"]
+            m = float(st[near].max()) if near.any() else 1.0
+            self.max_stretch = max(self.max_stretch, m)
+            if m > tc["warn_stretch"] and m <= tc["stretch"] and self.banner is None:
+                self._banner("TRACCIÓN EXCESIVA", now, 0.6)
+            if m > tc["stretch"]:
+                g.setdefault("over_t0", now)
+            else:
+                g.pop("over_t0", None)
+            if m > tc["stretch"] and now - g["over_t0"] >= tc.get("hold_s", 0.15):
+                k = int(np.argmax(np.where(near, st, 0)))
+                rip = np.nonzero(self.active & (np.linalg.norm(cent - cent[k], axis=1) < tc["radius"]) & self.fat)[0]
+                self._deactivate(rip); self._release(hand)
+                self.tears += 1
+                name, dist = self.nearest_critical(cent[k])
+                crit = dist < tc["near_structure_m"]
+                self.tears_critical += int(crit)
+                self.bleeds.append({"p": cent[k].copy(), "t0": now, "coag": None, "critica": crit})
+                self._event("desgarro", now, estiramiento=round(m, 2), estructura_cercana=name,
+                            dist_estructura_mm=round(dist * 1000, 1), cerca_estructura_critica=crit)
+                self._banner("DESGARRO" + (f" JUNTO A {name.upper()}" if crit else "") + " · SANGRADO", now, 2.5)
+
+    def _clear_and_energy(self, hand, p, jaw, cautery, now, dt):
+        cc = self.cfg["clear"]
+        if hand in self.grab or not (cautery or jaw == OPEN):
+            return
+        if now - self._last_clear.get(hand, -1e9) < cc["interval_s"]:
+            return
+        x = self.positions(); vs = np.unique(self.surface())
+        if np.min(np.linalg.norm(x[vs] - p, axis=1)) > 0.002:
+            return                                  # la punta no toca el tejido
+        self._last_clear[hand] = now
+        r = cc["radius_cautery"] if cautery else cc["radius_open"]
+        cent = x[self.scene.T].mean(1)
+        sel = np.nonzero(self.active & self.fat & (np.linalg.norm(cent - p, axis=1) < r))[0]
+        n = self._deactivate(sel); self.cleared_fat += n
+        name, dist = self.nearest_critical(p)
+        if cautery:
+            self.cautery_s += cc["interval_s"]
+            self._emit_smoke(p, 12)
+            for b in self.bleeds:
+                if b["coag"] is None and np.linalg.norm(b["p"] - p) < self.cfg["bleed"]["radius_m"]:
+                    b["coag"] = now; self._event("coagulacion", now)
+            if dist < cc["thermal_spread_m"]:
+                self.thermal += 1
+                self._event("energia_cerca_critica", now, estructura=name, dist_mm=round(dist * 1000, 1))
+                self._banner(f"ENERGÍA A {dist * 1000:.1f} mm DE {name.upper()} (difusión térmica)", now)
+        elif dist < 0.001:
+            self.contacts += 1
+
+    def _alerts(self, hand, p, now):
+        a = self.cfg_alert()
+        name, dist = self.nearest_critical(p)
+        lvl = 2 if dist < a["crit_m"] else (1 if dist < a["warn_m"] else 0)
+        self.alert_levels[hand] = (lvl, name, dist)
+        key = (hand, name)
+        if lvl == 2:
+            if key not in self._inside and now - self._last_alert.get(key, -1e9) > a["cooldown_s"]:
+                self.invasions += 1; self._last_alert[key] = now
+                self._event("invasion_zona_critica", now, mano=hand, estructura=name, dist_mm=round(dist * 1000, 1))
+            self._inside.add(key)
+        else:
+            self._inside.discard(key)
+
+    def cfg_alert(self):
+        return self.cfg.get("alerts", {"warn_m": 0.005, "crit_m": 0.002, "cooldown_s": 1.5})
+
+    def _emit_smoke(self, p, n):
+        rng = np.random.default_rng(int(self.t * 1000) & 0xffff)   # determinista dado el tiempo
+        s = np.zeros((n, 7), np.float32)
+        s[:, :3] = p + rng.normal(0, 0.0008, (n, 3)); s[:, 3:5] = rng.normal(0, 0.004, (n, 2)); s[:, 5] = 0.012 + rng.random(n) * 0.01
+        self.smoke = np.concatenate([self.smoke, s])[-self.cfg["smoke"]["max"]:]
+
+    def _smoke_step(self, dt):
+        if len(self.smoke):
+            self.smoke[:, :3] += self.smoke[:, 3:6] * dt; self.smoke[:, 3:5] *= 0.98; self.smoke[:, 6] += dt
+            self.smoke = self.smoke[self.smoke[:, 6] < self.cfg["smoke"]["life_s"]]
+
+    def _exposure(self, now):
+        for n, nd in enumerate(self.cfg["nodes"]):
+            e = self.node_exposure(n)
+            if e >= self.cfg["node_exposed_fraction"] and nd["name"] not in self.exposed_at:
+                self.exposed_at[nd["name"]] = round(now, 1)
+                self._event("ganglio_expuesto", now, ganglio=nd["name"])
+
+    def node_exposure(self, n):
+        col = self.node_cols[n]
+        return 1.0 if len(col) == 0 else float((~self.active[col]).mean())
+
+    def bleed_weights(self, x, now):
+        """Peso de sangre por vertice (0..1) para el render."""
+        w = np.zeros(len(x), np.float32)
+        bc = self.cfg["bleed"]
+        for b in self.bleeds:
+            t_end = b["coag"] if b["coag"] is not None else now
+            g = min(1.0, (t_end - b["t0"]) / bc["grow_s"])
+            r = bc["radius_m"] * (0.3 + 0.7 * g)
+            d = np.linalg.norm((x - b["p"]) * np.array([1, 1, 2.5]), axis=1)
+            w = np.maximum(w, np.clip(1.2 - d / r, 0, 1))
+        return w
+
+    def _event(self, kind, now, **kw):
+        self.events.append({"t": round(now, 2), "tipo": kind, **kw})
+
+    def _banner(self, text, now, dur=2.0):
+        self.banner, self.banner_until = text, now + dur
+
+    # ------------------------------------------------------------------ metricas
+    def cleared_pct(self):
+        return 100.0 * (~self.active & self.fat).sum() / max(1, self.fat.sum())
+
+    def report(self):
+        ms = np.array(self.sim_ms[-600:]) if self.sim_ms else np.zeros(1)
+        return {"preset": self.scene.preset, "tets": int(self.scene.n_tets), "vertices": int(len(self.scene.X)),
+                "subpasos": self.substeps, "agarres": self.grasps, "desgarros": self.tears,
+                "desgarros_junto_a_critica": self.tears_critical, "energia_cerca_critica": self.thermal,
+                "invasiones_zona_critica": self.invasions, "contactos_estructura": self.contacts,
+                "estiramiento_max": round(float(self.max_stretch), 3), "grasa_retirada_pct": round(float(self.cleared_pct()), 1),
+                "tiempo_energia_s": round(self.cautery_s, 1),
+                "sangrados": len(self.bleeds), "sangrados_coagulados": sum(b["coag"] is not None for b in self.bleeds),
+                "ganglios_expuestos": dict(self.exposed_at),
+                "exposicion_ganglios": {nd["name"]: round(self.node_exposure(i), 2) for i, nd in enumerate(self.cfg["nodes"])},
+                "sim_ms_medio": round(float(ms.mean()), 2), "sim_ms_p95": round(float(np.percentile(ms, 95)), 2),
+                "eventos": self.events[-50:]}

@@ -1,0 +1,143 @@
+"""Escena anatomica 3D (APROXIMADA) y malla tetraedrica de la grasa del paquete obturador / iliaco externo.
+Solo numpy: se puede probar sin GPU. Unidades SI."""
+import numpy as np
+
+# cubo -> 5 tets, alternando orientacion por paridad para que las caras compartidas coincidan
+_TA = [(0, 1, 3, 4), (1, 2, 3, 6), (1, 4, 5, 6), (3, 4, 6, 7), (1, 3, 4, 6)]
+_TB = [(0, 1, 2, 5), (0, 2, 3, 7), (0, 4, 5, 7), (2, 5, 6, 7), (0, 2, 5, 7)]
+_CORN = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)]
+
+
+def seg_dist(p, a, b):
+    """Distancia de puntos p (N,3) al segmento ab y parametro t."""
+    ab = b - a
+    t = np.clip(((p - a) @ ab) / max(float(ab @ ab), 1e-12), 0, 1)
+    return np.linalg.norm(p - (a + t[:, None] * ab), axis=1), t
+
+
+def poly_dist(p, pts):
+    pts = np.asarray(pts, float)
+    return np.min([seg_dist(p, pts[i], pts[i + 1])[0] for i in range(len(pts) - 1)], axis=0)
+
+
+def fat_top(x, y, cfg):
+    """Superficie superior de la grasa: algo abombada sobre la fosa, mas fina en los bordes."""
+    W, H = cfg["field_m"]; th = cfg["fat_thickness_m"]
+    u, v = x / W, y / H
+    return th * (0.75 + 0.25 * np.sin(np.pi * u) * np.sin(np.pi * v) + 0.05 * np.sin(7 * u + 3 * v))
+
+
+class Scene:
+    def __init__(self, cfg, preset="media"):
+        self.cfg = cfg
+        nx, ny, nz = cfg["presets"][preset]["grid"]
+        self.preset = preset
+        W, H = cfg["field_m"]
+        ii, jj, kk = np.meshgrid(np.arange(nx + 1), np.arange(ny + 1), np.arange(nz + 1), indexing="ij")
+        x = ii / nx * W; y = jj / ny * H
+        z = kk / nz * fat_top(x, y, cfg)
+        self.X = np.stack([x, y, z], -1).reshape(-1, 3).astype(np.float64)
+        vid = lambda i, j, k: (i * (ny + 1) + j) * (nz + 1) + k
+        tets, cube, cls = [], [], []
+        for i in range(nx):
+            for j in range(ny):
+                for k in range(nz):
+                    c = [vid(i + a, j + b, k + d) for a, b, d in _CORN]
+                    for t in (_TA if (i + j + k) % 2 == 0 else _TB):
+                        tets.append([c[q] for q in t]); cube.append((i * ny + j) * nz + k)
+                    cls.append((i % 2) * 4 + (j % 2) * 2 + (k % 2))
+        T = np.array(tets, np.int64); cube = np.array(cube); self.cube_class = np.array(cls, np.int32)
+        cent = self.X[T].mean(1)
+        # huecos de las estructuras (vasos, nervio, ureter, ligamento): cuerpos cinematicos
+        keep = np.ones(len(T), bool)
+        self.structures = []
+        for s in cfg["structures"]:
+            keep &= poly_dist(cent, s["pts"]) > s["radius"] * 1.05
+            self.structures.append({**s, "pts": np.asarray(s["pts"], float)})
+        T = T[keep]; cube = cube[keep]
+        # proyectar a la superficie de cada estructura los vertices que quedaron dentro (pared lisa del hueco)
+        for st in self.structures:
+            P = st["pts"]
+            for _ in range(2):
+                best = None
+                for i in range(len(P) - 1):
+                    d, t = seg_dist(self.X, P[i], P[i + 1])
+                    q = P[i] + t[:, None] * (P[i + 1] - P[i])
+                    best = (d, q) if best is None else (np.where(d < best[0], d, best[0]), np.where((d < best[0])[:, None], q, best[1]))
+                d, q = best; inside = d < st["radius"]
+                dirv = self.X[inside] - q[inside]; L = np.linalg.norm(dirv, axis=1, keepdims=True)
+                dirv = np.where(L > 1e-9, dirv / np.maximum(L, 1e-12), np.array([0, 0, 1.0]))
+                self.X[inside] = q[inside] + dirv * st["radius"]
+        P = self.X[T]; nominal = np.prod(np.asarray(cfg["field_m"]) / np.array([nx, ny])) * cfg["fat_thickness_m"] / nz / 5
+        vol = np.abs(np.linalg.det(np.stack([P[:, 1] - P[:, 0], P[:, 2] - P[:, 0], P[:, 3] - P[:, 0]], -1))) / 6
+        ok = vol > 0.15 * nominal * 0.75
+        T = T[ok]; cube = cube[ok]
+        deg = np.bincount(T.ravel(), minlength=len(self.X))
+        ok = (deg[T] >= 2).all(1)          # sin astillas colgando de un solo tet
+        T = T[ok]; self.tet_cube = cube[ok].astype(np.int32)
+        used = np.unique(T); remap = -np.ones(len(self.X), np.int64); remap[used] = np.arange(len(used))
+        self.X = self.X[used]; self.T = remap[T].astype(np.int32)
+        # orientar tets positivamente
+        D = self._Ds(self.X)
+        neg = np.linalg.det(D) < 0
+        self.T[neg, 1], self.T[neg, 2] = self.T[neg, 2].copy(), self.T[neg, 1].copy()
+        D = self._Ds(self.X)
+        self.vol = np.linalg.det(D) / 6.0
+        self.Dm_inv = np.linalg.inv(D)
+        cent = self.X[self.T].mean(1)
+        # materiales: 0 grasa, 1 ganglio
+        self.mat = np.zeros(len(self.T), np.int32); self.node_of_tet = -np.ones(len(self.T), np.int32)
+        for n, nd in enumerate(cfg["nodes"]):
+            inside = np.linalg.norm(cent - nd["c"], axis=1) < nd["r"]
+            self.mat[inside] = 1; self.node_of_tet[inside] = n
+        m = cfg["materials"]
+        E = np.where(self.mat == 1, m["ganglio"]["E"], m["grasa"]["E"])
+        nu = np.where(self.mat == 1, m["ganglio"]["nu"], m["grasa"]["nu"])
+        rho = np.where(self.mat == 1, m["ganglio"]["rho"], m["grasa"]["rho"])
+        self.mu = E / (2 * (1 + nu)); self.lam = E * nu / ((1 + nu) * (1 - 2 * nu))
+        mass = np.zeros(len(self.X))
+        np.add.at(mass, self.T.ravel(), np.repeat(rho * self.vol / 4, 4))
+        self.mass = mass
+        # fijos: capa inferior (adherida a la pared pelvica) y bordes laterales/caudales
+        zb = self.X[:, 2] < 1e-9
+        edge = (self.X[:, 0] < 1e-9) | (self.X[:, 0] > W - 1e-9) | (self.X[:, 1] < 1e-9) | (self.X[:, 1] > H - 1e-9)
+        self.pinned = zb | (edge & (self.X[:, 2] < 0.5 * cfg["fat_thickness_m"]))
+        self.inv_mass = np.where(self.pinned, 0.0, 1.0 / np.maximum(mass, 1e-12))
+        # colores por bloque: cubos con la misma paridad (i%2,j%2,k%2) no comparten vertices -> 8 colores;
+        # un hilo resuelve en serie los <=5 tets de su cubo (Gauss-Seidel paralelo, determinista)
+        nc = len(self.cube_class)
+        ct = -np.ones((nc, 5), np.int32); fill = np.zeros(nc, np.int32)
+        for t, c in enumerate(self.tet_cube.tolist()):
+            ct[c, fill[c]] = t; fill[c] += 1
+        live = np.nonzero(fill > 0)[0]
+        order = live[np.argsort(self.cube_class[live], kind="stable")]
+        cnt = np.bincount(self.cube_class[order], minlength=8)
+        self.blocks = {"cube_tets": ct[order], "starts": np.concatenate([[0], np.cumsum(cnt)]).astype(np.int32)}
+
+    def _Ds(self, X):
+        P = X[self.T]
+        return np.stack([P[:, 1] - P[:, 0], P[:, 2] - P[:, 0], P[:, 3] - P[:, 0]], -1)
+
+    @property
+    def n_tets(self):
+        return len(self.T)
+
+
+def color_tets(T, n_verts):
+    """Coloreado voraz determinista: tets del mismo color no comparten vertices -> Gauss-Seidel paralelo sin carreras
+    (resultado identico en GPU y CPU, independiente del orden de hilos)."""
+    vmask = [0] * n_verts   # bitmask de colores usados por vertice (int de Python: sin limite)
+    col = np.empty(len(T), np.int32)
+    for t, tet in enumerate(T.tolist()):
+        used = vmask[tet[0]] | vmask[tet[1]] | vmask[tet[2]] | vmask[tet[3]]
+        c = 0
+        while used >> c & 1:
+            c += 1
+        col[t] = c
+        b = 1 << c
+        for v in tet:
+            vmask[v] |= b
+    order = np.argsort(col, kind="stable")
+    counts = np.bincount(col)
+    starts = np.concatenate([[0], np.cumsum(counts)])
+    return {"order": order.astype(np.int32), "starts": starts.astype(np.int32), "n": int(len(counts))}

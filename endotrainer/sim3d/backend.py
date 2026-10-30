@@ -1,0 +1,53 @@
+"""Seleccion de backend Taichi con fallback automatico: CUDA (NVIDIA, Windows/Linux) > Vulkan > CPU.
+ENDO_BACKEND=cuda|vulkan|cpu fuerza uno. Devuelve el nombre del backend realmente activo."""
+import os, time
+
+_ACTIVE = None
+
+
+def init(order=None, debug=False, verbose=True):
+    global _ACTIVE
+    if _ACTIVE:
+        return _ACTIVE
+    import taichi as ti
+    forced = os.environ.get("ENDO_BACKEND")
+    order = [forced] if forced else list(order or ["cuda", "vulkan", "cpu"])
+    if "cpu" not in order:
+        order.append("cpu")
+    errors = {}
+    for name in order:
+        arch = {"cuda": ti.cuda, "vulkan": ti.vulkan, "metal": ti.metal, "cpu": ti.cpu}[name]
+        try:
+            ti.reset()
+            kw = {"cpu_max_num_threads": 1} if name == "cpu" and os.environ.get("ENDO_SINGLE_THREAD") else {}
+            ti.init(arch=arch, default_fp=ti.f32, offline_cache=True, log_level=ti.WARN, random_seed=1, **kw)
+            got = str(ti.lang.impl.current_cfg().arch).split(".")[-1]
+            if got != name and name != "cpu":      # Taichi cae a CPU en silencio si el arch no existe
+                errors[name] = f"no disponible (Taichi usa {got})"; continue
+            _ACTIVE = name
+            break
+        except Exception as e:   # noqa
+            errors[name] = repr(e)[:160]
+    if verbose:
+        for k, v in errors.items():
+            print(f"[endo3d] backend {k}: {v}")
+        print(f"[endo3d] backend activo: {_ACTIVE}")
+    return _ACTIVE
+
+
+def active():
+    return _ACTIVE
+
+
+def nvidia_info():
+    """Driver/GPU NVIDIA via nvidia-smi (si existe). None si no hay."""
+    import shutil, subprocess
+    exe = shutil.which("nvidia-smi")
+    if not exe:
+        return None
+    try:
+        out = subprocess.run([exe, "--query-gpu=name,driver_version,memory.total", "--format=csv,noheader"],
+                             capture_output=True, text=True, timeout=5).stdout.strip()
+        return out or None
+    except Exception:
+        return None

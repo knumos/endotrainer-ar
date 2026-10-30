@@ -1,0 +1,290 @@
+"""Render laparoscopico con moderngl (OpenGL 3.3) compuesto sobre la imagen de la camara.
+Luz puntual coaxial en la optica (caida 1/d^2), tejido humedo (GGX + normales perturbadas), grasa con
+textura procedural, vasos/nervio/ureter como tubos, ganglios, sangre, humo de energia, instrumento virtual.
+Postproceso: profundidad de campo, distorsion tipo ojo de pez, vineteado circular y tonemapping."""
+import numpy as np
+
+VS_BG = """#version 330
+in vec2 p; out vec2 uv; void main(){ uv = vec2(p.x*0.5+0.5, 0.5-p.y*0.5); gl_Position = vec4(p, 0.9999, 1.0); }"""
+FS_BG = """#version 330
+uniform sampler2D cam; uniform float dim; in vec2 uv; out vec4 o;
+void main(){ o = vec4(texture(cam, uv).bgr * dim, 1.0); }"""
+
+VS_MESH = """#version 330
+uniform mat4 mvp; uniform mat4 view;
+in vec3 pos; in vec3 nrm; in vec3 col; in float blood;
+out vec3 wp; out vec3 wn; out vec3 vc; out float vb;
+void main(){ wp = pos; wn = nrm; vc = col; vb = blood; gl_Position = mvp * vec4(pos, 1.0); }"""
+FS_MESH = """#version 330
+uniform vec3 eye; uniform float rough; uniform float power; uniform float alpha; uniform float wet; uniform float procedural;
+uniform float time;
+in vec3 wp; in vec3 wn; in vec3 vc; in float vb; out vec4 o;
+float h(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+float noise(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+  return mix(mix(mix(h(i), h(i+vec3(1,0,0)), f.x), mix(h(i+vec3(0,1,0)), h(i+vec3(1,1,0)), f.x), f.y),
+             mix(mix(h(i+vec3(0,0,1)), h(i+vec3(1,0,1)), f.x), mix(h(i+vec3(0,1,1)), h(i+vec3(1,1,1)), f.x), f.y), f.z); }
+float fbm(vec3 p){ float s = 0.0, a = 0.5; for(int k=0;k<4;k++){ s += a*noise(p); p *= 2.03; a *= 0.5; } return s; }
+void main(){
+  vec3 n = normalize(wn); vec3 V = normalize(eye - wp); if (dot(n, V) < 0.0) n = -n;
+  vec3 base = vc;
+  if (procedural > 0.5) {                       // grasa: lobulillos + capilares finos
+    float lob = fbm(wp * 900.0); float cap = smoothstep(0.47, 0.5, abs(noise(wp * 260.0) - 0.5) < 0.012 ? 0.5 : 0.0);
+    base = mix(base * 0.82, base * 1.08, lob); base = mix(base, vec3(0.62, 0.12, 0.10), cap * 0.55);
+    vec3 e = vec3(0.00025, 0.0, 0.0);
+    vec3 g = vec3(fbm((wp+e.xyy)*900.0)-fbm((wp-e.xyy)*900.0), fbm((wp+e.yxy)*900.0)-fbm((wp-e.yxy)*900.0), fbm((wp+e.yyx)*900.0)-fbm((wp-e.yyx)*900.0));
+    n = normalize(n - g * 1.6);
+  }
+  base = mix(base, vec3(0.42, 0.02, 0.03), clamp(vb, 0.0, 1.0));            // sangre
+  vec3 Ld = eye - wp; float d2 = max(dot(Ld, Ld), 1e-4); vec3 L = Ld / sqrt(d2);
+  float att = power * 0.012 / d2; att = min(att, 3.0);
+  float ndl = max(dot(n, L), 0.0); float wrap = max((dot(n, L) + 0.35) / 1.35, 0.0);
+  vec3 H = normalize(L + V); float a = rough * rough * (1.0 - 0.5 * vb);
+  float ndh = clamp(dot(n, H), 0.0, 1.0); float dd = max(ndh*ndh*(a*a-1.0)+1.0, 1e-4); float D = a*a / (3.14159 * dd * dd);
+  float F = 0.028 + 0.972 * pow(clamp(1.0 - dot(H, V), 0.0, 1.0), 5.0);
+  float spec = D * F * ndl * wet * 0.25;
+  vec3 sss = base * vec3(1.0, 0.35, 0.25) * (wrap - ndl) * 0.6;            // translucidez rojiza
+  vec3 c = (base * wrap + sss) * att + vec3(spec) * att + base * 0.04;
+  o = vec4(c, alpha);
+}"""
+
+VS_PTS = """#version 330
+uniform mat4 mvp; uniform float scale; in vec3 pos; in float age; out float va;
+void main(){ vec4 c = mvp * vec4(pos, 1.0); gl_Position = c; va = age; gl_PointSize = scale * (0.4 + age) / max(c.w, 0.01); }"""
+FS_PTS = """#version 330
+uniform float life; in float va; out vec4 o;
+void main(){ vec2 q = gl_PointCoord * 2.0 - 1.0; float r = dot(q, q); if (r > 1.0) discard;
+  float a = (1.0 - r) * 0.22 * (1.0 - va / life); o = vec4(vec3(0.85, 0.85, 0.82), a); }"""
+
+VS_POST = """#version 330
+in vec2 p; out vec2 uv; void main(){ uv = p * 0.5 + 0.5; gl_Position = vec4(p, 0.0, 1.0); }"""
+FS_POST = """#version 330
+uniform sampler2D col; uniform sampler2D dep; uniform vec2 res; uniform float k1; uniform float vig;
+uniform float focus; uniform float dof; uniform float znear; uniform float zfar; uniform float circle;
+in vec2 uv; out vec4 o;
+float lin(float d){ return znear * zfar / (zfar - d * (zfar - znear)); }
+const vec2 PD[12] = vec2[](vec2(-0.326,-0.406),vec2(-0.840,-0.074),vec2(-0.696,0.457),vec2(-0.203,0.621),
+  vec2(0.962,-0.195),vec2(0.473,-0.480),vec2(0.519,0.767),vec2(0.185,-0.893),vec2(0.507,0.064),vec2(0.896,0.412),
+  vec2(-0.322,-0.933),vec2(-0.792,-0.598));
+void main(){
+  vec2 c = uv * 2.0 - 1.0; float asp = res.x / res.y; vec2 q = vec2(c.x * asp, c.y);
+  float r2 = dot(q, q) / (asp * asp);
+  vec2 d = c * (1.0 + k1 * r2);                                   // ojo de pez / barril
+  vec2 suv = d * 0.5 + 0.5;
+  if (suv.x < 0.0 || suv.y < 0.0 || suv.x > 1.0 || suv.y > 1.0) { o = vec4(0, 0, 0, 1); return; }
+  float z = lin(texture(dep, suv).r);
+  float coc = clamp(dof * abs(1.0 / z - 1.0 / focus) * 0.06, 0.0, 6.0) / res.y;
+  vec3 s = texture(col, suv).rgb; float wsum = 1.0;
+  for (int i = 0; i < 12; i++) { s += texture(col, suv + PD[i] * coc * vec2(1.0 / asp, 1.0) * 1.0).rgb; wsum += 1.0; }
+  s /= wsum;
+  float rr = length(q) / circle;                                  // campo circular del laparoscopio
+  float v = smoothstep(1.0, 1.0 - 0.10, rr) * (1.0 - vig * rr * rr * 0.6);
+  s = s / (1.0 + s * 0.35); s = pow(s, vec3(0.95));
+  o = vec4(s * v, 1.0);
+}"""
+
+
+def _u(prog, name, val):
+    """Asigna un uniform solo si el compilador GLSL no lo elimino."""
+    if name in prog:
+        m = prog[name]
+        if isinstance(val, np.ndarray):
+            m.write(np.ascontiguousarray(val, "f4").tobytes())
+        else:
+            m.value = val
+
+
+def tube_mesh(pts, r, seg=18, rings_per_seg=10):
+    pts = np.asarray(pts, float)
+    P = []
+    for i in range(len(pts) - 1):
+        for t in np.linspace(0, 1, rings_per_seg, endpoint=False):
+            P.append(pts[i] * (1 - t) + pts[i + 1] * t)
+    P.append(pts[-1]); P = np.array(P)
+    V, N = [], []
+    up = np.array([0, 0, 1.0])
+    for i, c in enumerate(P):
+        tng = P[min(i + 1, len(P) - 1)] - P[max(i - 1, 0)]; tng /= np.linalg.norm(tng)
+        a = np.cross(tng, up); a /= np.linalg.norm(a); b = np.cross(tng, a)
+        for k in range(seg):
+            th = 2 * np.pi * k / seg; n = np.cos(th) * a + np.sin(th) * b
+            V.append(c + n * r); N.append(n)
+    F = []
+    for i in range(len(P) - 1):
+        for k in range(seg):
+            a0, a1 = i * seg + k, i * seg + (k + 1) % seg; b0, b1 = a0 + seg, a1 + seg
+            F += [(a0, b0, a1), (a1, b0, b1)]
+    return np.array(V, np.float32), np.array(N, np.float32), np.array(F, np.int32)
+
+
+def sphere_mesh(c, r, n=14):
+    V, N = [], []
+    for i in range(n + 1):
+        th = np.pi * i / n
+        for j in range(2 * n):
+            ph = 2 * np.pi * j / (2 * n)
+            d = np.array([np.sin(th) * np.cos(ph), np.sin(th) * np.sin(ph), np.cos(th)])
+            V.append(np.asarray(c) + d * r); N.append(d)
+    F = []
+    for i in range(n):
+        for j in range(2 * n):
+            a, b = i * 2 * n + j, i * 2 * n + (j + 1) % (2 * n); c2, d2 = a + 2 * n, b + 2 * n
+            F += [(a, c2, b), (b, c2, d2)]
+    return np.array(V, np.float32), np.array(N, np.float32), np.array(F, np.int32)
+
+
+def vertex_normals(x, F):
+    n = np.cross(x[F[:, 1]] - x[F[:, 0]], x[F[:, 2]] - x[F[:, 0]])
+    vn = np.zeros_like(x)
+    for k in range(3):
+        np.add.at(vn, F[:, k], n)
+    L = np.linalg.norm(vn, axis=1, keepdims=True)
+    return (vn / np.maximum(L, 1e-12)).astype(np.float32)
+
+
+def gl_projection(K, w, h, near, far):
+    """Proyeccion OpenGL desde intrinsecos OpenCV (camara mira a +z, y hacia abajo)."""
+    fx, fy, cx, cy = K[0, 0], K[1, 1], K[0, 2], K[1, 2]
+    P = np.zeros((4, 4))
+    P[0, 0] = 2 * fx / w; P[0, 2] = 1 - 2 * cx / w
+    P[1, 1] = 2 * fy / h; P[1, 2] = 2 * cy / h - 1
+    P[2, 2] = -(far + near) / (far - near); P[2, 3] = -2 * far * near / (far - near); P[3, 2] = -1
+    cv2gl = np.diag([1, -1, -1, 1.0])
+    return P @ cv2gl
+
+
+def create_context():
+    import moderngl
+    errs = []
+    for kw in ({}, {"backend": "egl"}):
+        try:
+            return moderngl.create_standalone_context(require=330, **kw)
+        except Exception as e:  # noqa
+            errs.append(repr(e)[:120])
+    raise RuntimeError("Sin contexto OpenGL 3.3: " + " | ".join(errs))
+
+
+class LapRenderer:
+    def __init__(self, tissue, w, h, cfg, colors):
+        import moderngl
+        self.mgl = moderngl
+        self.t, self.cfg, self.rc = tissue, cfg, cfg["render"]
+        self.w, self.h = w, h
+        self.ctx = create_context()
+        ctx = self.ctx
+        self.info = ctx.info.get("GL_RENDERER", "?")
+        self.p_bg = ctx.program(vertex_shader=VS_BG, fragment_shader=FS_BG)
+        self.p_mesh = ctx.program(vertex_shader=VS_MESH, fragment_shader=FS_MESH)
+        self.p_pts = ctx.program(vertex_shader=VS_PTS, fragment_shader=FS_PTS)
+        self.p_post = ctx.program(vertex_shader=VS_POST, fragment_shader=FS_POST)
+        quad = ctx.buffer(np.array([-1, -1, 1, -1, -1, 1, 1, 1], np.float32))
+        self.vao_bg = ctx.vertex_array(self.p_bg, [(quad, "2f", "p")])
+        self.vao_post = ctx.vertex_array(self.p_post, [(quad, "2f", "p")])
+        self.cam_tex = ctx.texture((w, h), 3); self.cam_tex.filter = (moderngl.LINEAR, moderngl.LINEAR)
+        self.col_tex = ctx.texture((w, h), 4, dtype="f2"); self.col_tex.filter = (moderngl.LINEAR, moderngl.LINEAR)
+        self.dep_tex = ctx.depth_texture((w, h))
+        self.fbo = ctx.framebuffer([self.col_tex], self.dep_tex)
+        self.out_rb = ctx.renderbuffer((w, h), 3); self.out = ctx.framebuffer([self.out_rb])
+        # estructuras estaticas
+        self.static = []
+        for s in tissue.scene.structures:
+            V, N, F = tube_mesh(s["pts"], s["radius"])
+            c = np.array(colors.get(s["kind"], (0.8, 0.8, 0.8)), np.float32)
+            self.static.append(self._mesh_vao(V, N, np.tile(c, (len(V), 1)), np.zeros(len(V), np.float32), F))
+        # tejido dinamico
+        n = len(tissue.scene.X)
+        self.fat_col = np.array(colors["grasa"], np.float32); self.node_col = np.array(colors["ganglio"], np.float32)
+        nodew = np.zeros(n); cnt = np.zeros(n)
+        np.add.at(nodew, tissue.scene.T.ravel(), np.repeat((tissue.scene.mat == 1).astype(float), 4))
+        np.add.at(cnt, tissue.scene.T.ravel(), 1)
+        nodew = np.clip(nodew / np.maximum(cnt, 1) * 1.6, 0, 1)[:, None]
+        self.vcol = (self.fat_col * (1 - nodew) + self.node_col * nodew).astype(np.float32)
+        self.b_pos = ctx.buffer(reserve=n * 12); self.b_nrm = ctx.buffer(reserve=n * 12)
+        self.b_col = ctx.buffer(self.vcol.tobytes()); self.b_bld = ctx.buffer(reserve=n * 4)
+        self.b_idx = None; self._topo = -1; self.vao_t = None
+        self.b_smoke = ctx.buffer(reserve=4 * 4 * cfg["smoke"]["max"])
+        self.vao_smoke = ctx.vertex_array(self.p_pts, [(self.b_smoke, "3f 1f", "pos", "age")])
+        self.tool_vaos = []
+
+    def _mesh_vao(self, V, N, C, B, F):
+        ctx = self.ctx
+        bufs = [(ctx.buffer(V.astype(np.float32).tobytes()), "3f", "pos"), (ctx.buffer(N.astype(np.float32).tobytes()), "3f", "nrm"),
+                (ctx.buffer(C.astype(np.float32).tobytes()), "3f", "col"), (ctx.buffer(B.astype(np.float32).tobytes()), "1f", "blood")]
+        return self.ctx.vertex_array(self.p_mesh, bufs, ctx.buffer(F.astype(np.int32).tobytes()), skip_errors=True)
+
+    def _tool_meshes(self, tools):
+        """Instrumento virtual: vastago + 2 mordazas (abiertas/cerradas) en la punta."""
+        out = []
+        for tl in tools:
+            p, axis, jaw = np.asarray(tl["pos"], float), np.asarray(tl["axis"], float), tl.get("jaw")
+            axis = axis / np.linalg.norm(axis)
+            col = np.array((0.55, 0.56, 0.58), np.float32)
+            V, N, F = tube_mesh([p + axis * 0.009, p + axis * 0.12], 0.0025, 12, 2)
+            out.append((V, N, np.tile(col, (len(V), 1)), F))
+            side = np.cross(axis, [0, 0, 1.0]); side /= max(np.linalg.norm(side), 1e-9)
+            op = 0.004 if jaw == "ABIERTA" else 0.0006
+            for sg in (-1, 1):
+                V, N, F = tube_mesh([p + axis * 0.009 + side * sg * 0.0007, p + side * sg * op], 0.0009, 10, 2)
+                jc = np.array((0.85, 0.75, 0.25) if tl.get("cautery") else (0.35, 0.36, 0.38), np.float32)
+                out.append((V, N, np.tile(jc, (len(V), 1)), F))
+        return out
+
+    def render(self, frame_bgr, K, R, tvec, now, tools=(), opacity=0.96, dim=1.0):
+        """R,tvec: mundo(tejido, m) -> camara OpenCV. Devuelve imagen BGR uint8 (h,w,3)."""
+        import cv2
+        ctx, t = self.ctx, self.t
+        if frame_bgr.shape[1] != self.w or frame_bgr.shape[0] != self.h:
+            frame_bgr = cv2.resize(frame_bgr, (self.w, self.h))
+        self.cam_tex.write(np.ascontiguousarray(frame_bgr).tobytes())
+        near, far = 0.005, 2.0
+        P = gl_projection(K, self.w, self.h, near, far)
+        V = np.eye(4); V[:3, :3] = R; V[:3, 3] = np.ravel(tvec)
+        mvp = (P @ V).astype("f4").T.copy()
+        eye = (-R.T @ np.ravel(tvec)).astype("f4")
+        self.fbo.use(); ctx.viewport = (0, 0, self.w, self.h)
+        ctx.clear(0, 0, 0, 1, depth=1.0)
+        ctx.disable(self.mgl.DEPTH_TEST | self.mgl.BLEND)
+        self.cam_tex.use(0); _u(self.p_bg, "cam", 0); _u(self.p_bg, "dim", dim)
+        self.vao_bg.render(self.mgl.TRIANGLE_STRIP)
+        ctx.enable(self.mgl.DEPTH_TEST)
+        pm = self.p_mesh
+        _u(pm, "mvp", mvp); _u(pm, "eye", eye); _u(pm, "power", self.rc["light_power"])
+        _u(pm, "rough", 0.42); _u(pm, "wet", 0.7); _u(pm, "alpha", 1.0); _u(pm, "procedural", 0.0)
+        for vao in self.static:
+            vao.render()
+        # tejido
+        x = t.positions().astype(np.float32); F = t.surface()
+        if self._topo != t.topo:
+            self.b_idx = ctx.buffer(F.astype(np.int32).tobytes())
+            self.vao_t = ctx.vertex_array(pm, [(self.b_pos, "3f", "pos"), (self.b_nrm, "3f", "nrm"), (self.b_col, "3f", "col"),
+                                                (self.b_bld, "1f", "blood")], self.b_idx, skip_errors=True)
+            self._topo = t.topo
+        self.b_pos.write(x.tobytes()); self.b_nrm.write(vertex_normals(x, F).tobytes())
+        self.b_bld.write(t.bleed_weights(x, now).astype(np.float32).tobytes())
+        _u(pm, "rough", self.rc["spec_rough"]); _u(pm, "wet", 1.0); _u(pm, "procedural", 1.0); _u(pm, "alpha", opacity)
+        if opacity < 0.999:
+            ctx.enable(self.mgl.BLEND); ctx.blend_func = self.mgl.SRC_ALPHA, self.mgl.ONE_MINUS_SRC_ALPHA
+        if len(F):
+            self.vao_t.render()
+        ctx.disable(self.mgl.BLEND)
+        _u(pm, "procedural", 0.0); _u(pm, "alpha", 1.0); _u(pm, "rough", 0.25); _u(pm, "wet", 1.6)
+        for V_, N_, C_, F_ in self._tool_meshes(tools):
+            vao = self._mesh_vao(V_, N_, C_, np.zeros(len(V_), np.float32), F_); vao.render(); vao.release()
+        # humo
+        sm = t.smoke
+        if len(sm):
+            ctx.enable(self.mgl.BLEND); ctx.blend_func = self.mgl.SRC_ALPHA, self.mgl.ONE_MINUS_SRC_ALPHA
+            ctx.enable(self.mgl.PROGRAM_POINT_SIZE); ctx.depth_mask = False
+            self.b_smoke.write(np.ascontiguousarray(sm[:, [0, 1, 2, 6]], np.float32).tobytes())
+            _u(self.p_pts, "mvp", mvp); _u(self.p_pts, "scale", self.h * 0.06); _u(self.p_pts, "life", self.cfg["smoke"]["life_s"])
+            self.vao_smoke.render(self.mgl.POINTS, vertices=len(sm))
+            ctx.depth_mask = True; ctx.disable(self.mgl.BLEND)
+        # post
+        self.out.use(); ctx.disable(self.mgl.DEPTH_TEST)
+        self.col_tex.use(0); self.dep_tex.use(1)
+        pp = self.p_post
+        _u(pp, "col", 0); _u(pp, "dep", 1); _u(pp, "res", (float(self.w), float(self.h))); _u(pp, "k1", self.rc["fisheye_k"])
+        _u(pp, "vig", self.rc["vignette"]); _u(pp, "focus", self.rc["dof_focus_m"]); _u(pp, "dof", self.rc["dof_strength"])
+        _u(pp, "znear", near); _u(pp, "zfar", far); _u(pp, "circle", self.rc.get("circle", 1.12) * self.w / self.h)
+        self.vao_post.render(self.mgl.TRIANGLE_STRIP)
+        img = np.frombuffer(self.out.read(components=3), np.uint8).reshape(self.h, self.w, 3)
+        return np.ascontiguousarray(img[::-1, :, ::-1])
