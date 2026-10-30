@@ -1,24 +1,145 @@
 @echo off
-REM Endotrainer 3D - Windows + NVIDIA. Uso: run3d_windows.bat [--check] [pelvis^|anastomosis^|anastomosis_colon^|vats^|tamis^|uniportal] [otras opciones]
-setlocal
+REM ======================================================================
+REM  Endotrainer 3D - lanzador para Windows + NVIDIA
+REM  Uso: run3d_windows.bat                 (menu)
+REM       run3d_windows.bat pelvis|anastomosis|anastomosis_colon|vats|tamis|uniportal [opciones]
+REM       run3d_windows.bat --setup         asistente de primer uso (camara, colores, ArUco)
+REM       run3d_windows.bat --check         diagnostico rapido + elige calidad por FPS
+REM       run3d_windows.bat --selftest      autodiagnostico completo -> carpeta informes\
+REM       run3d_windows.bat --2d            version 2D (superposicion AR, sin GPU)
+REM       run3d_windows.bat --reinstall     borra y recrea el entorno .venv3d
+REM ======================================================================
+setlocal EnableExtensions EnableDelayedExpansion
 cd /d "%~dp0"
-set PY=
-for %%V in (3.12 3.11 3.10) do (if not defined PY (py -%%V -c "import sys" >nul 2>&1 && set PY=py -%%V))
-if not defined PY (echo [ERROR] Instala Python 3.10-3.12 de python.org ^(taichi no soporta 3.13^). & pause & exit /b 1)
-if not exist .venv3d\Scripts\python.exe (
-  echo Creando entorno .venv3d con %PY% ...
-  %PY% -m venv .venv3d || (pause & exit /b 1)
-  .venv3d\Scripts\python -m pip install --upgrade pip
-  .venv3d\Scripts\python -m pip install -r requirements-3d.txt || (pause & exit /b 1)
+chcp 65001 >nul 2>&1
+set "VENV=.venv3d"
+set "VPY=%VENV%\Scripts\python.exe"
+
+if /i "%~1"=="--reinstall" (
+  echo Borrando %VENV% ...
+  if exist "%VENV%" rmdir /s /q "%VENV%"
+  shift
 )
-where nvidia-smi >nul 2>&1 && nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv,noheader || echo [AVISO] nvidia-smi no encontrado: se usara Vulkan o CPU.
-set PROC=pelvis
-if /i "%1"=="--check" (.venv3d\Scripts\python main3d.py --check & pause & exit /b 0)
-if /i "%1"=="pelvis" (set PROC=pelvis& shift)
-if /i "%1"=="anastomosis" (set PROC=anastomosis& shift)
-if /i "%1"=="anastomosis_colon" (set PROC=anastomosis_colon& shift)
-if /i "%1"=="vats" (set PROC=vats& shift)
-if /i "%1"=="tamis" (set PROC=tamis& shift)
-if /i "%1"=="uniportal" (set PROC=uniportal& shift)
-.venv3d\Scripts\python main3d.py --proc %PROC% %1 %2 %3 %4 %5 %6
+
+REM ---- 1. Python 3.10-3.12 (taichi no publica paquetes para 3.13+) ----
+set "PY="
+for %%V in (3.12 3.11 3.10) do (
+  if not defined PY (
+    py -%%V -c "import sys" >nul 2>&1 && set "PY=py -%%V"
+  )
+)
+if not defined PY (
+  python -c "import sys; sys.exit(0 if (3,10)<=sys.version_info[:2]<=(3,12) else 1)" >nul 2>&1 && set "PY=python"
+)
+if not defined PY (
+  echo.
+  echo [ERROR] No se encontro Python 3.10, 3.11 o 3.12.
+  echo   1. Descarga Python 3.12 de https://www.python.org/downloads/windows/
+  echo   2. En el instalador marca "Add python.exe to PATH" y "py launcher".
+  echo   3. Vuelve a ejecutar este archivo.
+  echo   Nota: Python 3.13 o superior NO sirve para el motor 3D.
+  pause
+  exit /b 1
+)
+
+REM ---- 2. Entorno virtual y dependencias (se reinstalan si cambia requirements-3d.txt) ----
+if not exist "%VPY%" (
+  echo Creando entorno %VENV% con !PY! ...
+  !PY! -m venv "%VENV%"
+  if errorlevel 1 (
+    echo [ERROR] No se pudo crear el entorno virtual. Prueba: run3d_windows.bat --reinstall
+    pause
+    exit /b 1
+  )
+)
+set "NEEDDEPS=1"
+if exist "%VENV%\deps_ok.txt" (
+  fc /b requirements-3d.txt "%VENV%\deps_ok.txt" >nul 2>&1 && set "NEEDDEPS=0"
+)
+if "!NEEDDEPS!"=="1" (
+  echo Instalando dependencias ^(necesita internet, 2-5 minutos la primera vez^) ...
+  "%VPY%" -m pip install --upgrade pip >nul
+  "%VPY%" -m pip install -r requirements-3d.txt
+  if errorlevel 1 (
+    echo Reintentando la instalacion ...
+    "%VPY%" -m pip install -r requirements-3d.txt
+  )
+  if errorlevel 1 (
+    echo [ERROR] Fallo la instalacion de dependencias. Revisa la conexion a internet y vuelve a ejecutar.
+    echo         Si persiste: run3d_windows.bat --reinstall
+    pause
+    exit /b 1
+  )
+  "%VPY%" -m pip uninstall -y opencv-python opencv-python-headless >nul 2>&1
+  "%VPY%" -m pip install --force-reinstall --no-deps "opencv-contrib-python>=4.8" >nul
+  copy /y requirements-3d.txt "%VENV%\deps_ok.txt" >nul
+)
+
+where nvidia-smi >nul 2>&1
+if errorlevel 1 (
+  echo [AVISO] nvidia-smi no encontrado: instala el driver NVIDIA reciente; mientras tanto se usara Vulkan o CPU.
+) else (
+  nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv,noheader
+)
+
+REM ---- 3. Acciones especiales ----
+if /i "%~1"=="--setup" ( "%VPY%" main3d.py --setup & pause & exit /b 0 )
+if /i "%~1"=="--check" ( "%VPY%" main3d.py --check & pause & exit /b 0 )
+if /i "%~1"=="--selftest" (
+  "%VPY%" main3d.py --selftest
+  echo.
+  echo Envia el archivo informes\autotest_*.txt mas reciente al desarrollador.
+  start "" "%~dp0informes"
+  pause
+  exit /b 0
+)
+if /i "%~1"=="--2d" ( "%VPY%" main.py & pause & exit /b 0 )
+
+REM ---- 4. Primer uso: asistente + diagnostico (solo la primera vez) ----
+if not exist ".primer_uso_ok" (
+  echo.
+  echo === PRIMER USO: asistente de camara y colores, despues diagnostico ===
+  "%VPY%" main3d.py --setup
+  "%VPY%" main3d.py --check
+)
+
+REM ---- 5. Procedimiento ----
+set "PROC="
+for %%P in (pelvis anastomosis anastomosis_colon vats tamis uniportal) do (
+  if /i "%~1"=="%%P" set "PROC=%%P"
+)
+if defined PROC (
+  shift
+) else (
+  if "%~1"=="" call :menu
+)
+if not defined PROC set "PROC=pelvis"
+if "!PROC!"=="__2d" ( "%VPY%" main.py & pause & exit /b 0 )
+"%VPY%" main3d.py --proc !PROC! %1 %2 %3 %4 %5 %6
 pause
+exit /b 0
+
+:menu
+echo.
+echo  Endotrainer 3D - elige procedimiento:
+echo    1 Linfadenectomia pelvica + diseccion
+echo    2 Anastomosis intestino delgado
+echo    3 Anastomosis colon
+echo    4 VATS izquierda (4L / 7 / 10L)
+echo    5 TAMIS (escision de espesor completo)
+echo    6 Uniportal (sleeve bronquial)
+echo    7 Version 2D (sin GPU)
+echo    8 Asistente de camara y colores
+echo    9 Autodiagnostico (informe para enviar)
+choice /c 123456789 /n /m "Numero: "
+set "OPT=%errorlevel%"
+if "%OPT%"=="1" set "PROC=pelvis"
+if "%OPT%"=="2" set "PROC=anastomosis"
+if "%OPT%"=="3" set "PROC=anastomosis_colon"
+if "%OPT%"=="4" set "PROC=vats"
+if "%OPT%"=="5" set "PROC=tamis"
+if "%OPT%"=="6" set "PROC=uniportal"
+if "%OPT%"=="7" set "PROC=__2d"
+if "%OPT%"=="8" ( "%VPY%" main3d.py --setup & goto :menu )
+if "%OPT%"=="9" ( "%VPY%" main3d.py --selftest & start "" "%~dp0informes" & goto :menu )
+exit /b 0

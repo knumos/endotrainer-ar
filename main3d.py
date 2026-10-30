@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Simulador 3D principal (GPU). python main3d.py [--camera N] [--test] [--virtual] [--preset auto|ultra|alta|media|baja]
    [--proc pelvis|anastomosis|anastomosis_colon|vats|tamis|uniportal] [--backend cuda|vulkan|cpu] [--demo DIR] [--bench] [--sheet DIR] [--check] [--calib calib.json]"""
-import argparse, json, os, sys
+import argparse, json, os, sys, traceback
+from datetime import datetime
+os.environ.setdefault("OPENCV_LOG_LEVEL", "ERROR")
 import yaml
 
 ap = argparse.ArgumentParser(description="Endotrainer 3D (GPU)")
@@ -18,26 +20,47 @@ ap.add_argument("--demo", metavar="DIR"); ap.add_argument("--bench", action="sto
 ap.add_argument("--sheet", metavar="DIR", help="genera la hoja de marcadores ArUco (PNG+PDF)")
 ap.add_argument("--check", action="store_true", help="diagnostico: GPU, backend, OpenGL")
 ap.add_argument("--calib", default="calib_camera.json")
+ap.add_argument("--selftest", action="store_true", help="autodiagnostico completo -> informes/autotest_*.txt (para enviar)")
+ap.add_argument("--setup", action="store_true", help="asistente de primer uso: camara, colores, hoja ArUco")
+ap.add_argument("--no-fallback", action="store_true", help="no pasar a la version 2D si el 3D falla")
 a = ap.parse_args()
 cfg = {}
 if os.path.exists(a.config):
     with open(a.config, encoding="utf-8") as f:
         cfg = yaml.safe_load(f) or {}
-from endotrainer.sim3d import app3d, backend
+
+
+def fallback_2d(err):
+    """El 3D no pudo arrancar: guarda el error en informes/ y abre la version 2D (misma camara y marcadores)."""
+    os.makedirs("informes", exist_ok=True)
+    p = os.path.join("informes", datetime.now().strftime("error_3d_%Y%m%d_%H%M%S.txt"))
+    with open(p, "w", encoding="utf-8") as f:
+        f.write(err)
+    print("\n" + "=" * 70 + "\n[3D NO DISPONIBLE] Se abre la version 2D (superposicion AR) para que puedas entrenar igualmente.")
+    print(f"Detalle guardado en {os.path.abspath(p)} - envialo junto con el autodiagnostico (--selftest).\n" + "=" * 70)
+    if a.no_fallback:
+        sys.exit(2)
+    from endotrainer.core.app import run
+    run(cfg, a.camera, a.test)
+    sys.exit(0)
+
+
+if a.setup:
+    from endotrainer.setup_wizard import run_wizard
+    sys.exit(run_wizard(a.config, a.camera))
+try:
+    from endotrainer.sim3d import app3d, backend
+except Exception:
+    fallback_2d("Importacion del motor 3D fallida (taichi/moderngl):\n" + traceback.format_exc())
 if a.sheet:
     from endotrainer.sim3d.ar import make_sheet
     os.makedirs(a.sheet, exist_ok=True)
     make_sheet(app3d.cfg3d(), os.path.join(a.sheet, "aruco_sheet_A4.png"), os.path.join(a.sheet, "aruco_sheet_A4.pdf"))
     print("Hoja en", a.sheet); sys.exit(0)
-if a.check:
-    print("NVIDIA:", backend.nvidia_info() or "no detectada (instala el driver NVIDIA reciente; nvidia-smi no encontrado)")
-    act = backend.init([a.backend] if a.backend else app3d.cfg3d()["backend_order"])
-    from endotrainer.sim3d.render_gl import create_context
-    try:
-        print("OpenGL:", create_context().info["GL_RENDERER"])
-    except Exception as e:
-        print("OpenGL: ERROR", e)
-    print("Preset automatico:", app3d.choose_preset(act)); sys.exit(0)
+if a.check or a.selftest:
+    from endotrainer.sim3d import selftest
+    rep = selftest.run(frames=20 if a.check else 60, cameras=True, procs=None if a.selftest else ["pelvis"])
+    sys.exit(0 if rep["ok"] else 1)
 if a.bench:
     print(json.dumps(app3d.bench(a.preset, a.backend, procedure=a.proc), indent=1)); sys.exit(0)
 if a.demo:
@@ -47,4 +70,9 @@ if a.demo:
     else:
         _, rep, _ = app3d.run_demo(a.demo, preset=a.preset, backend_name=a.backend, procedure=a.proc)
     print(json.dumps(rep[key], indent=1, ensure_ascii=False, default=float)); sys.exit(0)
-app3d.run_live(cfg, a.camera, a.test, a.preset, a.backend, a.calib, a.virtual, a.proc)
+try:
+    app3d.run_live(cfg, a.camera, a.test, a.preset, a.backend, a.calib, a.virtual, a.proc)
+except KeyboardInterrupt:
+    pass
+except Exception:
+    fallback_2d(f"Fallo en el simulador 3D (--proc {a.proc}):\n" + traceback.format_exc())
