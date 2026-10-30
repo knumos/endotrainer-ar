@@ -3,6 +3,11 @@ import unittest
 from endotrainer import shared
 from endotrainer.core.grasp import GraspMonitor, OPEN, CLOSED, DEBOUNCE_S, OCCLUSION_HOLD_S
 
+# secuencia temporal de EndoPhys (phys/web-debounce 0c8df42): rebote, cierre a 60 fps, oclusion < tope y > tope
+TIMED_SEQ = ([[0.0, 0.09], [0.1, 0.01], [0.13, 0.09]] + [[0.2 + i / 60, 0.01] for i in range(8)]
+             + [[0.35 + i * 0.05, None] for i in range(4)] + [[0.55, 0.02]]
+             + [[0.6 + i * 0.05, None] for i in range(8)] + [[1.05, 0.09], [1.1, 0.09]])
+
 
 def run(seq, **over):
     """seq: [(t, apertura|None)] -> (estados, monitor)"""

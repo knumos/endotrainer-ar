@@ -31,6 +31,11 @@ if (cases.grasp_db_seq) {
   cases.grasp_db_seq.forEach((o, i) => { g.update({ izquierda: o }, {}, [], null, i / 30); out.grasp_db.states.push(g.state.izquierda ?? null); });
   out.grasp_db.report = g.report();
 }
+if (cases.grasp_timed) {   // [[t, apertura|null], ...] con valores por defecto
+  const g = new C.GraspMonitor(data.grasp); out.grasp_timed = { states: [] };
+  cases.grasp_timed.forEach(([t, o]) => { g.update({ izquierda: o }, {}, [], null, t); out.grasp_timed.states.push(g.state.izquierda ?? null); });
+  out.grasp_timed.report = g.report();
+}
 if (cases.tissue_seq) {
   const fatBox = (x, y) => x >= -0.6 && x <= 0.6 && y >= -0.6 && y <= 0.8;
   const t = new C.TissueSim(data.tissue); const disp = [];

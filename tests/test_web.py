@@ -70,6 +70,8 @@ class TestJsParity(unittest.TestCase):
         # antirrebote + oclusion con los valores por defecto (dt 33 ms): rebote corto, cierre real, perdida breve y larga
         cls.db_seq = [0.08] * 3 + [0.02, 0.08] + [0.08] * 2 + [0.02] * 5 + [None] * 4 + [0.02] * 3 + [None] * 12 + [0.08] * 2
         cases["grasp_db_seq"] = cls.db_seq
+        from tests.test_grasp_debounce import TIMED_SEQ
+        cases["grasp_timed"] = TIMED_SEQ
         Tg = bevel_transform(1280, 720, 30, False, 1.0, shared.data()["optic"]["bevel_offset"])
         cls.Tg = Tg
         cls.grasp_pts = [list(Tg.to_px_f(*p)) for s in modes[2].anatomy for p in s.pts] + rng.uniform([0, 0], [1280, 720], (30, 2)).tolist()
@@ -144,6 +146,9 @@ class TestJsParity(unittest.TestCase):
         self.assertEqual(g.report(), self.js["grasp_db"]["report"])
         self.assertEqual(g.grasps["izquierda"], 1)   # el rebote de 1 frame no cuenta; la oclusion breve mantiene; la larga suelta (None)
         self.assertIn(None, st)
+        from tests.test_grasp_debounce import TIMED_SEQ, run
+        st2, g2 = run(TIMED_SEQ)
+        self.assertEqual(st2, self.js["grasp_timed"]["states"]); self.assertEqual(g2.report(), self.js["grasp_timed"]["report"])
 
     def test_suture_parity(self):
         from tests.test_suture import suture_seq, run_seq
