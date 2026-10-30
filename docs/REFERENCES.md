@@ -53,3 +53,10 @@ La puntuación 0-100 (`endotrainer/sim3d/scoring.py`) combina seguridad (60 %) y
 
 ## Tracking: filtro One-Euro opcional (v1.3.1)
 - Casiez G, Roussel N, Vogel D. 1€ filter: a simple speed-based low-pass filter for noisy input in interactive systems. *Proc. CHI 2012*:2527-2530. doi:10.1145/2207676.2208639. VERIFICADO. Se activa con `tracking.one_euro` en `config.yaml` y está desactivado por defecto (EMA). Los parámetros min_cutoff 1,0, beta 0,02 y d_cutoff 1,0 son APROXIMADOS y no proceden del artículo; hay que calibrarlos con la cámara real.
+
+## Revisión anatómica R3 (v1.3.1). Fuentes comprobadas en línea
+- Arterias del colon derecho: metaanálisis de variantes de las ramas de la AMS (41 estudios, n = 4691). *Colorectal Dis* 2021. doi:10.1111/codi.15861. VERIFICADO: cólica derecha presente en el 72,6 % (IC95 61,3-82,5 %); ileocólica retro-VMS en el 55,1 % (anterior en el 44,5 %); cólica derecha anterior a la VMS en el 87,3 %.
+- Surgical anatomy of the superior mesenteric vessels related to colon and pancreatic surgery: a systematic review and meta-analysis. *Sci Rep* 2018. doi:10.1038/s41598-018-22641-x. VERIFICADO: ileocólica posterior a la VMS en el 57,4 %, cólica derecha presente en el 60,1 % y tronco de Henle en el 89,7 %. No se han verificado los autores.
+- Haywood et al. 2016 (PMC5719130) y la revisión doi:10.1177/1457496916650999: las cita EndoAnat; NO VERIFICADAS por mí.
+- Conducto torácico: StatPearls NBK513227 y Radiopaedia. Asciende entre la aorta y la ácigos y cruza a la izquierda hacia T4-T6. Es anatomía clásica; no he abierto la página.
+- Gonadales que cruzan por delante del uréter (StatPearls NBK532980), 8a anterosuperior y 3a/3b (JES 11.ª ed., verificada arriba), D2/D3 y la estación 252 (JSCCR, verificada arriba).
