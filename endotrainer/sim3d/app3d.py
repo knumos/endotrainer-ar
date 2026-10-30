@@ -337,7 +337,8 @@ class Sim3D:
                  "Ganglios: " + ", ".join(f"{nd['name'].replace('Ganglio ', '')} {100 * T.node_exposure(i):.0f}%" for i, nd in enumerate(self.c["nodes"])),
                  f"sim {np.mean(T.sim_ms[-30:]):.1f} ms  ·  render {np.mean(self.render_ms[-30:] or [0]):.1f} ms"]
         ex = getattr(T, "excision_report", lambda: None)()
-        if ex:
+        if ex:   # TAMIS: sin lineas de pelvis (grasa/ganglios)
+            lines[3:5] = [f"agarres {T.grasps}  ·  desgarros {T.tears}  ·  energía {T.cautery_s:.1f}s"]
             lines.insert(4, f"Escisión: anillo marcado {ex['anillo_marcado_pct']:.0f}% · espesor completo {ex['espesor_completo_pct']:.0f}% · margen mín "
                             + ("-" if ex["margen_lateral_min_mm"] is None else f"{ex['margen_lateral_min_mm']:.0f} mm") + f" · avisos {ex['avisos_margen']}")
         if self.port:
