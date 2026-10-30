@@ -3665,7 +3665,7 @@
     "side": "derecha",
     "fat_thickness_m": 0.024,
     "_mapa": "x = medial (AMS/VMS) -> lateral (colon), y = craneal -> caudal (íleon terminal), z hacia la óptica. APROXIMADO.",
-    "_fuentes": "D2 = ganglios pericólicos (2x1) + intermedios (2x2) según JSCCR (Japanese Classification of Colorectal, Appendiceal and Anal Carcinoma, 3.ª ed. inglesa, J Anus Rectum Colon 2019; guías JSCCR 2019, Int J Clin Oncol 2020;25:1-42). D3 (principales 2x3, raíz en VMS/AMS) y CME (Hohenberger 2009) solo como contexto. Cólica derecha ausente en ~40-60 % (APROXIMADO).",
+    "_fuentes": "D2 = ganglios pericólicos (2x1) + intermedios (2x2) según JSCCR (Japanese Classification of Colorectal, Appendiceal and Anal Carcinoma, 3.ª ed. inglesa, J Anus Rectum Colon 2019; guías JSCCR 2019, Int J Clin Oncol 2020;25:1-42). D3 (principales 2x3, raíz en VMS/AMS) y CME (Hohenberger 2009) solo como contexto. Cólica derecha presente en ~60-73 % (metaanálisis: 72,6 %, IC95 61-83 %; nace directamente de la AMS solo en ~37 %); cruza por DELANTE de la VMS en ~87 %. La ileocólica cruza por DETRÁS de la VMS en ~55 % y por delante en ~45 % (Codi 15861, 2021; Sci Rep 2018 s41598-018-22641-x; Haywood 2016 PMC5719130).",
     "structures": [
      {
       "name": "V. mesentérica superior",
@@ -3676,12 +3676,12 @@
        [
         0.03,
         0.0,
-        0.006
+        0.011
        ],
        [
         0.03,
         0.07,
-        0.006
+        0.011
        ]
       ]
      },
@@ -3694,12 +3694,12 @@
        [
         0.016,
         0.0,
-        0.004
+        0.006
        ],
        [
         0.016,
         0.07,
-        0.004
+        0.006
        ]
       ]
      },
@@ -3712,12 +3712,12 @@
        [
         0.016,
         0.05,
-        0.008
+        0.006
        ],
        [
         0.03,
-        0.053,
-        0.0148
+        0.054,
+        0.0025
        ],
        [
         0.07,
@@ -3735,7 +3735,7 @@
        [
         0.03,
         0.06,
-        0.008
+        0.011
        ],
        [
         0.07,
@@ -3753,17 +3753,22 @@
        [
         0.016,
         0.034,
-        0.008
+        0.006
        ],
        [
-        0.03,
+        0.022,
         0.034,
-        0.0138
+        0.0175
+       ],
+       [
+        0.034,
+        0.034,
+        0.0205
        ],
        [
         0.07,
         0.03,
-        0.012
+        0.014
        ]
       ]
      },
@@ -3776,17 +3781,22 @@
        [
         0.016,
         0.012,
-        0.009
+        0.006
        ],
        [
-        0.03,
+        0.022,
         0.012,
-        0.014
+        0.0175
+       ],
+       [
+        0.034,
+        0.012,
+        0.0205
        ],
        [
         0.065,
         0.004,
-        0.013
+        0.015
        ]
       ]
      },
@@ -3859,8 +3869,8 @@
       "name": "Ganglio 202 (intermedio ileocólico)",
       "c": [
        0.05,
-       0.052,
-       0.016
+       0.056,
+       0.013
       ],
       "r": 0.004
      },
@@ -3904,7 +3914,7 @@
     "hints": [
      "Tracciona el pedículo ileocólico y abre el peritoneo por debajo, medial a lateral.",
      "Identifica VMS y AMS (rojo) y el duodeno antes de profundizar.",
-     "D2: ganglios pericólicos e intermedios (201, 202) a lo largo de la ileocólica; liga los vasos ileocólicos.",
+     "D2: ganglios pericólicos e intermedios (201, 202) a lo largo de la ileocólica; liga los vasos ileocólicos (la arteria pasa por DETRÁS de la VMS en este modelo, variante más frecuente).",
      "Cólica derecha (si existe) y rama derecha de la cólica media con sus ganglios intermedios (212, 222-rt).",
      "Plano de Toldt lateral: protege uréter y vasos gonadales derechos.",
      "D3/CME (ganglios principales en la raíz, VMS) solo si está indicado: no se evalúa en este modo.",
