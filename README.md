@@ -152,6 +152,8 @@ Verde = trayectoria / zona segura · Amarillo = objetivos (puntos, estaciones, m
 La anatomia es **esquematica y aproximada** (posiciones, trayectos y grosores elegidos para la practica en box-trainer, no anatomia real ni a escala). Revisar (1.3.0): estaciones JES y JSCCR, variabilidad de la cólica derecha, holgura tráquea/recurrente, trayecto del conducto torácico, nivel de ligadura de la VMI, nervios hipogástricos. Revisar: relaciones de ureter / vasos iliacos / nervio obturador en el modo pelvico y el 6; posiciones de AP, bronquio, recurrente y frenico en VATS; arco no-go de pared anterior en TAMIS; textos de los pasos.
 
 ## Changelog
+### 1.3.1 (referencias verificadas)
+- Citas de v1.3.0 comprobadas en línea (DOI, autores, páginas). Estaciones corregidas según la fuente: JES 3 → 3a (11.ª ed.), JSCCR 222 → 222-rt. Sin cambios de geometría ni de motor.
 ### 1.3.0 (Ivor Lewis y hemicolectomías D2)
 - **Seis modos nuevos** (menú E–J): Ivor Lewis abdominal, torácico y anastomosis; hemicolectomía derecha e izquierda con disección D2; anastomosis ileocólica. Mismo motor XPBD, tracking, avisos junto a estructuras críticas, pasos guiados, puntuación e informe CSV.
 - **D2 = ganglios pericólicos + intermedios (JSCCR).** Los principales (D3/CME) solo aparecen como contexto en los pasos, no como objetivo.
