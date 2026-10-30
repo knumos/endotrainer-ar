@@ -40,3 +40,11 @@ No se incluye ningun video ni imagen con copyright en el entregable; las referen
 
 ## Puntuación de sesión (v1.1) — APROXIMADO
 La puntuación 0-100 (`endotrainer/sim3d/scoring.py`) combina seguridad (60 %) y progreso (40 %) con penalizaciones elegidas por criterio docente, **sin validación publicada**. Inspirada en la lógica de métricas de error/tiempo de simuladores de realidad virtual (p. ej. Seymour NE et al., *Ann Surg* 2002;236:458-464; Grantcharov TP et al., *Br J Surg* 2004;91:146-150), pero los pesos no proceden de esas fuentes. Úsese solo para comparar intentos propios.
+
+
+## v1.3.0: Ivor Lewis y hemicolectomías D2 (posiciones esquemáticas, APROXIMADO)
+- Estaciones ganglionares esofágicas/gástricas (3, 7, 8a, 9, 11p, 107, 108, 110): Japan Esophageal Society. Japanese Classification of Esophageal Cancer, 11th ed. *Esophagus* 2017;14:1-36 y 37-65. AJCC Cancer Staging Manual, 8th ed. (2017), capítulo de esófago.
+- Ivor Lewis mínimamente invasiva (fase abdominal + VATS derecha, anastomosis intratorácica): Luketich JD et al. *Ann Surg* 2012;256:95-103.
+- D2 = ganglios pericólicos (x1) + intermedios (x2); D3 añade los principales (x3): Japanese Society for Cancer of the Colon and Rectum. JSCCR guidelines 2019. *Int J Clin Oncol* 2020;25:1-42; Japanese Classification of Colorectal, Appendiceal, and Anal Carcinoma, 3rd English ed. *J Anus Rectum Colon* 2019;3:175-195.
+- CME/ligadura central (solo como contexto): Hohenberger W et al. *Colorectal Dis* 2009;11:354-364.
+- Grosor de la pared esofágica (4 mm) y calibre íleon/colon: APROXIMADO (valores típicos de ecografía/TC; no medidos en tejido para este simulador). Fuerza de desgarro: se reutiliza 4,6 N (intestino delgado), APROXIMADO para esófago y colon.

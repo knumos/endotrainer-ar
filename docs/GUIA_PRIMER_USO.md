@@ -74,8 +74,16 @@ Después se ejecuta solo un **diagnóstico** (`--check`), que mide los FPS y **e
 | 8 | Repetir el asistente |
 | 9 | Autodiagnóstico |
 | C | TAMIS: cierre del defecto con sutura y nudo (nuevo en 1.2.0) |
+| E | Ivor Lewis 1/3: fase abdominal laparoscópica (nuevo en 1.3.0) |
+| F | Ivor Lewis 2/3: fase torácica (VATS derecha) (nuevo en 1.3.0) |
+| G | Ivor Lewis 3/3: anastomosis esofagogástrica (nuevo en 1.3.0) |
+| H | Hemicolectomía derecha D2 (nuevo en 1.3.0) |
+| I | Hemicolectomía izquierda D2 (nuevo en 1.3.0) |
+| J | Anastomosis ileocólica (nuevo en 1.3.0) |
 
 También puedes lanzar uno directamente, por ejemplo `run3d_windows.bat tamis` o `run3d_windows.bat tamis_cierre`.
+
+**Modos 1.3.0:** haz Ivor Lewis en orden E → F → G. En H e I, el objetivo D2 son los ganglios pericólicos e intermedios: no hace falta llegar a los principales. Si la pinza o la energía se acercan a la VMS, el duodeno, el uréter o el recurrente, el aviso rojo es lo esperado. Anota lo que no se parezca a la realidad para EndoAnat.
 
 **Novedades de la 1.2.0 que conviene probar el día 8:**
 - **Nudo (`k`):** al bloquearse aproxima de verdad los bordes. El HUD muestra «bordes en los puntos X mm». En la demo pasa de unos 7-10 mm a unos 2 mm. El lazo simple (`K`) cierra menos.
