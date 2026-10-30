@@ -1,5 +1,5 @@
 @echo off
-REM Endotrainer 3D - Windows + NVIDIA. Uso: run3d_windows.bat [--check] [pelvis^|anastomosis] [otras opciones]
+REM Endotrainer 3D - Windows + NVIDIA. Uso: run3d_windows.bat [--check] [pelvis^|anastomosis^|anastomosis_colon^|vats^|tamis^|uniportal] [otras opciones]
 setlocal
 cd /d "%~dp0"
 set PY=
@@ -16,5 +16,9 @@ set PROC=pelvis
 if /i "%1"=="--check" (.venv3d\Scripts\python main3d.py --check & pause & exit /b 0)
 if /i "%1"=="pelvis" (set PROC=pelvis& shift)
 if /i "%1"=="anastomosis" (set PROC=anastomosis& shift)
+if /i "%1"=="anastomosis_colon" (set PROC=anastomosis_colon& shift)
+if /i "%1"=="vats" (set PROC=vats& shift)
+if /i "%1"=="tamis" (set PROC=tamis& shift)
+if /i "%1"=="uniportal" (set PROC=uniportal& shift)
 .venv3d\Scripts\python main3d.py --proc %PROC% %1 %2 %3 %4 %5 %6
 pause

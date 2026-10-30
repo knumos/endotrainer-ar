@@ -1,0 +1,97 @@
+"""Hito 2 (v1.0.0): VATS, TAMIS, uniportal, colon, nudo y colision en el puerto. Anatomia sin taichi; el resto con .venv_gpu."""
+import os
+import sys
+import unittest
+import numpy as np
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "tools"))
+try:
+    import taichi  # noqa: F401
+    from endotrainer.sim3d import app3d, backend
+    backend.init(["cpu"], verbose=False)
+    HAVE = True
+except Exception:
+    HAVE = False
+
+
+class TestAnatomia(unittest.TestCase):
+    def test_sin_conflictos(self):
+        try:
+            from check_anatomy3d import conflicts
+        except Exception as e:      # numpy u otra dependencia ausente
+            self.skipTest(str(e))
+        for proc in ("vats", "tamis"):     # pelvis: contactos de la v0.9 revisados aparte (bifurcaciones/cruces)
+            self.assertEqual(conflicts(proc), [], proc)
+
+    def test_procedimientos_y_json(self):
+        try:
+            from endotrainer.sim3d.app3d import PROCEDURES, proc_cfg, engine_of
+        except Exception as e:
+            self.skipTest(str(e))
+        for p in PROCEDURES:
+            c = proc_cfg(p); self.assertIn(engine_of(p), ("tissue", "anastomosis"))
+            self.assertTrue(c.get("title"))
+        b = proc_cfg("uniportal")["anastomosis"]
+        self.assertEqual(b["segment"], "bronquio"); self.assertFalse(b["mesentery"]["enabled"])
+
+
+@unittest.skipUnless(HAVE, "taichi no disponible")
+class TestTamis(unittest.TestCase):
+    def test_margen_y_espesor(self):
+        from endotrainer.sim3d.tissue import Tissue3D
+        c = app3d.proc_cfg("tamis"); T = Tissue3D(c, "baja"); les = c["nodes"][0]
+        self.assertTrue((T.scene.mat == 2).any())                # pared rectal como capa propia
+        cx, cy = les["c"][:2]; R = les["r"] + c["excision"]["margin_m"]
+        now = 0.0
+        for lap in range(10):
+            for k in range(48):
+                a = 2 * np.pi * (k + 0.5 * (lap % 2)) / 48; xy = np.array([cx + R * np.cos(a), cy + R * np.sin(a)])
+                o = np.array([xy[0], xy[1], 0.2]); p = T.surface_point(o, np.array([0, 0, -1.0]))
+                if p is not None:
+                    now += 1 / 20; T.step(1 / 20, {"izquierda": {"pos": p, "jaw": 0.0, "cautery": True}}, now)
+        e = T.excision_report()
+        self.assertEqual(e["anillo_marcado_pct"], 100.0)
+        self.assertGreaterEqual(e["margen_lateral_min_mm"], 8.0); self.assertEqual(e["avisos_margen"], 0)
+        self.assertIsNotNone(e["pieza_liberada_s"])
+        # pasada demasiado cerca (4 mm del borde) en tejido intacto -> aviso
+        T = Tissue3D(c, "baja")
+        p = T.surface_point(np.array([cx + les["r"] + 0.004, cy, 0.2]), np.array([0, 0, -1.0]))
+        T.step(1 / 20, {"izquierda": {"pos": p, "jaw": 0.0, "cautery": True}}, now + 2)
+        self.assertGreaterEqual(T.excision_report()["avisos_margen"], 1)
+
+
+@unittest.skipUnless(HAVE, "taichi no disponible")
+class TestNudoYPuerto(unittest.TestCase):
+    def test_nudo_cirujano(self):
+        from endotrainer.sim3d.bowel import Anastomosis3D, OPEN, CLOSED
+        A = Anastomosis3D(app3d.cfg3d(), "test")
+        self.assertFalse(A.tie_knot(0.0))                         # sin puntos no hay nudo
+        for q in "AB":
+            p = A.plan[0][q]
+            for n, j in ((2, OPEN), (50, CLOSED), (2, OPEN)):
+                for _ in range(n):
+                    A.step(1 / 60, {"izquierda": {"pos": p, "jaw": j}})
+        self.assertTrue(A.tie_knot(A.t, [2, 1, 1]))
+        for _ in range(420):
+            A.step(1 / 60, {})
+        k = A.report(); k = k.get("anastomosis_3d", k)["nudo"]
+        self.assertEqual(k["phase"], "bloqueado"); self.assertTrue(k["seguro"])
+        self.assertGreater(k["tension_cierre_N"], 0.5)
+
+    def test_choque_ejes(self):
+        S = app3d.Sim3D(640, 360, "baja", "cpu", verbose=False, procedure="uniportal")
+        vs = S.c["virtual_scope"]
+        a = np.array([0.05, 0.035, 0.01]); tools = {"izquierda": {"pos": a + [0.02, 0, 0.01]}, "derecha": {"pos": a + [0.0, 0, 0.0]}}
+        S._port_collide(tools, 1 / 60, 1.0)
+        self.assertEqual(S.port_hits, 1)
+        sh = S._shafts(tools); (p1, q1), (p2, q2) = sh["izquierda"], sh["derecha"]
+        u1 = (q1 - p1) / np.linalg.norm(q1 - p1); u2 = (q2 - p2) / np.linalg.norm(q2 - p2); r = S.port["radius_m"]
+        self.assertGreaterEqual(app3d.seg_seg_dist(p1 + u1 * r, q1, p2 + u2 * r, q2)[0], 2 * S.port["shaft_r_m"] - 1e-4)
+
+    def test_construyen(self):
+        for p in ("vats", "anastomosis_colon"):
+            S = app3d.Sim3D(640, 360, "baja", "cpu", verbose=False, procedure=p)
+            S.tissue.step(1 / 60, {}, 0.0); self.assertIn(app3d.report_key(p), S.report())
+
+
+if __name__ == "__main__":
+    unittest.main()

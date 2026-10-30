@@ -198,6 +198,10 @@ class LapRenderer:
         np.add.at(cnt, tissue.scene.T.ravel(), 1)
         nodew = np.clip(nodew / np.maximum(cnt, 1) * 1.6, 0, 1)[:, None]
         self.vcol = (self.fat_col * (1 - nodew) + self.node_col * nodew).astype(np.float32)
+        if (tissue.scene.mat == 2).any() and "pared" in colors:     # capa superficial (pared rectal)
+            lw = np.zeros(n); np.add.at(lw, tissue.scene.T.ravel(), np.repeat((tissue.scene.mat == 2).astype(float), 4))
+            lw = np.clip(lw / np.maximum(cnt, 1) * 1.6, 0, 1)[:, None] * (1 - nodew)
+            self.vcol = (self.vcol * (1 - lw) + np.array(colors["pared"], np.float32) * lw).astype(np.float32)
         if hasattr(tissue, "vertex_colors"):          # otros procedimientos (p.ej. anastomosis) aportan su color
             self.vcol = np.asarray(tissue.vertex_colors(), np.float32)
         self.proc_tex = float(getattr(tissue, "procedural", 1.0))

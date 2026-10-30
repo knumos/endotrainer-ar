@@ -3,6 +3,7 @@ aguja curva rigida y sutura como cable con tension REAL calculada de su elongaci
 sin friccion por los puntos de anclaje y tira de la pared (acoplamiento bidireccional). Metricas por punto:
 profundidad (transmural / superficial / pared posterior), distancia al borde, separacion, desviacion del plan,
 tension (N) y aposicion de los bordes. Valores APROXIMADOS para entrenamiento."""
+import os
 import time
 import numpy as np
 from .scene import _TA, _TB, _CORN
@@ -65,7 +66,7 @@ class TubeScene:
         self.vol = np.linalg.det(D) / 6.0; self.Dm_inv = np.linalg.inv(D)
         self.tet_cube = np.array(cube, np.int32); self.cube_class = np.array(cls, np.int32)
         self.mat = np.zeros(len(self.T), np.int32); self.node_of_tet = -np.ones(len(self.T), np.int32)
-        m = a["material"]; E, nu, rho = m["E"], m["nu"], m["rho"]
+        m = seg.get("material", a["material"]); E, nu, rho = m["E"], m["nu"], m["rho"]
         self.mu = np.full(len(self.T), E / (2 * (1 + nu))); self.lam = np.full(len(self.T), E * nu / ((1 + nu) * (1 - 2 * nu)))
         mass = np.zeros(len(self.X)); np.add.at(mass, self.T.ravel(), np.repeat(rho * self.vol / 4, 4)); self.mass = mass
         self.pinned = self.j_of_v <= a.get("pinned_rings", 1) - 1          # extremos lejanos sujetos (pinzas de campo)
@@ -136,6 +137,7 @@ class Anastomosis3D:
         self.needle_tip = None; self.needle_free = None    # extremo libre del hilo (aguja)
         self.cheese = 0; self.back_wall = 0; self.shallow = 0; self.wrong_side = 0
         self.grasps = 0; self.pulling = {}; self.thread_broken = False; self.pull_max = 0.0; self.pull_plane = None
+        self.knot = None; self._dt = 1 / 60
 
     def positions(self):
         return self.solver.positions()
@@ -211,7 +213,7 @@ class Anastomosis3D:
 
     # ------------------------------------------------------------------ paso
     def step(self, dt, tools, now=None):
-        now = self.t + dt if now is None else now; self.t = now
+        now = self.t + dt if now is None else now; self.t = now; self._dt = dt
         a = self.a
         tips = [None, None]; tr = [0.0, 0.0]
         for h, (hand, tl) in enumerate(sorted(tools.items())[:2]):
@@ -224,10 +226,11 @@ class Anastomosis3D:
                 s, de, r, th = self._local(p)
                 if hand != self.a["needle_hand"]:
                     self.pulling[hand] = True     # la otra pinza sujeta y tracciona el hilo
-                elif r > self.scene.ro - 0.0015 and r < self.scene.ro + 0.003 and 0.0005 < de < self.a["max_edge_m"]:
+                elif r > self.scene.ro - max(0.0015, 0.15 * self.scene.ro) and r < self.scene.ro + 0.003 and 0.0005 < de < self.a["max_edge_m"]:
                     n = np.array([0.0, np.cos(th), np.sin(th)])
                     self.cur = {"hand": hand, "tube": s, "entry": p.copy(), "n": n, "depth": 0.0, "t0": now, "de": de, "theta": th}
                 else:
+                    if os.environ.get("ENDO_DEBUG"): print("MISS", round(r, 4), round(self.scene.ro, 4), round(de, 4), round(float(th), 2))
                     self._banner("Porta: clava la aguja en la serosa a 3-5 mm del borde", now, 1.0)
             if self.cur is not None and self.cur["hand"] == hand:
                 if jaw == CLOSED:
@@ -241,7 +244,7 @@ class Anastomosis3D:
                 else:
                     self._finish_pass(now)
             elif jaw == CLOSED and self.pulling.get(hand):
-                if self.anchors:
+                if self.anchors and self.knot is None:
                     self.needle_free = p.copy()
                 self.alert_levels[hand] = (0, "", 1.0)
             else:
@@ -292,6 +295,34 @@ class Anastomosis3D:
         self.needle_free = c["entry"] + c["n"] * 0.004
         self.needle_tip = None
 
+    def tie_knot(self, now, throws=None):
+        """Nudo final (p.ej. de cirujano 2-1-1): el primer lazo se cierra hasta la tension objetivo aproximando los
+        bordes; si el primer lazo es simple, desliza al soltar. Seguro con >= secure_throws lazos. APROXIMADO."""
+        k = self.a["knot"]
+        if self.knot is not None or len(self.stitches) < 1 or self.pending_A is not None or self.cur is not None:
+            self._banner("Nudo: completa antes un punto (A y B)", now, 1.2); return False
+        throws = list(throws or k["default_throws"])
+        self.knot = {"throws": throws, "phase": "cierre", "t0": now, "aposicion_antes_mm": round(self.apposition_mm(), 2)}
+        self.pulling = {}
+        self._event("nudo_inicio", now, lazos=throws)
+        self._banner("Nudo de cirujano: primer lazo doble, cerrando..." if throws[0] >= 2 else "Nudo: primer lazo simple", now, 1.5)
+        return True
+
+    def _knot_update(self, T, L, L0, now):
+        k = self.a["knot"]; kn = self.knot
+        if kn["phase"] == "cierre":
+            if T < k["target_N"] and now - kn["t0"] < 6.0:
+                self.rest_len = max(0.0, self.rest_len - k["cinch_mps"] * self._dt)
+            else:
+                kn["phase"] = "bloqueado"; kn["tension_cierre_N"] = round(T, 3)
+                if kn["throws"][0] < 2:      # primer lazo simple: desliza antes del segundo lazo
+                    self.rest_len += max(0.0, L - L0) * (1 - k["single_first_slip_frac"])
+                    self._event("nudo_deslizado", now); self._banner("EL PRIMER LAZO SIMPLE HA DESLIZADO (usa lazo doble)", now, 2.0)
+                seg = len(kn["throws"]) >= k["secure_throws"]
+                kn["seguro"] = bool(seg); kn["aposicion_despues_mm"] = round(self.apposition_mm(), 2)
+                self._event("nudo", now, lazos=kn["throws"], seguro=seg, tension_N=round(T, 2))
+                self._banner(("Nudo seguro " if seg else "NUDO INSEGURO ") + "-".join(map(str, kn["throws"])), now, 1.5)
+
     def _anchor_pos(self, an, x=None):
         x = self.positions() if x is None else x
         return (x[an["v"]] * an["w"][:, None]).sum(0)
@@ -316,10 +347,15 @@ class Anastomosis3D:
         a = self.a; x = self.positions(); push = np.zeros_like(x)
         if self.rest_len is None or len(self.anchors) < 1 or self.needle_free is None:
             self.tension = 0.0; self.T_s = 0.0; self.solver.push.from_numpy(push.astype(np.float32)); return
+        if self.knot is not None:            # el hilo queda anudado en el ultimo anclaje (sin cola libre)
+            self.needle_free = self._anchor_pos(self.anchors[-1], x)
         P = self._path_points(x)
         L = float(sum(np.linalg.norm(P[i + 1] - P[i]) for i in range(len(P) - 1)))
         L0 = self.rest_len + a["slack_m"]
         T = a["EA_N"] * max(0.0, L - L0) / L0
+        if self.knot is not None:
+            self._knot_update(T, L, L0, now)
+            L0 = self.rest_len + a["slack_m"]; T = a["EA_N"] * max(0.0, L - L0) / L0
         if T > a["pullthrough_N"]:     # la pared cede antes que el hilo: lo corta hasta el limite (cheese-wiring)
             self.rest_len += (L - L0) * (1 - a["pullthrough_N"] / T); T = a["pullthrough_N"]
         if T > a["thread_break_N"] and not self.thread_broken:   # solo si pullthrough_N > rotura del hilo (p.ej. 5-0)
@@ -383,7 +419,8 @@ class Anastomosis3D:
     def extra_meshes(self):
         from .render_gl import tube_mesh, sphere_mesh
         out = []; x = self.positions()
-        out += self._mesentery_mesh(x)
+        if self.a["mesentery"].get("enabled", True):
+            out += self._mesentery_mesh(x)
         thread = np.array(self.a["colors"]["hilo"], np.float32)
         P = self._path_points(x)
         if len(P) >= 2:
@@ -421,7 +458,8 @@ class Anastomosis3D:
              f"Tensión del hilo {self.tension:.2f} N (máx {self.max_tension:.2f}) · aposición {self.apposition_mm():.1f} mm"]
         if self.cur is not None:
             s.append(f"Aguja: {self.cur['depth'] * 1000:.1f} mm (pared {self.scene.wall * 1000:.1f} mm) · borde {self.cur['de'] * 1000:.1f} mm")
-        s.append("Borde mesentérico: " + ("cerrado" if self.mesenteric_closed() else "SIN CERRAR (zona de riesgo de fuga)") + f" · segmento {self.scene.segment}, pared {self.scene.wall * 1000:.1f} mm")
+        lab = self.a["mesentery"].get("label", "Borde mesentérico")
+        s.append(f"{lab}: " + ("cerrado" if self.mesenteric_closed() else "SIN CERRAR (zona de riesgo de fuga)") + f" · segmento {self.scene.segment}, pared {self.scene.wall * 1000:.1f} mm")
         s.append(f"superficiales {self.shallow} · pared post. {self.back_wall} · cortes por tensión {self.cheese}")
         return s
 
@@ -456,5 +494,6 @@ class Anastomosis3D:
                 "segmento": self.scene.segment, "pared_mm": round(self.scene.wall * 1000, 1),
                 "borde_mesenterico_cerrado": bool(self.mesenteric_closed()),
                 "hilo_roto": self.thread_broken, "superficiales": self.shallow, "pared_posterior": self.back_wall, "cortes_por_tension": self.cheese,
-                "cabo_equivocado": self.wrong_side, "sim_ms_medio": round(float(ms.mean()), 2),
+                "cabo_equivocado": self.wrong_side,
+                "nudo": None if self.knot is None else {k: v for k, v in self.knot.items() if k != "t0"}, "sim_ms_medio": round(float(ms.mean()), 2),
                 "sim_ms_p95": round(float(np.percentile(ms, 95)), 2), "eventos": self.events[-50:]}

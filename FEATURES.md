@@ -32,3 +32,9 @@
 - Pelvis 3D: grasa volumetrica, agarre, traccion, desgarro, energia/coagulacion, ganglios con exposicion, estructuras criticas (ureter, iliacas, nervio obturador) con alertas.
 - Anastomosis 3D: dos cabos tubulares (delgado 2 mm / colon 2,5 mm), plan de 5 puntos desde el borde mesenterico, aguja curva, profundidad transmural, pared posterior, hilo cable con tension (N), desgarro/rotura, mesenterio con vasos rectos, informe por punto.
 - AR ArUco o laparoscopio virtual; CUDA/Vulkan/CPU.
+
+## 3D (v1.0, hito 2)
+- VATS izquierda: grasa mediastinica 3D sobre cayado, AP, ligamento arterioso, recurrente, vago, frenico y bronquio; ganglios 4L, 7 y 10L.
+- TAMIS: pared rectal (2,5 mm) + grasa perirrectal; lesion; marcado del margen de 1 cm, anillo de espesor completo (16 sectores), margen profundo, "pieza liberada".
+- Uniportal: sleeve bronquial (Ø 15 mm, pared 1,5 mm), 6 puntos desde la union membranosa-cartilaginosa, choque de ejes en el puerto.
+- Colon: anastomosis termino-terminal de colon. Nudo de cirujano en todas las anastomosis.

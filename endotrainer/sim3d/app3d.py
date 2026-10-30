@@ -17,6 +17,41 @@ def cfg3d():
     return shared.data()["sim3d_gpu"]
 
 
+PROCEDURES = ["pelvis", "anastomosis", "anastomosis_colon", "vats", "tamis", "uniportal"]
+
+
+def _merge(a, b):
+    out = dict(a)
+    for k, v in b.items():
+        out[k] = _merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
+def proc_cfg(procedure="pelvis"):
+    """Configuracion efectiva: sim3d_gpu + sobrescritura de procedures[procedure] (las listas se sustituyen)."""
+    base = cfg3d()
+    if procedure not in PROCEDURES:
+        raise ValueError(f"procedimiento desconocido: {procedure}")
+    return _merge(base, base.get("procedures", {}).get(procedure, {}))
+
+
+def engine_of(procedure):
+    c = cfg3d().get("procedures", {}).get(procedure, {})
+    return c.get("engine", "anastomosis" if procedure == "anastomosis" else "tissue")
+
+
+def report_key(procedure):
+    return "anastomosis_3d" if engine_of(procedure) == "anastomosis" else "diseccion_3d"
+
+
+def seg_seg_dist(p1, q1, p2, q2, n=24):
+    """Distancia minima (muestreo denso + refinado simple) entre dos segmentos y los puntos mas cercanos."""
+    t = np.linspace(0, 1, n)[:, None]
+    A = p1 + t * (q1 - p1); B = p2 + t * (q2 - p2)
+    D = np.linalg.norm(A[:, None] - B[None], axis=2); i, j = np.unravel_index(np.argmin(D), D.shape)
+    return float(D[i, j]), A[i], B[j]
+
+
 def choose_preset(active, requested=None):
     c = cfg3d()
     if requested and requested != "auto":
@@ -66,17 +101,20 @@ def shared_ascii(s):
 
 class Sim3D:
     def __init__(self, w=1280, h=720, preset="auto", backend_name=None, local_cfg=None, calib=None, verbose=True, procedure="pelvis"):
-        self.c = cfg3d(); local_cfg = local_cfg or {}
+        self.c = proc_cfg(procedure); local_cfg = local_cfg or {}
         self.active = backend.init([backend_name] if backend_name else self.c["backend_order"], verbose=verbose)
         from .tissue import Tissue3D
         from .render_gl import LapRenderer
         self.preset = choose_preset(self.active, preset)
         self.procedure = procedure
-        if procedure == "anastomosis":
+        self.engine = engine_of(procedure)
+        if self.engine == "anastomosis":      # anastomosis intestinal (delgado/colon) y sleeve bronquial (uniportal)
             from .bowel import Anastomosis3D
             self.tissue = Anastomosis3D(self.c, self.preset)
-        else:   # "pelvis": linfadenectomia pelvica + diseccion (procedimiento unico)
+        else:   # disección: pelvis, VATS, TAMIS (mismo motor, anatomia del JSON)
             self.tissue = Tissue3D(self.c, self.preset)
+        self.title = self.c.get("title", procedure)
+        self.port = self.c.get("port"); self.port_hits = 0; self.port_conflict_s = 0.0; self._port_in = False; self.port_min_mm = None
         self.max_sub = self.tissue.substeps
         self.w, self.h = w, h
         self.renderer = LapRenderer(self.tissue, w, h, self.c, self.c["colors"])
@@ -154,6 +192,8 @@ class Sim3D:
                 p = p + np.array([0, 0, m["lift"]])
             tools[hand] = {"pos": p, "jaw": jaws.get(hand), "cautery": bool(cautery.get(hand))}
         dt = 1.0 / 60.0
+        if self.port:
+            self._port_collide(tools, dt, now)
         self.tissue.step(dt, tools, now - self.t_start)
         self._adapt()
         r0 = time.perf_counter()
@@ -166,6 +206,50 @@ class Sim3D:
         self._hud(out, tools)
         self.frame_ms.append((time.perf_counter() - t0) * 1000)
         return out
+
+    def _shafts(self, tools):
+        """Ejes 3D por el puerto unico: instrumentos (trocar->punta) y optica (trocar->aim, scope_len)."""
+        vs = self.c["virtual_scope"]; P = self.port; out = {}
+        for hand, tl in tools.items():
+            tro = np.asarray(vs["trocars_tools"].get(hand, P["center"]), float); out[hand] = (tro, np.asarray(tl["pos"], float))
+        tro = np.asarray(vs["trocar"], float); d = np.asarray(vs["aim"], float) - tro; d /= np.linalg.norm(d)
+        out["optica"] = (tro, tro + d * P["scope_len_m"])
+        return out
+
+    def _port_collide(self, tools, dt, now):
+        """Colision de ejes en el puerto (choque de instrumentos / con la optica): se separa la punta de la mano
+        derecha lo justo para que los ejes no se interpenetren; se cuentan choques y tiempo en conflicto."""
+        P = self.port; r2 = 2 * P["shaft_r_m"]; hit = False
+        for it in range(4):                       # iteraciones: al separar una punta cambia la geometria del eje
+            sh = self._shafts(tools); names = list(sh.keys()); dmin = 1e9; hit_it = False
+            for i in range(len(names)):
+                for j in range(i + 1, len(names)):
+                    a, b = names[i], names[j]
+                    (p1, q1), (p2, q2) = sh[a], sh[b]
+                    # se ignora el tramo dentro de la incision (los ejes comparten el puerto)
+                    skip = P["radius_m"]
+                    u1 = (q1 - p1) / max(np.linalg.norm(q1 - p1), 1e-9); u2 = (q2 - p2) / max(np.linalg.norm(q2 - p2), 1e-9)
+                    d, c1, c2 = seg_seg_dist(p1 + u1 * skip, q1, p2 + u2 * skip, q2)
+                    dmin = min(dmin, d)
+                    if d < r2:
+                        hit = hit_it = True
+                        mov = b if b in tools else (a if a in tools else None)
+                        if mov is not None and mov != "optica":
+                            sep = (c2 - c1) if mov == b else (c1 - c2); n = np.linalg.norm(sep)
+                            sep = sep / n if n > 1e-9 else np.array([1.0, 0, 0])
+                            pm, qm, cm = (p2, q2, c2) if mov == b else (p1, q1, c1)
+                            lever = np.linalg.norm(qm - pm) / max(np.linalg.norm(cm - pm), 1e-3)   # pivote en el trocar
+                            tools[mov]["pos"] = np.asarray(tools[mov]["pos"], float) + sep * (r2 - d + 2e-4) * min(lever, 4.0)
+            if not hit_it:
+                break
+        self.port_min_mm = round(dmin * 1000, 1) if dmin < 1e8 else None
+        if hit:
+            self.port_conflict_s += dt
+            if not self._port_in:
+                self.port_hits += 1
+                self.tissue.events.append({"t": round(now - (self.t_start or 0), 2), "tipo": "choque_instrumentos"})
+                self.tissue.banner, self.tissue.banner_until = "CHOQUE DE INSTRUMENTOS EN EL PUERTO (cambia de plano)", self.tissue.t + 1.2
+        self._port_in = hit
 
     def _adapt(self):
         """Calidad adaptativa: baja/sube subpasos segun el presupuesto de simulacion (ms)."""
@@ -183,23 +267,30 @@ class Sim3D:
         for hand, (lvl, name, dist) in T.alert_levels.items():
             if lvl and (worst is None or lvl > worst[0]):
                 worst = (lvl, name, dist)
-        side = "IZQUIERDO (espejo)" if self.mirror else "DERECHO"
+        sd = self.c.get("side", "derecha")
+        side = (sd.upper() + " (espejo)") if self.mirror else sd.upper()
         head = [f"Endotrainer 3D v{__version__}  ·  {self.active.upper()}  ·  {T.scene.preset} {T.scene.n_tets} tets  ·  {T.substeps} subpasos",
                 f"Pose: {self.last_pose_src}"]
         if hasattr(T, "hud_lines"):
-            lines = head + T.hud_lines() + [f"sim {np.mean(T.sim_ms[-30:]):.1f} ms  ·  render {np.mean(self.render_ms[-30:] or [0]):.1f} ms"]
+            lines = head[:1] + [f"{self.title} · lado {side}"] + head[1:] + T.hud_lines() + [f"sim {np.mean(T.sim_ms[-30:]):.1f} ms  ·  render {np.mean(self.render_ms[-30:] or [0]):.1f} ms"]
         else:
-            lines = head[:1] + [f"Linfadenectomía pélvica + disección · lado {side}"] + head[1:] + [
+            lines = head[:1] + [f"{self.title} · lado {side}"] + head[1:] + [
                  f"Grasa retirada {T.cleared_pct():.0f}%  ·  agarres {T.grasps}  ·  desgarros {T.tears}  ·  energía {T.cautery_s:.1f}s",
                  "Ganglios: " + ", ".join(f"{nd['name'].replace('Ganglio ', '')} {100 * T.node_exposure(i):.0f}%" for i, nd in enumerate(self.c["nodes"])),
                  f"sim {np.mean(T.sim_ms[-30:]):.1f} ms  ·  render {np.mean(self.render_ms[-30:] or [0]):.1f} ms"]
+        ex = getattr(T, "excision_report", lambda: None)()
+        if ex:
+            lines.insert(4, f"Escisión: anillo marcado {ex['anillo_marcado_pct']:.0f}% · espesor completo {ex['espesor_completo_pct']:.0f}% · margen mín "
+                            + ("-" if ex["margen_lateral_min_mm"] is None else f"{ex['margen_lateral_min_mm']:.0f} mm") + f" · avisos {ex['avisos_margen']}")
+        if self.port:
+            lines.append(f"Puerto único: choques {self.port_hits} · conflicto {self.port_conflict_s:.1f} s · separación mín ejes {self.port_min_mm} mm")
         for hand, tl in tools.items():
             lines.append(f"{hand}: {tl['jaw'] or '?'}{' + ENERGÍA' if tl['cautery'] else ''}" + (" · AGARRANDO" if hand in T.grab else ""))
         if worst and not hasattr(T, "hud_lines"):
             lines.append(f"{'PELIGRO' if worst[0] == 2 else 'Cerca'}: {worst[1]} a {worst[2] * 1000:.1f} mm")
         if self.show_help:
             if hasattr(T, "hud_lines"):
-                lines.append("Porta (mano izq.): mantener clic sobre el punto = clavar · soltar = sacar · t = cambiar a pinza dcha. (clic = tirar del hilo)")
+                lines.append("Porta (mano izq.): mantener clic sobre el punto = clavar · soltar = sacar · t = cambiar a pinza dcha. (clic = tirar del hilo) · k = nudo 2-1-1 (K = lazo simple)")
             else:
                 lines.append("Ratón: izq.=cerrar pinza · der.=energía · rueda=tracción · espacio=pedal")
             lines.append("v AR/virtual · [ ] óptica 30° · , . horizonte · +/- avance · o opacidad · m espejo · r reset · j informe · q salir")
@@ -211,7 +302,9 @@ class Sim3D:
                 "gl": self.renderer.info, "registro": self.last_pose_src, "frame_ms_medio": round(float(fm.mean()), 2),
                 "frame_ms_p95": round(float(np.percentile(fm, 95)), 2), "render_ms_medio": round(float(rm.mean()), 2),
                 "procedimiento": self.procedure,
-                ("anastomosis_3d" if self.procedure == "anastomosis" else "diseccion_3d"): self.tissue.report(), "_nota": "Métricas de entrenamiento APROXIMADAS; no validadas clínicamente."}
+                "titulo": self.title,
+                **({"puerto": {"choques": self.port_hits, "conflicto_s": round(self.port_conflict_s, 2)}} if self.port else {}),
+                report_key(self.procedure): self.tissue.report(), "_nota": "Métricas de entrenamiento APROXIMADAS; no validadas clínicamente."}
 
 
 # ---------------------------------------------------------------------- demo/sintetico
@@ -234,30 +327,46 @@ def synthetic_box_frame(sim, R, tv, w, h, sheet_img=None):
     return img
 
 
-def run_demo(outdir, w=1280, h=720, preset="auto", backend_name=None, save=True, verbose=True):
+def run_demo(outdir, w=1280, h=720, preset="auto", backend_name=None, save=True, verbose=True, procedure="pelvis"):
     """Guion determinista: AR con marcadores sinteticos, agarre+traccion, desgarro, diseccion roma con pinza
     abierta, energia junto a la vena, coagulacion. Guarda capturas + informe JSON."""
     from .ar import make_sheet
     os.makedirs(outdir, exist_ok=True)
-    sim = Sim3D(w, h, preset, backend_name, verbose=verbose)
+    sim = Sim3D(w, h, preset, backend_name, verbose=verbose, procedure=procedure)
+    pre = "py3d" if procedure == "pelvis" else f"py3d_{procedure}"
     sheet = make_sheet(sim.c, os.path.join(outdir, "_sheet.png"), dpi=100)
     R0, t0 = VirtualScope(sim.c).pose()
     proj = lambda p: (sim.K @ (R0 @ np.asarray(p) + t0))[:2] / (sim.K @ (R0 @ np.asarray(p) + t0))[2]
     shots = {}
     now = 0.0; dt = 1 / 60
-    def run(n, hand_px, jaw, caut=False, tag=None, move=None):
+    def run(n, hand_px, jaw, caut=False, tag=None, move=None, hand="izquierda"):
         nonlocal now
         img = None
         for i in range(n):
             px = hand_px if move is None else move(i)
+            hd = hand(px) if callable(hand) else hand
             raw = synthetic_box_frame(sim, R0, t0, w, h, sheet)
-            img = sim.frame(raw, now, {"izquierda": px}, {"izquierda": jaw}, {"izquierda": caut})
+            img = sim.frame(raw, now, {hd: px}, {hd: jaw}, {hd: caut})
             now += dt
         if tag:
             shots[tag] = img
             if save:
-                cv2.imwrite(os.path.join(outdir, f"py3d_{tag}.png"), img)
+                cv2.imwrite(os.path.join(outdir, f"{pre}_{tag}.png"), img)
         return img
+    if procedure == "tamis":
+        _demo_tamis(sim, run, proj)
+    elif procedure == "vats":
+        _demo_vats(sim, run, proj)
+    else:
+        _demo_pelvis(sim, run, proj)
+    rep = sim.report()
+    if save:
+        with open(os.path.join(outdir, f"{pre}_report.json"), "w", encoding="utf-8") as f:
+            json.dump(rep, f, indent=1, ensure_ascii=False, default=float)
+    return sim, rep, shots
+
+
+def _demo_pelvis(sim, run, proj):
     g = proj([0.045, 0.04, 0.022])
     run(20, g, OPEN, tag="1_inicio")
     run(4, g, CLOSED)
@@ -271,19 +380,57 @@ def run_demo(outdir, w=1280, h=720, preset="auto", backend_name=None, save=True,
         run(40, None, OPEN, caut=True, move=lambda i: (bp[0] + 6 * math.sin(i * 0.5), bp[1] + 4 * math.cos(i * 0.4)))
     vena = proj([0.06, 0.036, 0.016])
     run(60, vena, OPEN, caut=True, tag="5_energia")
-    rep = sim.report()
-    if save:
-        with open(os.path.join(outdir, "py3d_report.json"), "w", encoding="utf-8") as f:
-            json.dump(rep, f, indent=1, ensure_ascii=False, default=float)
-    return sim, rep, shots
 
 
-def run_demo_anastomosis(outdir, w=1280, h=720, preset="auto", backend_name=None, save=True, verbose=True):
+def _demo_vats(sim, run, proj):
+    """VATS izquierda: traccion de la pleura mediastinica, diseccion roma de 4L (ventana aortopulmonar) y 10L,
+    energia junto al recurrente (aviso), coagulacion."""
+    c = sim.c; n4, n7, n10 = (np.asarray(nd["c"]) for nd in c["nodes"])
+    g = proj([n4[0] + 0.006, n4[1] - 0.008, c["fat_thickness_m"]])
+    run(20, g, OPEN, tag="1_inicio")
+    run(4, g, CLOSED)
+    run(60, None, CLOSED, tag="2_traccion", move=lambda i: (g[0] + i * 0.3, g[1] + i * 0.7))
+    run(5, g, OPEN)
+    a = proj([n4[0], n4[1], 0.02])
+    run(300, None, OPEN, tag="3_diseccion_4L", move=lambda i: (a[0] + 16 * math.sin(i * 0.21), a[1] + 9 * math.cos(i * 0.13)))
+    b = proj([n10[0], n10[1], 0.02])
+    run(200, None, OPEN, tag="4_diseccion_10L", move=lambda i: (b[0] + 12 * math.sin(i * 0.23), b[1] + 8 * math.cos(i * 0.17)))
+    if sim.tissue.bleeds:
+        bp = proj(sim.tissue.bleeds[0]["p"])
+        run(40, None, OPEN, caut=True, move=lambda i: (bp[0] + 6 * math.sin(i * 0.5), bp[1] + 4 * math.cos(i * 0.4)))
+    for lap in range(3):                                  # apertura de la ventana aortopulmonar con energia (profundiza)
+        run(90, None, OPEN, caut=True, move=lambda i: (a[0] + 14 * math.cos(i * 0.07), a[1] + 10 * math.sin(i * 0.07)))
+    rln = proj([0.026, 0.0476, 0.004])
+    run(60, rln, OPEN, caut=True, tag="5_energia")
+
+
+def _demo_tamis(sim, run, proj):
+    """TAMIS: marcado del margen de 1 cm con coagulacion puntual, reseccion de espesor completo siguiendo el anillo
+    (pasadas repetidas que profundizan), un sector demasiado cerca de la lesion (aviso de margen) y liberacion."""
+    c = sim.c; les = c["nodes"][0]; cx, cy = les["c"][:2]; R = les["r"] + c["excision"]["margin_m"]
+    top = c["fat_thickness_m"]
+    cxp = proj([cx, cy, top])[0]
+    side = lambda px: "derecha" if px[0] > cxp + 4 else "izquierda"    # cada pinza trabaja su lado (sin cruzar ejes)
+    ring = lambda k, n, rr=R: proj([cx + rr * math.cos(2 * math.pi * k / n), cy + rr * math.sin(2 * math.pi * k / n), top])
+    run(20, ring(0, 16), OPEN, tag="1_inicio")
+    for k in range(16):                                   # marcado (puntos de coagulacion)
+        run(6, ring(k, 16), OPEN, caut=True, hand=side)
+    run(2, ring(0, 16), OPEN, tag="2_marcado")
+    n = 96
+    for lap in range(8):                                  # reseccion: vueltas sobre el anillo (cada vuelta mas profunda)
+        run(n, None, OPEN, caut=True, tag="3_reseccion" if lap == 3 else None,
+            move=lambda i, lap=lap: ring(i + 0.5 * (lap % 2), n, R + 0.003 * (lap > 0)), hand=side)   # +3 mm: la optica oblicua ve la pared interna del surco
+    run(40, None, OPEN, caut=True, tag="4_margen", move=lambda i: ring(4 + i / 40, 16, les["r"] + 0.005), hand=side)   # error: 5 mm
+    run(30, proj([cx, cy - R - 0.012, top]), OPEN, tag="5_final")
+
+
+def run_demo_anastomosis(outdir, w=1280, h=720, preset="auto", backend_name=None, save=True, verbose=True, procedure="anastomosis", knot=True):
     """Guion determinista de anastomosis: 5 puntos A->B segun el plan, tirando del hilo tras cada punto
     (el 4.o con tension excesiva para mostrar el aviso). Capturas + informe JSON."""
     from .ar import make_sheet
     os.makedirs(outdir, exist_ok=True)
-    sim = Sim3D(w, h, preset, backend_name, verbose=verbose, procedure="anastomosis")
+    sim = Sim3D(w, h, preset, backend_name, verbose=verbose, procedure=procedure)
+    pre = "py3d_anast" if procedure == "anastomosis" else f"py3d_{procedure}"
     sheet = make_sheet(sim.c, os.path.join(outdir, "_sheet.png"), dpi=100)
     R0, t0 = VirtualScope(sim.c).pose()
     proj = lambda p: (sim.K @ (R0 @ np.asarray(p) + t0))[:2] / (sim.K @ (R0 @ np.asarray(p) + t0))[2]
@@ -298,7 +445,19 @@ def run_demo_anastomosis(outdir, w=1280, h=720, preset="auto", backend_name=None
         if tag:
             shots[tag] = img
             if save:
-                cv2.imwrite(os.path.join(outdir, f"py3d_anast_{tag}.png"), img)
+                cv2.imwrite(os.path.join(outdir, f"{pre}_{tag}.png"), img)
+    def cross(src, dst):
+        nonlocal now
+        for i in range(40):
+            f = min(i, 30) / 30
+            img = sim.frame(synthetic_box_frame(sim, R0, t0, w, h, sheet), now,
+                            {"izquierda": src, "derecha": (src[0] + (dst[0] - src[0]) * f, src[1] + (dst[1] - src[1]) * f)},
+                            {"izquierda": OPEN, "derecha": OPEN})
+            now += dt
+            if i == 30:
+                shots["choque"] = img
+                if save:
+                    cv2.imwrite(os.path.join(outdir, f"{pre}_choque.png"), img)
     ac = sim.c["anastomosis"]
     run(20, proj(T.plan[0]["A"]), OPEN, tag="1_inicio")
     for k, pl in enumerate(T.plan):
@@ -317,12 +476,18 @@ def run_demo_anastomosis(outdir, w=1280, h=720, preset="auto", backend_name=None
         run(3, proj(a3), OPEN, hand="derecha")
         run(45, None, CLOSED, move=lambda i, a3=a3, b3=b3: proj(a3 + (b3 - a3) * min(1.0, i / 30)),
             tag="3_tension" if k == 1 else ("4_exceso" if k == 3 else None), hand="derecha")
+        if sim.port and k == 2:     # uniportal: la pinza cruza por delante del porta (choque de ejes en el puerto)
+            cross(proj(T.plan[k]["A"]), proj(T.plan[0]["A"] + np.array([-0.012, -0.004, 0.0])))
         run(20, None, CLOSED, move=lambda i, b3=b3: proj(b3), hand="derecha")
         run(3, proj(b3), OPEN, hand="derecha")
+    if knot:
+        ok = T.tie_knot(T.t)
+        if os.environ.get("ENDO_DEBUG"): print("KNOT", ok, len(T.stitches), T.pending_A, T.cur)
+        run(400, proj([ac["center"][0], ac["center"][1], ac["air_z"]]), OPEN, tag="6_nudo")
     run(30, proj([ac["center"][0], ac["center"][1], ac["air_z"]]), OPEN, tag="5_final")
     rep = sim.report()
     if save:
-        with open(os.path.join(outdir, "py3d_anast_report.json"), "w", encoding="utf-8") as f:
+        with open(os.path.join(outdir, f"{pre}_report.json"), "w", encoding="utf-8") as f:
             json.dump(rep, f, indent=1, ensure_ascii=False, default=float)
     return sim, rep, shots
 
@@ -334,7 +499,7 @@ def bench(preset="auto", backend_name=None, frames=180, w=1280, h=720, procedure
     R0, t0 = sim.scope.pose(); raw = synthetic_box_frame(sim, R0, t0, w, h)
     for i in range(frames):
         sim.frame(raw, i / 60)
-    r = sim.report(); d = r["anastomosis_3d" if procedure == "anastomosis" else "diseccion_3d"]
+    r = sim.report(); d = r[report_key(procedure)]
     return {"backend": sim.active, "preset": sim.preset, "tets": d["tets"], "subpasos": d["subpasos"],
             "sim_ms": d["sim_ms_medio"], "sim_p95": d["sim_ms_p95"], "render_ms": r["render_ms_medio"],
             "frame_ms": r["frame_ms_medio"], "gl": r["gl"], "build_s": round(sim.tissue.build_s, 1)}
@@ -391,6 +556,8 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
         elif kc == ord('-'): sim.scope.advance = max(-0.03, sim.scope.advance - 0.004)
         elif kc == ord('o'): sim.opacity = 0.75 if sim.opacity > 0.9 else 0.97
         elif kc == ord('m'): sim.mirror = not sim.mirror
+        elif kc in (ord('k'), ord('K')) and hasattr(sim.tissue, "tie_knot"):
+            sim.tissue.tie_knot(sim.tissue.t, [2, 1, 1] if kc == ord('k') else [1, 1, 1])
         elif kc == ord('t'): m["hand"] = "derecha" if m["hand"] == "izquierda" else "izquierda"   # porta <-> pinza del hilo
         elif kc == ord('h'): sim.show_help = not sim.show_help
         elif kc == ord('r'): sim.tissue.reset(); sim.t_start = None

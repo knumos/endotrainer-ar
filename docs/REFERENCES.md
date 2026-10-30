@@ -17,3 +17,20 @@ No se incluye ningun video ni imagen con copyright en el entregable; las referen
 - Grosor de pared: delgado ~2 mm, colon ~2,5 mm (valores de ecografia/TC habituales; APROXIMADO).
 
 **Decision:** desgarro del tejido (`pullthrough_N`) = 6 N, APROXIMADO y **no verificado numericamente** (no hay dato publicado directo para 3-0/4-0 en asa delgada humana); rotura del hilo = 12,3 N (minimo USP 3-0 absorbible), de modo que el tejido cede antes que el hilo, como en la practica.
+
+## Hito 2 (v1.0.0)
+### VATS izquierda (linfadenectomia 4L, 7, 10L)
+- Bronquio principal izquierdo: diametro ~11-12 mm, longitud ~48-52 mm (PLoS One, doi:10.1371/journal.pone.0123177; Eur Rev Med Pharmacol Sci, pp. 3351-3357). Pared ~0,8-1,4 mm (Radiopaedia); lobares ~1,5 mm.
+- Arteria pulmonar izquierda ~17,6-20 mm (doi:10.2399/ana.20.013; doi:10.1080/02841850701545755).
+- Cayado aortico ~26 mm; n. laringeo recurrente izquierdo ~1,75 mm; ligamento arterioso ~16 x 2,8 mm (PMC6682338).
+- Estaciones IASLC (Rusch 2009, arriba). Modelo: cayado apoyado en el suelo de la caja, el recurrente cruza la ventana aortopulmonar por debajo del ligamento (no rodea el cayado en 3D).
+### TAMIS (escision local de espesor completo)
+- Margen lateral de 1 cm y espesor completo hasta la grasa perirrectal (SAGES TAMIS spotlight; PMC4593921; e-emj 2023.e26).
+- Grosor de pared rectal 2,57 mm (2,28-3,55) (doi:10.1159/000544043).
+- Margen profundo > 3 mm como objetivo (NCCN recto; PMC10203817).
+### VATS uniportal: sleeve bronquial
+- Incision unica ~4 cm en el 4.o espacio intercostal, optica en la parte posterior y los instrumentos por debajo (PMC6783705; PMC4775265; Bolufer, vats.amegroups 8717).
+- Sutura continua 3-0 PDS/Prolene; se empieza por la pared posterior (membranosa) (EJCTS 56(5):876; JTCVS Techniques 2020).
+- Modelo: bronquio E 0,3 MPa APROXIMADO (cartilagos no modelados por separado). Desgarro de pared bronquial 8 N **no verificado**.
+### Nudo
+- Nudo de cirujano 2-1-1: el primer lazo doble no desliza mientras se hace el segundo; >= 3 lazos se considera seguro (manuales de tecnica quirurgica basica). El modelo es un "cinch" (cierre hasta la tension objetivo, ~1 N APROXIMADO), no una simulacion de la geometria del nudo.

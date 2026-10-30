@@ -20,7 +20,8 @@ class Tissue3D:
         self.substeps = int(substeps or cfg["presets"][preset]["substeps"])
         sc = self.scene
         self.cent0 = sc.X[sc.T].mean(1)
-        self.fat = sc.mat == 0
+        self.fat = sc.mat != 1                      # retirable: grasa y capas (pared); los ganglios/lesion no
+        self.procedural = float(cfg.get("procedural_tex", 1.0))
         self.node_cols = []
         for n, nd in enumerate(cfg["nodes"]):
             c = np.asarray(nd["c"]); r = nd["r"]
@@ -47,6 +48,8 @@ class Tissue3D:
         self.alert_levels, self.invasions, self._inside, self._last_alert = {}, 0, set(), {}
         self._last_clear = {}; self.t = 0.0; self.sim_ms = []
         self.exposed_at = {}
+        ex = self.cfg.get("excision")
+        self.ex = None if not ex else {"marked": set(), "full": set(), "margin_min": None, "close": 0, "deep": 0, "freed_t": None, "_last": -9.0}
 
     def _deactivate(self, tets):
         tets = np.asarray(tets, np.int64)
@@ -84,7 +87,10 @@ class Tissue3D:
     def surface_point(self, origin, direction, max_t=1.0):
         """Rayo -> primer punto de la superficie (heightfield de los vertices de superficie). None si no corta."""
         x = self.positions(); F = self.surface()
-        vs = np.unique(F); P = x[vs]
+        # se rasterizan los triangulos de superficie (muestras baricentricas): los huecos de diseccion quedan abiertos
+        # tambien en mallas gruesas (antes: maximo por vertice -> el borde "tapaba" el hueco)
+        bc = np.array([(a, b, 1 - a - b) for a in np.linspace(0, 1, 5) for b in np.linspace(0, 1, 5) if a + b <= 1.0001])
+        T3 = x[F]; P = np.einsum("sk,fkd->fsd", bc, T3).reshape(-1, 3)
         W, H = self.cfg["field_m"]; g = 72
         ix = np.clip((P[:, 0] / W * g).astype(int), 0, g - 1); iy = np.clip((P[:, 1] / H * g).astype(int), 0, g - 1)
         hm = np.full((g, g), -1.0); np.maximum.at(hm, (ix, iy), P[:, 2])
@@ -220,6 +226,8 @@ class Tissue3D:
         cent = x[self.scene.T].mean(1)
         sel = np.nonzero(self.active & self.fat & (np.linalg.norm(cent - p, axis=1) < r))[0]
         n = self._deactivate(sel); self.cleared_fat += n
+        if self.ex is not None and n:
+            self._excision(sel, now, p)
         name, dist = self.nearest_critical(p)
         if cautery:
             self.cautery_s += cc["interval_s"]
@@ -227,12 +235,41 @@ class Tissue3D:
             for b in self.bleeds:
                 if b["coag"] is None and np.linalg.norm(b["p"] - p) < self.cfg["bleed"]["radius_m"]:
                     b["coag"] = now; self._event("coagulacion", now)
-            if dist < cc["thermal_spread_m"]:
-                self.thermal += 1
+            if dist < cc["thermal_spread_m"] and now - self._last_alert.get(("energia", name), -1e9) > 1.0:
+                self.thermal += 1; self._last_alert[("energia", name)] = now    # 1 aviso/s por estructura
                 self._event("energia_cerca_critica", now, estructura=name, dist_mm=round(dist * 1000, 1))
                 self._banner(f"ENERGÍA A {dist * 1000:.1f} mm DE {name.upper()} (difusión térmica)", now)
         elif dist < 0.001:
             self.contacts += 1
+
+    def _excision(self, sel, now, tip):
+        """TAMIS: margen lateral respecto al borde de la lesion, anillo marcado/espesor completo por sectores, margen profundo."""
+        ex = self.cfg["excision"]; S = self.ex; les = self.cfg["nodes"][0]
+        c = np.asarray(les["c"]); r = les["r"]; P = self.cent0[sel]
+        rho = np.linalg.norm(P[:, :2] - c[:2], axis=1) - r
+        m = float(np.linalg.norm(np.asarray(tip)[:2] - c[:2]) - r)      # margen = punta del cauterio al borde de la lesion
+        S["margin_min"] = m if S["margin_min"] is None else min(S["margin_min"], m)
+        if m < ex["margin_m"] - 0.002 and now - S["_last"] > 1.0:
+            S["close"] += 1; S["_last"] = now
+            self._event("margen_insuficiente", now, margen_mm=round(m * 1000, 1))
+            self._banner(f"MARGEN {m * 1000:.0f} mm < 10 mm (riesgo de margen afecto)", now, 1.5)
+        ang = np.arctan2(P[:, 1] - c[1], P[:, 0] - c[0]); k = ((ang + np.pi) / (2 * np.pi) * ex["sectors"]).astype(int) % ex["sectors"]
+        ring = np.abs(rho - ex["margin_m"]) < max(ex["ring_w_m"] / 2, 0.6 * self.scene.spacing)   # tolerancia de malla
+        mat = self.scene.mat[sel]
+        S["marked"].update(k[ring].tolist()); S["full"].update(k[ring & (mat == 0)].tolist())
+        under = (rho < 0) & (mat == 0) & ((c[2] - r) - P[:, 2] < ex["deep_margin_m"])
+        if under.any():
+            S["deep"] += 1; self._event("margen_profundo_insuficiente", now)
+        if S["freed_t"] is None and len(S["full"]) == ex["sectors"]:
+            S["freed_t"] = round(now, 1); self._event("pieza_liberada", now); self._banner("PIEZA LIBERADA (espesor completo, anillo completo)", now, 2.0)
+
+    def excision_report(self):
+        if self.ex is None:
+            return None
+        S = self.ex; n = self.cfg["excision"]["sectors"]
+        return {"anillo_marcado_pct": round(100 * len(S["marked"]) / n, 1), "espesor_completo_pct": round(100 * len(S["full"]) / n, 1),
+                "margen_lateral_min_mm": None if S["margin_min"] is None else round(S["margin_min"] * 1000, 1),
+                "avisos_margen": S["close"], "margen_profundo_insuficiente": S["deep"], "pieza_liberada_s": S["freed_t"]}
 
     def _alerts(self, hand, p, now):
         a = self.cfg_alert()
@@ -307,4 +344,5 @@ class Tissue3D:
                 "ganglios_expuestos": dict(self.exposed_at),
                 "exposicion_ganglios": {nd["name"]: round(self.node_exposure(i), 2) for i, nd in enumerate(self.cfg["nodes"])},
                 "sim_ms_medio": round(float(ms.mean()), 2), "sim_ms_p95": round(float(np.percentile(ms, 95)), 2),
+                **({"escision": self.excision_report()} if self.ex is not None else {}),
                 "eventos": self.events[-50:]}

@@ -1,5 +1,5 @@
 {
- "version": "0.9.0",
+ "version": "1.0.0",
  "_nota": "Fuente UNICA de contenido compartido (Python + Web). Coordenadas normalizadas: origen centro, 1.0 = media altura (360 px a 1280x720), y hacia abajo. Contenido clinico APROXIMADO, pendiente de revision.",
  "reference": {
   "width": 1280,
@@ -2391,6 +2391,16 @@
     "colon": {
      "r_out": 0.02,
      "wall": 0.0025
+    },
+    "bronquio": {
+     "r_out": 0.0075,
+     "wall": 0.0015,
+     "material": {
+      "E": 300000.0,
+      "nu": 0.45,
+      "rho": 1100.0
+     },
+     "_nota": "Bronquio principal izquierdo: diametro interno ~11-12 mm, longitud ~5 cm (TC); pared ~1,5 mm (bronquios grandes 1-2 mm). E efectivo 0,3 MPa APROXIMADO (anillos cartilaginosos no modelados por separado)."
     }
    },
    "mesentery": {
@@ -2407,7 +2417,9 @@
      0.12,
      0.14
     ],
-    "_nota": "Borde mesenterico: zona vulnerable de fuga (peor cobertura serosa, grasa); se exige un punto que lo cierre. Orientado hacia la optica para que sea visible (APROXIMADO)."
+    "_nota": "Borde mesenterico: zona vulnerable de fuga (peor cobertura serosa, grasa); se exige un punto que lo cierre. Orientado hacia la optica para que sea visible (APROXIMADO).",
+    "label": "Borde mesentérico",
+    "enabled": true
    },
    "thread_break_N": 12.3,
    "pullthrough_N": 6.0,
@@ -2420,7 +2432,495 @@
     1.0
    ],
    "needle_hand": "izquierda",
-   "tension_relax": 0.08
+   "tension_relax": 0.08,
+   "knot": {
+    "_nota": "Nudo de cirujano 2-1-1 (primer lazo doble que no desliza mientras se hace el segundo); nudo seguro con >=3 lazos en monofilamento. APROXIMADO.",
+    "target_N": 1.0,
+    "cinch_mps": 0.004,
+    "single_first_slip_frac": 0.35,
+    "secure_throws": 3,
+    "default_throws": [
+     2,
+     1,
+     1
+    ]
+   }
+  },
+  "procedures": {
+   "_nota": "Sobrescrituras por procedimiento sobre sim3d_gpu (mezcla profunda). Geometria APROXIMADA, coherente con modes[] 2D y revisiones R1/R2. Fuentes en docs/REFERENCES.md.",
+   "pelvis": {
+    "title": "Linfadenectomía pélvica + disección",
+    "side": "derecha"
+   },
+   "anastomosis": {
+    "title": "Anastomosis intestinal termino-terminal (delgado)"
+   },
+   "anastomosis_colon": {
+    "title": "Anastomosis termino-terminal (colon)",
+    "engine": "anastomosis",
+    "anastomosis": {
+     "segment": "colon",
+     "air_z": 0.05,
+     "max_edge_m": 0.012,
+     "plan": {
+      "theta_deg": [
+       180,
+       155,
+       130,
+       110,
+       90
+      ],
+      "edge_m": 0.005
+     },
+     "demo_pull_N": [
+      0.6,
+      0.7,
+      0.4,
+      4.5,
+      0.8
+     ]
+    }
+   },
+   "vats": {
+    "title": "VATS izquierda · linfadenectomía mediastínica (4L, 7, 10L)",
+    "side": "izquierda",
+    "engine": "tissue",
+    "fat_thickness_m": 0.026,
+    "_mapa_2d": "x = 0.05 + 0.05*u, y = 0.035 - 0.05*v (u,v de modes[vats].anatomy); profundidad z y radios reales APROXIMADOS",
+    "structures": [
+     {
+      "name": "Cayado aórtico",
+      "kind": "arteria",
+      "critical": true,
+      "radius": 0.012,
+      "pts": [
+       [
+        0.0,
+        0.06,
+        0.004
+       ],
+       [
+        0.019,
+        0.07,
+        0.004
+       ],
+       [
+        0.04,
+        0.07,
+        0.004
+       ],
+       [
+        0.0575,
+        0.066,
+        0.004
+       ]
+      ]
+     },
+     {
+      "name": "Arteria pulmonar",
+      "kind": "arteria",
+      "critical": true,
+      "radius": 0.009,
+      "pts": [
+       [
+        0.0225,
+        0.036,
+        0.009
+       ],
+       [
+        0.045,
+        0.038,
+        0.009
+       ],
+       [
+        0.065,
+        0.034,
+        0.009
+       ]
+      ]
+     },
+     {
+      "name": "Lig. arterioso",
+      "kind": "ligamento",
+      "critical": false,
+      "radius": 0.0014,
+      "pts": [
+       [
+        0.022,
+        0.062,
+        0.003
+       ],
+       [
+        0.024,
+        0.042,
+        0.009
+       ]
+      ]
+     },
+     {
+      "name": "N. laríngeo recurrente izq.",
+      "kind": "nervio",
+      "critical": true,
+      "radius": 0.0009,
+      "pts": [
+       [
+        0.004,
+        0.0465,
+        0.0012
+       ],
+       [
+        0.015,
+        0.0472,
+        0.0012
+       ],
+       [
+        0.026,
+        0.0476,
+        0.0012
+       ],
+       [
+        0.036,
+        0.047,
+        0.0012
+       ]
+      ]
+     },
+     {
+      "name": "N. vago izq.",
+      "kind": "nervio",
+      "critical": true,
+      "radius": 0.0015,
+      "pts": [
+       [
+        0.004,
+        0.072,
+        0.0185
+       ],
+       [
+        0.0075,
+        0.056,
+        0.017
+       ],
+       [
+        0.01,
+        0.035,
+        0.004
+       ],
+       [
+        0.013,
+        0.01,
+        0.004
+       ]
+      ]
+     },
+     {
+      "name": "N. frénico",
+      "kind": "nervio",
+      "critical": true,
+      "radius": 0.001,
+      "pts": [
+       [
+        0.086,
+        0.066,
+        0.012
+       ],
+       [
+        0.088,
+        0.04,
+        0.012
+       ],
+       [
+        0.085,
+        0.0125,
+        0.012
+       ]
+      ]
+     },
+     {
+      "name": "Bronquio principal izq.",
+      "kind": "bronquio",
+      "critical": true,
+      "radius": 0.0065,
+      "pts": [
+       [
+        0.046,
+        0.0205,
+        0.006
+       ],
+       [
+        0.046,
+        0.0,
+        0.006
+       ]
+      ]
+     }
+    ],
+    "nodes": [
+     {
+      "name": "Ganglio 4L",
+      "c": [
+       0.031,
+       0.051,
+       0.007
+      ],
+      "r": 0.0045
+     },
+     {
+      "name": "Ganglio 7",
+      "c": [
+       0.03,
+       0.02,
+       0.004
+      ],
+      "r": 0.0055
+     },
+     {
+      "name": "Ganglio 10L",
+      "c": [
+       0.058,
+       0.021,
+       0.011
+      ],
+      "r": 0.0045
+     }
+    ],
+    "contacts_intended": [
+     [
+      "Lig. arterioso",
+      "Cayado aórtico"
+     ],
+     [
+      "Lig. arterioso",
+      "Arteria pulmonar"
+     ],
+     [
+      "Bronquio principal izq.",
+      "Arteria pulmonar"
+     ]
+    ],
+    "colors": {
+     "bronquio": [
+      0.9,
+      0.86,
+      0.78
+     ]
+    }
+   },
+   "tamis": {
+    "title": "TAMIS · escisión de espesor completo (margen 1 cm)",
+    "side": "pared posterior",
+    "engine": "tissue",
+    "fat_thickness_m": 0.014,
+    "procedural_tex": 0.35,
+    "layers": [
+     {
+      "name": "pared rectal",
+      "mat": 2,
+      "depth_m": 0.003,
+      "E": 30000.0,
+      "nu": 0.45,
+      "rho": 1050.0
+     }
+    ],
+    "structures": [
+     {
+      "name": "Pared anterior (próstata / vagina)",
+      "kind": "nogo",
+      "critical": true,
+      "radius": 0.004,
+      "pts": [
+       [
+        0.0,
+        0.063,
+        0.0025
+       ],
+       [
+        0.05,
+        0.064,
+        0.0025
+       ],
+       [
+        0.1,
+        0.063,
+        0.0025
+       ]
+      ]
+     }
+    ],
+    "nodes": [
+     {
+      "name": "Lesión (pieza)",
+      "c": [
+       0.05,
+       0.035,
+       0.0125
+      ],
+      "r": 0.006
+     }
+    ],
+    "excision": {
+     "margin_m": 0.01,
+     "ring_w_m": 0.008,
+     "sectors": 16,
+     "deep_margin_m": 0.003,
+     "_nota": "Margen circunferencial de 1 cm y resección de espesor completo hasta la grasa perirrectal (SAGES TAMIS); margen profundo >3 mm (NCCN)."
+    },
+    "materials": {
+     "grasa": {
+      "E": 3000.0,
+      "nu": 0.45,
+      "rho": 920.0
+     },
+     "ganglio": {
+      "E": 40000.0,
+      "nu": 0.45,
+      "rho": 1050.0
+     }
+    },
+    "colors": {
+     "grasa": [
+      0.93,
+      0.78,
+      0.45
+     ],
+     "ganglio": [
+      0.72,
+      0.3,
+      0.3
+     ],
+     "pared": [
+      0.8,
+      0.45,
+      0.45
+     ],
+     "nogo": [
+      0.85,
+      0.6,
+      0.55
+     ]
+    },
+    "virtual_scope": {
+     "trocar": [
+      0.05,
+      -0.03,
+      0.15
+     ],
+     "aim": [
+      0.05,
+      -0.0425,
+      0.0
+     ],
+     "optic_deg": 30,
+     "phi_deg": 180,
+     "roll_deg": 0,
+     "trocars_tools": {
+      "izquierda": [
+       0.038,
+       -0.035,
+       0.14
+      ],
+      "derecha": [
+       0.062,
+       -0.035,
+       0.14
+      ]
+     }
+    },
+    "port": {
+     "center": [
+      0.05,
+      -0.034,
+      0.145
+     ],
+     "radius_m": 0.02,
+     "shaft_r_m": 0.0025,
+     "scope_len_m": 0.06,
+     "_nota": "Plataforma transanal ~4 cm: instrumentos casi paralelos (choque frecuente)."
+    }
+   },
+   "uniportal": {
+    "title": "VATS uniportal · sleeve bronquial (sutura continua, pared membranosa primero)",
+    "engine": "anastomosis",
+    "side": "izquierda",
+    "anastomosis": {
+     "segment": "bronquio",
+     "gap": 0.006,
+     "air_z": 0.03,
+     "max_edge_m": 0.008,
+     "plan": {
+      "_nota": "Empieza en la union membranosa-cartilaginosa posterior y avanza hacia la cara anterior (sutura continua 360°, nudo anterior).",
+      "theta_deg": [
+       180,
+       155,
+       130,
+       105,
+       80,
+       55
+      ],
+      "edge_m": 0.003
+     },
+     "mesentery": {
+      "enabled": false,
+      "label": "Unión membranosa-cartilaginosa",
+      "theta_deg": 180
+     },
+     "thread_break_N": 12.3,
+     "pullthrough_N": 8.0,
+     "cheese_N": 4.0,
+     "k_local_Npm": 400.0,
+     "EA_N": 60.0,
+     "home_far": 0.05,
+     "home_edge": 0.015,
+     "demo_pull_N": [
+      0.8,
+      1.0,
+      0.9,
+      1.2,
+      1.0,
+      0.9
+     ],
+     "_fuentes": "PDS/Prolene 3-0 doble aguja, continua, pared posterior primero (Gonzalez-Rivas 2016; Bolufer 2020). pullthrough 8 N APROXIMADO, no verificado.",
+     "gap_m": 0.004
+    },
+    "virtual_scope": {
+     "trocar": [
+      0.05,
+      -0.058,
+      0.145
+     ],
+     "aim": [
+      0.05,
+      -0.0351,
+      0.0
+     ],
+     "optic_deg": 30,
+     "phi_deg": 180,
+     "roll_deg": 0,
+     "trocars_tools": {
+      "izquierda": [
+       0.04,
+       -0.05,
+       0.118
+      ],
+      "derecha": [
+       0.06,
+       -0.05,
+       0.118
+      ]
+     }
+    },
+    "port": {
+     "center": [
+      0.05,
+      -0.054,
+      0.13
+     ],
+     "radius_m": 0.02,
+     "shaft_r_m": 0.0025,
+     "scope_len_m": 0.07,
+     "_nota": "Incision unica ~4 cm (4.o EIC); optica en la parte posterior/superior, instrumentos por debajo."
+    }
+   }
   }
  }
 }

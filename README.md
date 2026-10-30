@@ -16,15 +16,17 @@ pip install -r requirements.txt
 
 La version modular parte de la geometria del original y la mejora (ver Changelog). El original no se modifica. `docs/legacy_rebuild_prototype.py` es una reconstruccion previa que se conserva solo como referencia.
 
-## Simulador 3D (v0.9, recomendado) — `main3d.py`
+## Simulador 3D (v1.0, recomendado) — `main3d.py`
 Tejido volumetrico XPBD neo-Hookeano en GPU (Taichi: CUDA → Vulkan → CPU), render OpenGL y registro AR con la hoja ArUco. El 2D (`main.py`, web) sigue como respaldo.
 - Windows + NVIDIA: doble clic en `run3d_windows.bat` (crea `.venv3d` con Python 3.10-3.12, comprueba `nvidia-smi`). `run3d_windows.bat --check` diagnostica GPU/OpenGL; `run3d_windows.bat anastomosis` abre la anastomosis. Driver NVIDIA reciente; no hace falta instalar el CUDA Toolkit (Taichi trae su runtime).
-- Linux/macOS: `./run3d.sh [pelvis|anastomosis]`. Manual: `pip install -r requirements-3d.txt`.
-- Procedimientos (`--proc`): `pelvis` = linfadenectomia pelvica + diseccion (lado configurable); `anastomosis` = sutura manual termino-terminal de intestino delgado (pared 2 mm; colon 2,5 mm en `segments`).
+- Linux/macOS: `./run3d.sh [pelvis|anastomosis|anastomosis_colon|vats|tamis|uniportal]`. Manual: `pip install -r requirements-3d.txt`.
+- Procedimientos (`--proc`): `pelvis` = linfadenectomia pelvica + diseccion (lado configurable); `anastomosis` = sutura manual termino-terminal de intestino delgado (pared 2 mm); `anastomosis_colon` = igual en colon (2,5 mm, Ø 4 cm); `vats` = VATS izquierda, linfadenectomia 4L/7/10L (cayado, AP, ligamento arterioso, recurrente, vago, frenico, bronquio); `tamis` = escision de espesor completo con margen de 1 cm (marcado, anillo, margen profundo, pieza liberada); `uniportal` = sleeve bronquial por puerto unico (sutura continua desde la pared membranosa, choque de ejes en el puerto).
+- Nudo (anastomosis/colon/uniportal): tecla `k` = nudo de cirujano 2-1-1; `K` = primer lazo simple (desliza). Informe: tension de cierre, seguro/inseguro, aposicion antes/despues.
+- Puerto unico (tamis/uniportal): los ejes de instrumentos y optica colisionan en 3D; el HUD muestra choques, tiempo en conflicto y separacion minima.
 - Opciones: `--test` (sin camara), `--virtual` (sin ArUco), `--preset test|baja|media|alta|ultra`, `--demo DIR`, `--bench`, `--sheet DIR` (hoja ArUco PNG+PDF).
 - Controles: clic izq = pinza izquierda (mantener = cerrar), `t` = cambia la mano del raton (izquierda/derecha), `m` = espejo, `v` = AR/virtual, `[` `]` optica 30°, `,` `.` horizonte, `+` `-` avance, `o` opacidad, `r` reset, `j` informe, `q` salir.
 - Anastomosis: la mano izquierda (porta) clava la aguja en la serosa a 3-5 mm del borde y la mantiene hasta atravesar la pared (cabo A y luego B); la mano derecha toma el hilo y tensa. El HUD muestra tension (N), aposicion, borde mesenterico (zona de riesgo de fuga), profundidad y alertas (punto superficial, pared posterior, tension excesiva/corte, cabo equivocado).
-- Pruebas 3D: `.venv3d/bin/python -m unittest tests.test_sim3d` (se omiten sin taichi). Fuentes: `docs/REFERENCES.md`.
+- Pruebas 3D: `.venv3d/bin/python -m unittest tests.test_sim3d tests.test_sim3d_m2` (se omiten sin taichi). Holguras anatomicas: `python tools/check_anatomy3d.py vats tamis`. Fuentes: `docs/REFERENCES.md`.
 
 ## Version web (iPad y escritorio) — `web/index.html`
 Una sola pagina autocontenida (sin dependencias ni internet): mismos modos 1-6, pasos, leyenda, alertas, choque, bisel 30°/horizonte, opacidad, tracking de dos manos, diseccion con el dedo y resumen de sesion descargable (JSON + PNG). Se dibuja con la misma geometria que Python (comprobado por tests).
@@ -144,6 +146,13 @@ Verde = trayectoria / zona segura · Amarillo = objetivos (puntos, estaciones, m
 La anatomia es **esquematica y aproximada** (posiciones, trayectos y grosores elegidos para la practica en box-trainer, no anatomia real ni a escala). Revisar: relaciones de ureter / vasos iliacos / nervio obturador en el modo pelvico y el 6; posiciones de AP, bronquio, recurrente y frenico en VATS; arco no-go de pared anterior en TAMIS; textos de los pasos.
 
 ## Changelog
+### 1.0.0 (hito 2, 3D)
+- Nuevos procedimientos 3D en el mismo motor: VATS izquierda, TAMIS, VATS uniportal (sleeve bronquial) y anastomosis de colon.
+- Capa de pared rectal (material propio), escision con margen lateral/profundo por sectores; colision 3D de ejes en el puerto unico.
+- Nudo de cirujano (modelo de cierre hasta tension objetivo, deslizamiento del lazo simple).
+- Diseccion en profundidad: el heightfield de la punta rasteriza los triangulos (los huecos ya no se "tapan" en mallas gruesas); avisos de energia limitados a 1/s por estructura.
+- Limites (honestos): recto modelado como placa plana y sin cierre del defecto en TAMIS; el cayado se apoya en el suelo, asi que el recurrente cruza la ventana aortopulmonar por debajo del ligamento sin rodear el cayado en 3D; contacto bronquio-AP ~1,7 mm (intencionado); desgarro bronquial 8 N sin verificar; el nudo es un modelo de cierre (no geometria del nudo) y apenas mejora la aposicion porque los extremos estan fijados; el margen TAMIS se mide desde la punta del cauterio (con la optica oblicua, la pared interna del surco puede dar avisos); preset `baja` (CPU) con malla gruesa.
+- Demos por procedimiento (`--demo DIR --proc ...`), pruebas `tests/test_sim3d_m2.py`, `tools/check_anatomy3d.py`, lanzadores con los 6 procedimientos.
 ### 0.9.0 (hito 1, 3D)
 - Simulador 3D GPU: linfadenectomia pelvica + diseccion y anastomosis intestinal 3D (pared por segmento, borde mesenterico, hilo con tension, desgarro 6 N APROX., rotura de hilo 12,3 N USP).
 - Revision R2 aplicada (d6aaa39); ganglio obturador 1 separado del nervio, AP separada del bronquio (VATS), filtro de calidad de tetraedros + suelo de masa (0 inversiones finales en alta/media/ultra).

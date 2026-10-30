@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Simulador 3D principal (GPU). python main3d.py [--camera N] [--test] [--virtual] [--preset auto|ultra|alta|media|baja]
-   [--proc pelvis|anastomosis] [--backend cuda|vulkan|cpu] [--demo DIR] [--bench] [--sheet DIR] [--check] [--calib calib.json]"""
+   [--proc pelvis|anastomosis|anastomosis_colon|vats|tamis|uniportal] [--backend cuda|vulkan|cpu] [--demo DIR] [--bench] [--sheet DIR] [--check] [--calib calib.json]"""
 import argparse, json, os, sys
 import yaml
 
@@ -10,8 +10,9 @@ ap.add_argument("--camera", type=int)
 ap.add_argument("--test", action="store_true", help="sin camara (fondo sintetico)")
 ap.add_argument("--virtual", action="store_true", help="forzar laparoscopio virtual (sin ArUco)")
 ap.add_argument("--preset", default="auto")
-ap.add_argument("--proc", choices=["pelvis", "anastomosis"], default="pelvis",
-                help="pelvis = linfadenectomia pelvica + diseccion; anastomosis = sutura manual termino-terminal")
+ap.add_argument("--proc", choices=["pelvis", "anastomosis", "anastomosis_colon", "vats", "tamis", "uniportal"], default="pelvis",
+                help="pelvis = linfadenectomia pelvica + diseccion; anastomosis(_colon) = sutura manual termino-terminal; "
+                     "vats = VATS izquierda (4L/7/10L); tamis = escision de espesor completo; uniportal = sleeve bronquial por puerto unico")
 ap.add_argument("--backend", choices=["cuda", "vulkan", "metal", "cpu"])
 ap.add_argument("--demo", metavar="DIR"); ap.add_argument("--bench", action="store_true")
 ap.add_argument("--sheet", metavar="DIR", help="genera la hoja de marcadores ArUco (PNG+PDF)")
@@ -40,9 +41,10 @@ if a.check:
 if a.bench:
     print(json.dumps(app3d.bench(a.preset, a.backend, procedure=a.proc), indent=1)); sys.exit(0)
 if a.demo:
-    if a.proc == "anastomosis":
-        _, rep, _ = app3d.run_demo_anastomosis(a.demo, preset=a.preset, backend_name=a.backend); key = "anastomosis_3d"
+    key = app3d.report_key(a.proc)
+    if key == "anastomosis_3d":
+        _, rep, _ = app3d.run_demo_anastomosis(a.demo, preset=a.preset, backend_name=a.backend, procedure=a.proc)
     else:
-        _, rep, _ = app3d.run_demo(a.demo, preset=a.preset, backend_name=a.backend); key = "diseccion_3d"
+        _, rep, _ = app3d.run_demo(a.demo, preset=a.preset, backend_name=a.backend, procedure=a.proc)
     print(json.dumps(rep[key], indent=1, ensure_ascii=False, default=float)); sys.exit(0)
 app3d.run_live(cfg, a.camera, a.test, a.preset, a.backend, a.calib, a.virtual, a.proc)

@@ -107,6 +107,10 @@ class Scene:
         E = np.where(self.mat == 1, m["ganglio"]["E"], m["grasa"]["E"])
         nu = np.where(self.mat == 1, m["ganglio"]["nu"], m["grasa"]["nu"])
         rho = np.where(self.mat == 1, m["ganglio"]["rho"], m["grasa"]["rho"])
+        # capas superficiales (p.ej. pared rectal en TAMIS): material >=2 en los tets a <depth de la superficie
+        for ly in cfg.get("layers", []):
+            sel = (self.mat == 0) & (cent[:, 2] > fat_top(cent[:, 0], cent[:, 1], cfg) - ly["depth_m"])
+            self.mat[sel] = ly["mat"]; E = np.where(sel, ly["E"], E); nu = np.where(sel, ly["nu"], nu); rho = np.where(sel, ly["rho"], rho)
         self.mu = E / (2 * (1 + nu)); self.lam = E * nu / ((1 + nu) * (1 - 2 * nu))
         mass = np.zeros(len(self.X))
         np.add.at(mass, self.T.ravel(), np.repeat(rho * self.vol / 4, 4))
