@@ -24,6 +24,9 @@ tracking:
   smoothing: 0.5        # 0 = sin suavizado, 0.9 = muy suave (mas retardo)
   hold_frames: 5        # frames que se mantiene la ultima posicion si se pierde el marcador
   # one_euro: {min_cutoff: 1.0, beta: 0.02, d_cutoff: 1.0}   # opcional (APROXIMADO): filtro One-Euro en vez del EMA; menos temblor y menos retardo
+  jaw_scale_norm: false # opcional: apertura de mordazas independiente de la distancia (recalibrar pinza con j). Umbrales APROXIMADOS
+  # grasp_norm: {close_threshold: 1.4, open_threshold: 2.0}   # solo con jaw_scale_norm; j los recalcula
+  roll_proxy: false     # opcional, solo visual: angulo de la linea entre mordazas (aprox. del giro del vastago)
   trail_len: 40
   markers:              # HSV OpenCV (H 0-179). Calibra en vivo con k + clic sobre el marcador
     izquierda: {lower: [80, 120, 80], upper: [100, 255, 255], label: "Izq.", color: mano_izq}   # cian

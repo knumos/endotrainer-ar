@@ -1,6 +1,10 @@
 """Tracking HSV de dos instrumentos (izquierda = marcador cian, derecha = verde; configurable).
 Suavizado exponencial, retencion breve al perder el marcador, estelas y longitud de recorrido por mano.
-Calibracion: hsv_from_sample() a partir de un clic sobre el marcador."""
+Calibracion: hsv_from_sample() a partir de un clic sobre el marcador.
+Opcional (OFF por defecto): scale_norm -> apertura = separacion de mordazas / sqrt(area media de blob) (adimensional,
+independiente de la distancia a la camara) y se rechaza un 2o blob de area muy distinta; roll_proxy -> angulo (grados,
+solo visual) de la linea entre las dos mordazas como aproximacion del giro del vastago."""
+import math
 from collections import deque
 import cv2
 import numpy as np
@@ -20,10 +24,12 @@ def hsv_from_sample(frame, x, y, k=7, dh=10, ds=70, dv=70):
 
 
 class ColorMarkerTracker(InstrumentTracker):
-    def __init__(self, markers=None, min_area=80, trail_len=40, smoothing=0.5, hold_frames=5, min_step_px=1.5, one_euro=None):
+    def __init__(self, markers=None, min_area=80, trail_len=40, smoothing=0.5, hold_frames=5, min_step_px=1.5, one_euro=None,
+                 scale_norm=False, area_ratio_min=1 / 3, roll_proxy=False):
         """one_euro: None = EMA clasico (smoothing); dict {min_cutoff, beta, d_cutoff} = filtro One-Euro (opcional)."""
         self.one_euro = dict(one_euro) if one_euro else None
         self._f = {}
+        self.scale_norm, self.area_ratio_min, self.roll_proxy = bool(scale_norm), float(area_ratio_min), bool(roll_proxy)
         self.markers = {k: dict(v) for k, v in (markers or DEFAULT_MARKERS).items()}
         self.min_area, self.smoothing, self.hold, self.min_step = min_area, smoothing, hold_frames, min_step_px
         self.trails = {k: deque(maxlen=trail_len) for k in self.markers}
@@ -31,6 +37,8 @@ class ColorMarkerTracker(InstrumentTracker):
         self.state = {k: None for k in self.markers}
         self.opening = {k: None for k in self.markers}   # apertura de mordazas (px de pantalla) o None
         self.lost = {k: 0 for k in self.markers}
+        self.roll = {k: None for k in self.markers}      # grados (proxy visual) o None
+        self._ang = None
 
     def reset_metrics(self):
         self.path_length = {k: 0.0 for k in self.markers}   # px de pantalla
@@ -53,14 +61,19 @@ class ColorMarkerTracker(InstrumentTracker):
             return None
         m = cv2.moments(c)
         x, y = m["m10"] / m["m00"], m["m01"] / m["m00"]
-        opening = 0.0
+        opening = 0.0; self._ang = None
         for a2, c2 in blobs[1:3]:
             if a2 < max(self.min_area * 0.5, second_ratio * a) or a2 <= 0:
                 break
+            if self.scale_norm and a2 < self.area_ratio_min * a:
+                break                                   # 2o blob de area muy distinta: no es la otra mordaza
             m2 = cv2.moments(c2)
             x2, y2 = m2["m10"] / m2["m00"], m2["m01"] / m2["m00"]
             d = float(np.hypot(x2 - x, y2 - y))
             if max_jaw_px is None or d <= max_jaw_px:
+                self._ang = math.degrees(math.atan2(y2 - y, x2 - x)) % 180.0   # linea sin sentido: [0, 180)
+                if self.scale_norm:
+                    d = d / math.sqrt((a + a2) / 2)
                 x, y, opening = (x + x2) / 2, (y + y2) / 2, d
                 break
         return x, y, a, opening
@@ -69,7 +82,7 @@ class ColorMarkerTracker(InstrumentTracker):
         f = self._f.get(name)
         if f is None:
             f = self._f[name] = [OneEuro(**self.one_euro) for _ in range(3)]
-        return f[0](x, now), f[1](y, now), f[2](op, now)
+        return f[0](x, now), f[1](y, now), (None if op is None else f[2](op, now))   # apertura puede faltar (jaw_scale_norm)
 
     def update(self, frame, max_jaw_px=None, second_ratio=0.25, now=None):
         hsv = cv2.cvtColor(cv2.GaussianBlur(frame, (5, 5), 0), cv2.COLOR_BGR2HSV)
@@ -82,7 +95,7 @@ class ColorMarkerTracker(InstrumentTracker):
                 if prev is not None and self.lost[name] <= self.hold:
                     dets.append(TipDetection(name, int(prev[0]), int(prev[1]), 0.5, 0))
                 else:
-                    self.state[name] = None; self.trails[name].clear(); self.opening[name] = None
+                    self.state[name] = None; self.trails[name].clear(); self.opening[name] = None; self.roll[name] = None
                     for f in self._f.get(name, []):
                         f.reset()
                 continue
@@ -92,6 +105,7 @@ class ColorMarkerTracker(InstrumentTracker):
                 import time as _t
                 x, y, op = self._filt(name, x, y, op, _t.perf_counter() if now is None else now)
             self.opening[name] = op
+            self.roll[name] = self._ang if self.roll_proxy else None
             if prev is not None:
                 if self.one_euro is None:
                     k = self.smoothing
@@ -103,6 +117,10 @@ class ColorMarkerTracker(InstrumentTracker):
             self.trails[name].append((int(x), int(y)))
             dets.append(TipDetection(name, int(x), int(y), 1.0, a))
         return dets
+
+    def opening_units(self, o, unit):
+        """Apertura para GraspMonitor: px/unit (v1.3.0) o adimensional si scale_norm."""
+        return None if o is None else (o if self.scale_norm else o / unit)
 
     def tips(self, dets):
         out = {k: None for k in self.markers}
@@ -116,4 +134,29 @@ class ColorMarkerTracker(InstrumentTracker):
             col = bgr(self.markers[name].get("color", "mano_der"))
             for i in range(1, len(t)):
                 cv2.line(frame, t[i - 1], t[i], col, 1 + (2 * i) // max(1, len(t)), cv2.LINE_AA)
+            ang, st = self.roll.get(name), self.state.get(name)
+            if self.roll_proxy and ang is not None and st is not None:     # solo visual
+                L = 28; c, s_ = math.cos(math.radians(ang)), math.sin(math.radians(ang))
+                p0 = (int(st[0] - L * c), int(st[1] - L * s_)); p1 = (int(st[0] + L * c), int(st[1] + L * s_))
+                cv2.line(frame, p0, p1, col, 2, cv2.LINE_AA)
+                cv2.putText(frame, f"{ang:.0f}", (int(st[0]) + 10, int(st[1]) - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.5, col, 1, cv2.LINE_AA)
         return frame
+
+
+# umbrales para la apertura adimensional (separacion / sqrt(area de blob)). APROXIMADOS: dos trozos de cinta iguales
+# tocandose dan ~1.0; se recomienda calibrar con la tecla j. Solo se usan con tracking.jaw_scale_norm: true.
+SCALE_NORM_GRASP = {"close_threshold": 1.4, "open_threshold": 2.0, "calib_min_span": 0.3}
+
+
+def grasp_cfg(base, tracking_cfg):
+    """cfg de GraspMonitor segun el flag: sin flag = base intacta; con flag = umbrales adimensionales (config grasp_norm)."""
+    t = tracking_cfg or {}
+    if not t.get("jaw_scale_norm", False):
+        return base
+    return {**base, **SCALE_NORM_GRASP, **(t.get("grasp_norm") or {})}
+
+
+def tracker_kwargs(t):
+    t = t or {}
+    return dict(scale_norm=bool(t.get("jaw_scale_norm", False)), area_ratio_min=float(t.get("jaw_area_ratio_min", 1 / 3)),
+                roll_proxy=bool(t.get("roll_proxy", False)))

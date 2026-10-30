@@ -190,11 +190,14 @@ class Sim3D:
         self._slow = self._fast = 0
 
     def setup_tracking(self, markers, tracking_cfg=None, grasp_cfg=None):
-        from endotrainer.tracking.color_marker import ColorMarkerTracker
+        from endotrainer.tracking.color_marker import ColorMarkerTracker, tracker_kwargs
+        from endotrainer.tracking.color_marker import grasp_cfg as norm_grasp_cfg
         from endotrainer.core.grasp import GraspMonitor
         t = tracking_cfg or {}
-        self.tracker = ColorMarkerTracker(markers, t.get("min_area", 80), t.get("trail_len", 40), t.get("smoothing", 0.5), t.get("hold_frames", 5), one_euro=t.get("one_euro"))
-        self.grasp = GraspMonitor({**shared.data()["grasp"], **(grasp_cfg or {})})   # mismo merge que la app 2D
+        self.tracker = ColorMarkerTracker(markers, t.get("min_area", 80), t.get("trail_len", 40), t.get("smoothing", 0.5), t.get("hold_frames", 5),
+                                          one_euro=t.get("one_euro"), **tracker_kwargs(t))
+        # base compartida -> umbrales adimensionales si jaw_scale_norm -> config local de la maquina (mismo merge que la app 2D)
+        self.grasp = GraspMonitor({**norm_grasp_cfg(shared.data()["grasp"], t), **(grasp_cfg or {})})
         self._last_px = {}
 
     # ---------------------------------------------------------------- pose
@@ -222,7 +225,7 @@ class Sim3D:
             hu = self.h / 2
             dets = self.tracker.update(raw, shared.data()["grasp"]["max_jaw_distance"] * hu, shared.data()["grasp"]["second_blob_min_ratio"])
             tips = self.tracker.tips(dets)
-            openings = {k: (None if (self.tracker.opening.get(k) is None or tips.get(k) is None) else self.tracker.opening[k] / hu) for k in tips}
+            openings = {k: (None if tips.get(k) is None else self.tracker.opening_units(self.tracker.opening.get(k), hu)) for k in tips}
             self.grasp.update(openings, tips, [], None, now)
             for k, p in tips.items():
                 if p is None and self.grasp.holding.get(k) and k in self._last_px:
@@ -353,7 +356,9 @@ class Sim3D:
         if self.port:
             lines.append(f"Puerto único: choques {self.port_hits} · conflicto {self.port_conflict_s:.1f} s · separación mín ejes {'-' if self.port_min_mm is None else self.port_min_mm} mm")
         for hand, tl in tools.items():
-            lines.append(f"{hand}: {tl['jaw'] or '?'}{' + ENERGÍA' if tl['cautery'] else ''}" + (" · AGARRANDO" if hand in T.grab else ""))
+            rp = getattr(self.tracker, "roll", {}).get(hand) if self.tracker is not None else None   # proxy visual (flag roll_proxy)
+            lines.append(f"{hand}: {tl['jaw'] or '?'}{' + ENERGÍA' if tl['cautery'] else ''}" + (" · AGARRANDO" if hand in T.grab else "")
+                         + ("" if rp is None else f" · giro≈{rp:.0f}°"))
         if worst and not hasattr(T, "hud_lines"):
             lines.append(f"{'PELIGRO' if worst[0] == 2 else 'Cerca'}: {worst[1]} a {worst[2] * 1000:.1f} mm")
         if self.show_help:

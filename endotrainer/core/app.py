@@ -17,7 +17,7 @@ from endotrainer.core.grasp import GraspMonitor, CLOSED, OPEN
 from endotrainer.core.session import Session
 from endotrainer.overlays import build_modes
 from endotrainer.tracking import ColorMarkerTracker
-from endotrainer.tracking.color_marker import DEFAULT_MARKERS
+from endotrainer.tracking.color_marker import DEFAULT_MARKERS, grasp_cfg, tracker_kwargs
 
 WINDOW = "Endotrainer AR - Anastomosis / LND / TAMIS / VATS"
 KEYS_MODE = {ord(str(i)): i for i in range(7)}
@@ -41,12 +41,12 @@ class State:
         t = cfg.get("tracking", {})
         self.markers = {k: {**DEFAULT_MARKERS.get(k, {}), **v} for k, v in (t.get("markers") or DEFAULT_MARKERS).items()}
         self.make_tracker = lambda: ColorMarkerTracker(self.markers, t.get("min_area", 80), t.get("trail_len", 40),
-                                                       t.get("smoothing", 0.5), t.get("hold_frames", 5))
+                                                       t.get("smoothing", 0.5), t.get("hold_frames", 5), **tracker_kwargs(t))
         self.tracker = self.make_tracker() if t.get("enabled", True) else None
         self.mouse_hand = cfg.get("mouse", {}).get("hand", "izquierda")
         self.mouse_tip, self.calibrating = None, False
         self.alerts = AlertManager(cfg.get("alerts", {}))
-        self.grasp = GraspMonitor({**shared.data()["grasp"], **cfg.get("grasp", {})})
+        self.grasp = GraspMonitor(grasp_cfg({**shared.data()["grasp"], **cfg.get("grasp", {})}, t))
         self.mouse_jaw_closed = False       # tecla g: cierra/abre la pinza simulada con el raton
         self.jaw_cal, self.jaw_cal_closed, self.msg = None, None, ""
         sc = {**shared.data()["suture"], **cfg.get("suture", {})}
@@ -96,7 +96,7 @@ def process(raw, st, now):
     if st.tracker is not None:
         for k in st.markers:
             o = st.tracker.opening.get(k)
-            openings[k] = None if (o is None or tips.get(k) is None) else o / base_u
+            openings[k] = None if (o is None or tips.get(k) is None) else st.tracker.opening_units(o, base_u)
     if st.mouse_tip is not None:
         tips[st.mouse_hand] = st.mouse_tip
         g = st.grasp.cfg
