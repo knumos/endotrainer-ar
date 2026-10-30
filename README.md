@@ -16,6 +16,12 @@ pip install -r requirements.txt
 
 La version modular parte de la geometria del original y la mejora (ver Changelog). El original no se modifica. `docs/legacy_rebuild_prototype.py` es una reconstruccion previa que se conserva solo como referencia.
 
+## Primer uso (v1.1) — empieza aquí
+Guía paso a paso: **[docs/GUIA_PRIMER_USO.md](docs/GUIA_PRIMER_USO.md)** (qué imprimir, cintas, luz, asistente, problemas). Hoja ArUco: `docs/imprimir/hoja_aruco_A4.pdf`.
+- `run3d_windows.bat` (sin argumentos) = menú; la primera vez abre el **asistente** (`--setup`: cámara, colores cian/verde/hilo con clics, ArUco 4/4 → `config.yaml`) y el **diagnóstico** (`--check`: backend CUDA/Vulkan/CPU, OpenGL, cámaras y calidad elegida por FPS medido → `preset_medido.json`).
+- `--selftest`: prueba los 6 procedimientos y escribe `informes/autotest_*.txt` para enviar. Si el 3D falla, se abre la versión 2D automáticamente (`informes/error_3d_*.txt`).
+- Pasos guiados en pantalla (`p`/`b`), resumen final con puntuación orientativa (APROXIMADA) y `sessions/progreso.csv` (Excel).
+
 ## Simulador 3D (v1.0, recomendado) — `main3d.py`
 Tejido volumetrico XPBD neo-Hookeano en GPU (Taichi: CUDA → Vulkan → CPU), render OpenGL y registro AR con la hoja ArUco. El 2D (`main.py`, web) sigue como respaldo.
 - Windows + NVIDIA: doble clic en `run3d_windows.bat` (crea `.venv3d` con Python 3.10-3.12, comprueba `nvidia-smi`). `run3d_windows.bat --check` diagnostica GPU/OpenGL; `run3d_windows.bat anastomosis` abre la anastomosis. Driver NVIDIA reciente; no hace falta instalar el CUDA Toolkit (Taichi trae su runtime).
@@ -146,6 +152,9 @@ Verde = trayectoria / zona segura · Amarillo = objetivos (puntos, estaciones, m
 La anatomia es **esquematica y aproximada** (posiciones, trayectos y grosores elegidos para la practica en box-trainer, no anatomia real ni a escala). Revisar: relaciones de ureter / vasos iliacos / nervio obturador en el modo pelvico y el 6; posiciones de AP, bronquio, recurrente y frenico en VATS; arco no-go de pared anterior en TAMIS; textos de los pasos.
 
 ## Changelog
+### 1.1.0 (primer uso sin desarrollador)
+- Asistente de primer uso, autodiagnóstico con informe, preset por FPS medido, fallback 2D, lanzador Windows robusto (Python 3.10-3.12, venv, dependencias por hash, menú, CRLF), hoja ArUco imprimible, guía `docs/GUIA_PRIMER_USO.md`.
+- Pasos guiados por procedimiento, pantalla de resumen con consejos, CSV de progreso. Tipos int32/f32 explícitos (CUDA/Vulkan). Verificado en CPU con Python 3.10 y 3.12 (sin GPU NVIDIA disponible aquí).
 ### 1.0.0 (hito 2, 3D)
 - Nuevos procedimientos 3D en el mismo motor: VATS izquierda, TAMIS, VATS uniportal (sleeve bronquial) y anastomosis de colon.
 - Capa de pared rectal (material propio), escision con margen lateral/profundo por sectores; colision 3D de ejes en el puerto unico.

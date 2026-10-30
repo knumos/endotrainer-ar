@@ -1,0 +1,124 @@
+# Guía de primer uso — Endotrainer 3D (8 de noviembre)
+
+Esta guía sirve para dejar el simulador funcionando tú solo, sin ayuda del desarrollador, en Windows con una tarjeta NVIDIA.
+Tiempo aproximado: **30-45 min** la primera vez (la mayor parte es la descarga de paquetes).
+
+---
+
+## 0. Antes del día 8 (en casa, sin el endotrainer)
+
+1. **Instala Python 3.12** desde <https://www.python.org/downloads/windows/> (vale también 3.10 o 3.11; **no** uses 3.13 ni 3.14, porque el motor 3D no funciona con esas versiones).
+   En el instalador marca **"Add python.exe to PATH"** y **"py launcher"**.
+2. **Actualiza el driver NVIDIA** (GeForce Experience / NVIDIA App o <https://www.nvidia.com/drivers>). No hace falta el *CUDA Toolkit*.
+3. **Descomprime** `endotrainer_ar_v1.x.x.zip` en una carpeta **sin acentos ni espacios**, por ejemplo `C:\Endotrainer`.
+4. Doble clic en **`run3d_windows.bat`**. La primera vez crea el entorno e instala los paquetes, lo que tarda 2-5 min y necesita internet.
+   Después abre el **asistente** (ver el paso 3). Sin el endotrainer puedes **cerrarlo con `q`** y repetirlo el día 8.
+5. Ejecuta **`run3d_windows.bat --selftest`**. Al terminar se abre la carpeta `informes\`; el resultado debe decir **TODO CORRECTO** y el backend **CUDA (GPU NVIDIA)**.
+   Si dice CPU o hay FALLOS, envía el archivo `informes\autotest_*.txt` al desarrollador **antes del día 8**.
+6. Prueba un procedimiento con el ratón, sin cámara: `run3d_windows.bat pelvis --test`.
+
+## 1. Qué imprimir y qué preparar
+
+| Material | Detalle |
+|---|---|
+| **Hoja ArUco** | `docs\imprimir\hoja_aruco_A4.pdf`. Imprime en **A4 apaisado al 100 % ("tamaño real", NO "ajustar a página")**, en papel **mate**. Comprueba con una regla que cada cuadrado negro mide **25 mm** y que los centros de los marcadores están a **150 × 100 mm**. |
+| **Cinta CIAN** | Para el instrumento de la **mano izquierda**. |
+| **Cinta VERDE** | Para el instrumento de la **mano derecha**. |
+| **Hilo VIOLETA** | Sutura 2-0/3-0 violeta. Como alternativa, naranja, que contrasta peor con el pad rojizo. |
+| Pad / tejido | Colócalo dentro del rectángulo central de la hoja. |
+
+**Dónde poner la cinta.** En cada mordaza, en la cara **exterior**, a unos **1 cm de la punta**, pega un trozo de unos **5 mm**. Las dos mordazas de un mismo instrumento llevan el **mismo color**.
+- Pinza **abierta**: se ven 2 manchas separadas.
+- Pinza **cerrada**: las 2 manchas se funden en una.
+
+Evita usar otros objetos cian, verdes o violetas dentro del campo, incluidos guantes, paños y la aguja.
+
+## 2. Montaje e iluminación
+
+- Coloca la hoja ArUco en el **fondo del endotrainer**, plana y bien sujeta con cinta, y el pad encima del rectángulo central **sin tapar las 4 esquinas**.
+- **Luz:** usa la luz LED del endotrainer a intensidad media-alta, que sea uniforme y sin brillos directos sobre la hoja. Si hay reflejos, inclina un poco la hoja o baja la luz.
+- **Cámara:** sigue estos pasos:
+  - Conéctala en un puerto USB directo, sin hub.
+  - Cierra cualquier otro programa que la use (Zoom, Teams, la app Cámara).
+  - Enfoca a la distancia de trabajo.
+
+## 3. Asistente de primer uso (el día 8, con el endotrainer)
+
+Doble clic en `run3d_windows.bat`. La primera vez se abre solo; después puedes repetirlo con `run3d_windows.bat --setup` o con la opción 8 del menú.
+
+1. **Cámara:** si hay varias, verás sus miniaturas. Pulsa el **número** de la cámara del endotrainer.
+2. **Colores** (3 pantallas: punta izquierda **cian**, punta derecha **verde**, **hilo**):
+   - Pon la cinta o el hilo en el centro de la imagen.
+   - Haz **3-5 clics** sobre la cinta, en zonas con luz y en zonas con sombra.
+   - Lo detectado se ve en **magenta**. Debe cubrir la cinta y **nada más**. El mensaje te dice si está *BIEN*, si es *Poco* (añade clics) o si es *Demasiado* (borra con RETROCESO y haz menos clics).
+   - **ENTER** acepta y **ESPACIO** salta ese color (se queda el valor de fábrica).
+   - En la pantalla del hilo, **n** cambia entre violeta y naranja.
+3. **Hoja ArUco:** debe aparecer **4/4 ✓**. Si no, revisa la luz y los reflejos y que las 4 esquinas estén visibles. Sin hoja el simulador funciona igual con el **laparoscopio virtual**.
+4. **Resumen:** pulsa **ENTER** para guardar en `config.yaml`. La configuración anterior queda en `config.yaml.bak`.
+
+Después se ejecuta solo un **diagnóstico** (`--check`), que mide los FPS y **elige la calidad 3D** (ultra, alta, media o baja) para tu equipo. La calidad elegida se guarda en `preset_medido.json`.
+
+## 4. Entrenar
+
+`run3d_windows.bat` muestra un menú:
+
+| Opción | Procedimiento |
+|---|---|
+| 1 | Linfadenectomía pélvica y disección |
+| 2 | Anastomosis de intestino delgado |
+| 3 | Anastomosis de colon |
+| 4 | VATS izquierda (4L / 7 / 10L) |
+| 5 | TAMIS (espesor completo, margen de 1 cm) |
+| 6 | Uniportal (sleeve bronquial) |
+| 7 | Versión 2D (no necesita GPU) |
+| 8 | Repetir el asistente |
+| 9 | Autodiagnóstico |
+
+También puedes lanzar uno directamente, por ejemplo `run3d_windows.bat tamis`.
+
+- **Pasos guiados:** abajo verás «Paso i/n». Pulsa **p** para el siguiente y **b** para el anterior.
+- **Teclas:**
+
+  | Tecla | Acción |
+  |---|---|
+  | `v` | AR / virtual |
+  | `[` `]` | bisel 30° |
+  | `,` `.` | horizonte |
+  | `+` `-` | avance |
+  | `o` | opacidad |
+  | `m` | espejo |
+  | `k` | nudo 2-1-1 |
+  | `K` | lazo simple |
+  | `t` | cambia la mano del ratón |
+  | `r` | reinicia el intento (lo guarda) |
+  | `j` | informe |
+  | `s` | captura |
+  | `h` | ayuda |
+  | `q` | salir |
+
+- **Sin marcadores** puedes usar el ratón:
+  - clic izquierdo: cerrar la pinza;
+  - clic derecho: energía;
+  - rueda: tracción;
+  - espacio: pedal.
+- **Al salir (`q`)** aparece el **RESUMEN** con la puntuación orientativa, la seguridad, el progreso y consejos. Cada intento se añade a **`sessions\progreso.csv`**, que se abre con Excel (separador «;»), para seguir tu evolución y compartirla con residentes.
+  La puntuación es **APROXIMADA y no está validada**; sirve para comparar tus propios intentos.
+
+## 5. Si algo falla
+
+| Síntoma | Qué hacer |
+|---|---|
+| «No se encontró Python 3.10-3.12» | Instala Python 3.12 (paso 0.1) marcando *py launcher*. |
+| Falla la instalación de paquetes | Comprueba internet y ejecuta `run3d_windows.bat --reinstall`. |
+| Backend **CPU** o **Vulkan** teniendo NVIDIA | Actualiza el driver NVIDIA y reinicia. En un portátil: Panel de control NVIDIA → Configuración 3D → *Procesador gráfico preferido* = NVIDIA (o en Windows: Configuración → Pantalla → Gráficos → python.exe → Alto rendimiento). |
+| OpenGL «llvmpipe» o «Microsoft Basic» | El mismo ajuste de *Alto rendimiento* para `.venv3d\Scripts\python.exe`. |
+| Pantalla negra o «sin cámara» | Cierra Zoom, Teams y Cámara, cambia de puerto USB y repite `--setup`. En `config.yaml` prueba `backend: msmf`. |
+| Va lento (< 20 FPS) | `run3d_windows.bat --check` vuelve a medir. O fuerza menos calidad: `run3d_windows.bat pelvis --preset baja`. |
+| No sigue la pinza | Repite el asistente (paso 3) con la luz definitiva. Evita los objetos del mismo color. |
+| Pinza siempre «CERRADA» | Las dos cintas están demasiado juntas o solo hay una; sepáralas más hacia la punta. |
+| AR inestable o desplazado | La hoja no está impresa al 100 % o no está plana. Mide los 25 mm. Pulsa `v` para el modo virtual. |
+| El 3D no arranca | Se abre **la versión 2D automáticamente** y se guarda `informes\error_3d_*.txt`. |
+
+**Qué enviar al desarrollador:** el `informes\autotest_*.txt` más reciente (lo genera `run3d_windows.bat --selftest`), los archivos `informes\error_3d_*.txt` si los hay y una captura (`s`) de lo que se vea raro.
+
+> Uso exclusivo para entrenamiento. No es un dispositivo médico; la anatomía y los valores biomecánicos son **aproximados**.

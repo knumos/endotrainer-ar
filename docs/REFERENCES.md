@@ -34,3 +34,7 @@ No se incluye ningun video ni imagen con copyright en el entregable; las referen
 - Modelo: bronquio E 0,3 MPa APROXIMADO (cartilagos no modelados por separado). Desgarro de pared bronquial 8 N **no verificado**.
 ### Nudo
 - Nudo de cirujano 2-1-1: el primer lazo doble no desliza mientras se hace el segundo; >= 3 lazos se considera seguro (manuales de tecnica quirurgica basica). El modelo es un "cinch" (cierre hasta la tension objetivo, ~1 N APROXIMADO), no una simulacion de la geometria del nudo.
+
+
+## Puntuación de sesión (v1.1) — APROXIMADO
+La puntuación 0-100 (`endotrainer/sim3d/scoring.py`) combina seguridad (60 %) y progreso (40 %) con penalizaciones elegidas por criterio docente, **sin validación publicada**. Inspirada en la lógica de métricas de error/tiempo de simuladores de realidad virtual (p. ej. Seymour NE et al., *Ann Surg* 2002;236:458-464; Grantcharov TP et al., *Br J Surg* 2004;91:146-150), pero los pesos no proceden de esas fuentes. Úsese solo para comparar intentos propios.
