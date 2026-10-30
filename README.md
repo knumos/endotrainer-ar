@@ -41,6 +41,22 @@ Limites de la web (honestos):
 - iPad: un solo stream de camara; al pasar Safari a segundo plano la camara se pausa. No hay grabacion de video.
 - No hay modo offline instalable (PWA/service worker); "Añadir a pantalla de inicio" funciona pero necesita conexion para cargar la pagina si esta alojada.
 
+## Pinza abierta/cerrada (v0.5)
+![marcas](docs/markers_jaws.png)
+
+```
+   ABIERTA            CERRADA
+      [■]  <- cinta     
+     /                  ═══[■]   (las dos cintas se funden en 1 mancha)
+ ═══<
+     \
+      [■]  <- cinta
+```
+- Un trozo de cinta **del mismo color que la mano** en cada mordaza (cara exterior, ~1 cm de la punta, ~5 mm).
+- Apertura = distancia entre las dos manchas (normalizada); histéresis (cierra < 0.035, abre > 0.06; `grasp` en `shared/endotrainer_data.json`).
+- Calibrar: `j` (web: **Calibrar pinza**): cierra ambas → j, abre ambas → j. Ratón/dedo: `g` / **Pinza dedo**.
+- Métricas: agarres por mano, tiempo cerrada, «pinza sobre estructura crítica» (evento distinto de la alerta de proximidad). Umbrales aproximados.
+
 ## Controles (version modular)
 | Tecla / raton | Accion |
 |---|---|

@@ -25,6 +25,7 @@ class ColorMarkerTracker(InstrumentTracker):
         self.trails = {k: deque(maxlen=trail_len) for k in self.markers}
         self.reset_metrics()
         self.state = {k: None for k in self.markers}
+        self.opening = {k: None for k in self.markers}   # apertura de mordazas (px de pantalla) o None
         self.lost = {k: 0 for k in self.markers}
 
     def reset_metrics(self):
@@ -34,33 +35,48 @@ class ColorMarkerTracker(InstrumentTracker):
         self.markers[name].update(hsv_from_sample(frame, x, y))
         return self.markers[name]
 
-    def _detect(self, hsv, r):
+    def _detect(self, hsv, r, second_ratio=0.25, max_jaw_px=None):
+        """Blob mayor del color; si hay un segundo blob cercano (otra mordaza) devuelve el punto medio y la apertura (px).
+        Un solo blob = mordazas juntas (apertura 0) o marcador unico."""
         mask = cv2.inRange(hsv, np.array(r["lower"]), np.array(r["upper"]))
         mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
         cnts, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         if not cnts:
             return None
-        c = max(cnts, key=cv2.contourArea); a = cv2.contourArea(c)
+        blobs = sorted(((cv2.contourArea(c), c) for c in cnts), key=lambda b: -b[0])
+        a, c = blobs[0]
         if a < self.min_area:
             return None
         m = cv2.moments(c)
-        return m["m10"] / m["m00"], m["m01"] / m["m00"], a
+        x, y = m["m10"] / m["m00"], m["m01"] / m["m00"]
+        opening = 0.0
+        for a2, c2 in blobs[1:3]:
+            if a2 < max(self.min_area * 0.5, second_ratio * a) or a2 <= 0:
+                break
+            m2 = cv2.moments(c2)
+            x2, y2 = m2["m10"] / m2["m00"], m2["m01"] / m2["m00"]
+            d = float(np.hypot(x2 - x, y2 - y))
+            if max_jaw_px is None or d <= max_jaw_px:
+                x, y, opening = (x + x2) / 2, (y + y2) / 2, d
+                break
+        return x, y, a, opening
 
-    def update(self, frame):
+    def update(self, frame, max_jaw_px=None, second_ratio=0.25):
         hsv = cv2.cvtColor(cv2.GaussianBlur(frame, (5, 5), 0), cv2.COLOR_BGR2HSV)
         dets = []
         for name, r in self.markers.items():
-            d = self._detect(hsv, r)
+            d = self._detect(hsv, r, second_ratio, max_jaw_px)
             prev = self.state[name]
             if d is None:
                 self.lost[name] += 1
                 if prev is not None and self.lost[name] <= self.hold:
                     dets.append(TipDetection(name, int(prev[0]), int(prev[1]), 0.5, 0))
                 else:
-                    self.state[name] = None; self.trails[name].clear()
+                    self.state[name] = None; self.trails[name].clear(); self.opening[name] = None
                 continue
             self.lost[name] = 0
-            x, y, a = d
+            x, y, a, op = d
+            self.opening[name] = op
             if prev is not None:
                 k = self.smoothing
                 x, y = k * prev[0] + (1 - k) * x, k * prev[1] + (1 - k) * y

@@ -24,7 +24,11 @@ window.EndoApp = function () {
   for (const m of DATA.modes) { modes[m.id] = m; st.steps[m.id] = 0; anatomy[m.id] = C.structuresFor(DATA, m.id); }
   const handName = (k) => (st.markers[k] && st.markers[k].label) || k;
   const handNames = () => Object.fromEntries(HANDS.map((k) => [k, handName(k)]));
-  let tracker = new C.ColorTracker(st.markers, {});
+  const newTracker = () => new C.ColorTracker(st.markers, { second_blob_min_ratio: DATA.grasp.second_blob_min_ratio });
+  let tracker = newTracker();
+  const grasp = new C.GraspMonitor(DATA.grasp);
+  try { Object.assign(grasp.thr, JSON.parse(localStorage.getItem("endotrainer_jaw_thr_v1")) || {}); } catch (e) {}
+  st.fingerJawClosed = false; st.jawCal = null; st.jawCalClosed = null; st.msg = ""; st.openings = {};
   const diss = new C.DissectionMask(DATA.dissection);
 
   // ---------------- DOM ----------------
@@ -68,14 +72,19 @@ window.EndoApp = function () {
   resize(1280, 721); resize(1280, 720);
 
   // ---------------- marco sintetico (demo) ----------------
-  function drawInstrument(c, tip, hand) {
+  function drawInstrument(c, tip, hand, opening) {
     const base = hand === "izquierda" ? [Math.trunc(W * 0.08), H] : [Math.trunc(W * 0.92), H];
     const t = Math.max(3, Math.trunc(W / 150));
     c.lineCap = "round";
     c.strokeStyle = "rgb(170,170,170)"; c.lineWidth = t * 2; c.beginPath(); c.moveTo(...base); c.lineTo(...tip); c.stroke();
     c.strokeStyle = "rgb(210,210,210)"; c.lineWidth = Math.max(1, t >> 1); c.beginPath(); c.moveTo(...base); c.lineTo(...tip); c.stroke();
-    c.fillStyle = hand === "izquierda" ? "rgb(0,255,255)" : "rgb(0,255,0)";
-    c.beginPath(); c.arc(tip[0], tip[1], Math.max(5, Math.trunc(W / 110)), 0, 7); c.fill();
+    const col = hand === "izquierda" ? "rgb(0,255,255)" : "rgb(0,255,0)", r = Math.max(5, Math.trunc(W / 110));
+    if (opening) {   // dos mordazas, una marca de color en cada una
+      const dx = tip[0] - base[0], dy = tip[1] - base[1], n = Math.hypot(dx, dy) || 1, px = (-dy / n) * opening / 2, py = (dx / n) * opening / 2;
+      for (const sg of [-1, 1]) { const j = [Math.round(tip[0] + sg * px), Math.round(tip[1] + sg * py)];
+        c.strokeStyle = "rgb(190,190,190)"; c.lineWidth = Math.max(2, t); c.beginPath(); c.moveTo(...tip); c.lineTo(...j); c.stroke();
+        c.fillStyle = col; c.beginPath(); c.arc(j[0], j[1], r, 0, 7); c.fill(); }
+    } else { c.fillStyle = col; c.beginPath(); c.arc(tip[0], tip[1], r, 0, 7); c.fill(); }
   }
   function syntheticFrame(c, t, tips) {
     c.setTransform(1, 0, 0, 1, 0, 0);
@@ -84,7 +93,7 @@ window.EndoApp = function () {
     for (let x = 0; x < W; x += step) c.fillRect(x, 0, 1, H);
     for (let y = 0; y < H; y += step) c.fillRect(0, y, W, 1);
     c.fillStyle = "rgb(160,90,70)"; c.beginPath(); c.ellipse(W >> 1, H >> 1, Math.trunc(W / 3), Math.trunc(H / 3), 0, 0, 7); c.fill();
-    for (const [hand, p] of Object.entries(tips || {})) if (p) drawInstrument(c, p, hand);
+    for (const [hand, p] of Object.entries(tips || {})) if (p) drawInstrument(c, [p[0], p[1]], hand, p[2]);
   }
 
   // ---------------- capa de dibujo (equivalente a Canvas de drawing.py) ----------------
@@ -229,12 +238,12 @@ window.EndoApp = function () {
     cv.text(`FPS ${st.fps.toFixed(1).padStart(4)}`, [W - s(12), s(12)], "trayectoria", 15, true, "rt");
     let y = s(34);
     if (st.tracking || st.touchTip) for (const k of HANDS) {
-      const ok = !!st.tips[k], col = st.markers[k].color || "mano_der";
-      cv.text(`${handName(k)}: ${ok ? "OK" : "--"}`, [W - s(12), y], ok ? col : "hecho", 14, true, "rt"); y += s(18);
+      const ok = !!st.tips[k], col = st.markers[k].color || "mano_der", jaw = grasp.state[k];
+      cv.text(`${handName(k)}: ${ok ? "OK" : "--"}${ok && jaw ? " · " + jaw : ""}`, [W - s(12), y], ok ? (jaw === C.CLOSED ? "peligro" : col) : "hecho", 14, true, "rt"); y += s(18);
     }
-    const extra = [st.camStatus, st.calibrating ? `CALIBRANDO ${handName(st.calibrating)}: toca el marcador` : "", `Opacidad ${st.alpha.toFixed(2)}`].filter(Boolean).join(" · ");
+    const extra = [st.camStatus, st.calibrating ? `CALIBRANDO ${handName(st.calibrating)}: toca el marcador` : "", st.msg, `Opacidad ${st.alpha.toFixed(2)}`].filter(Boolean).join(" · ");
     cv.text(extra, [W - s(12), y], "texto2", 13, false, "rt"); y += s(18);
-    const banner = st.alerts.banner;
+    const banner = grasp.banner && !st.alerts.collisionNow ? ["peligro", grasp.banner] : st.alerts.banner;
     if (banner) {
       const [col, msg] = banner, bw = Math.trunc(cv.textW(msg, 20, true)) + s(40), x0 = (W - bw) >> 1, y0 = s(92);
       cv.panel([x0, y0], [x0 + bw, y0 + s(36)], 0.75); cv.rect([x0, y0], [x0 + bw, y0 + s(36)], col, 3);
@@ -276,9 +285,12 @@ window.EndoApp = function () {
     const tips = Object.fromEntries(HANDS.map((k) => [k, null]));
     if (st.tracking) {
       sctx.drawImage(disp, 0, 0, small.width, small.height);
+      tracker.maxJawPx = DATA.grasp.max_jaw_distance * T.u;
       Object.assign(tips, tracker.update(sctx.getImageData(0, 0, small.width, small.height).data, small.width, small.height, W / small.width));
     }
-    if (st.touchTip) tips[st.touchHand] = st.touchTip;
+    const openings = Object.fromEntries(HANDS.map((k) => [k, st.tracking && tips[k] && tracker.opening[k] != null ? tracker.opening[k] / T.base : null]));
+    if (st.touchTip) { tips[st.touchHand] = st.touchTip; openings[st.touchHand] = st.fingerJawClosed ? 0 : 2 * DATA.grasp.open_threshold; }
+    st.openings = openings;
     for (const k of HANDS) {
       const p = tips[k], q = st.prevTips[k];
       if (p && q) { const d = Math.hypot(p[0] - q[0], p[1] - q[1]) / T.base; if (d > DATA.path_min_step) st.path[k] = (st.path[k] || 0) + d; }
@@ -287,7 +299,9 @@ window.EndoApp = function () {
     const m = modes[st.mode];
     if (m) {
       st.alerts.update(tips, anatomy[m.id], T, now, !!m.collision, handNames());
-      if (m.id === 6) for (const p of Object.values(tips)) if (p) {
+      grasp.update(openings, tips, anatomy[m.id], T, now);
+      const want = { closed: C.CLOSED, open: C.OPEN }[DATA.dissection.require_jaw || "any"];
+      if (m.id === 6) for (const [k, p] of Object.entries(tips)) if (p && (!want || grasp.state[k] === want)) {
         const n = T.toNorm(p[0], p[1]), [mx, my, r] = diss.clear(n[0], n[1], now, DATA.dissection.radius);
         fatCtx.beginPath(); fatCtx.arc(mx, my, r, 0, 7); fatCtx.fill();
       }
@@ -305,6 +319,8 @@ window.EndoApp = function () {
       metrics = [`Invasiones: ${a.invasions}` + (m.collision ? ` · Choques: ${a.collisions}` : "")];
       for (const [k, v] of Object.entries(a.perStructure)) metrics.push(`  ${k}: ${v}`);
       if (Object.keys(st.path).length) metrics.push("Recorrido " + Object.entries(st.path).map(([k, v]) => `${handName(k)} ${v.toFixed(2)}`).join(" · "));
+      if (Object.keys(grasp.grasps).length) metrics.push("Agarres " + Object.entries(grasp.grasps).map(([k, v]) => `${handName(k)} ${v}`).join(" · ") + (Object.keys(grasp.closedTime).length ? " · cerrada " + Object.values(grasp.closedTime).map((v) => v.toFixed(1) + "s").join(" · ") : ""));
+      if (grasp.critical) metrics.push(`Pinza sobre crítica: ${grasp.critical}`);
       if (m.id === 6) { const d = diss.metrics(anatomy[6], now); metrics.push(`Zona despejada: ${d.zona_objetivo_despejada_pct} %`, `Ganglios expuestos: ${d.ganglios_expuestos}/${d.ganglios_total}`, `Tiempo: ${d.tiempo_s} s`); }
     }
     for (const k of HANDS) {
@@ -358,13 +374,20 @@ window.EndoApp = function () {
   // ---------------- interaccion ----------------
   function setMode(i) { st.mode = i; }
   function step(d) { const m = modes[st.mode]; if (m && C.nSteps(m)) st.steps[m.id] = (st.steps[m.id] + d + C.nSteps(m)) % C.nSteps(m); }
-  function resetCounters() { st.alerts.reset(); st.path = {}; resetFat(); }
+  function jawCalStep() {
+    if (st.jawCal === null) { st.jawCal = "closed"; st.msg = "PINZA: cierra ambas pinzas y pulsa Calibrar pinza"; }
+    else if (st.jawCal === "closed") { st.jawCalClosed = { ...st.openings }; st.jawCal = "open"; st.msg = "PINZA: abre ambas pinzas del todo y pulsa otra vez"; }
+    else { try { const r = grasp.calibrate(st.jawCalClosed || {}, { ...st.openings }); st.msg = "Pinza calibrada: " + Object.entries(r).map(([k, v]) => `${handName(k)} ${v[0].toFixed(3)}/${v[1].toFixed(3)}`).join(", ");
+        try { localStorage.setItem("endotrainer_jaw_thr_v1", JSON.stringify(grasp.thr)); } catch (e) {} } catch (e) { st.msg = e.message; } st.jawCal = null; }
+    toast(st.msg);
+  }
+  function resetCounters() { grasp.reset(); st.alerts.reset(); st.path = {}; resetFat(); }
   function toCanvas(ev) { const r = canvas.getBoundingClientRect(); return [Math.round(((ev.clientX - r.left) / r.width) * W), Math.round(((ev.clientY - r.top) / r.height) * H)]; }
   function calibrateAt(hand, p) {
     const x = Math.max(0, Math.min(W - 1, p[0])), y = Math.max(0, Math.min(H - 1, p[1])), k = 7;
     const x0 = Math.max(0, x - k), y0 = Math.max(0, y - k), img = dctx.getImageData(x0, y0, Math.min(W, x + k + 1) - x0, Math.min(H, y + k + 1) - y0);
     const r = C.hsvFromSample(img.data, img.width, img.height, x - x0, y - y0, k);
-    Object.assign(st.markers[hand], r); tracker = new C.ColorTracker(st.markers, {});
+    Object.assign(st.markers[hand], r); tracker = newTracker();
     try { localStorage.setItem(LS_KEY, JSON.stringify(st.markers)); } catch (e) {}
     toast(`Calibrado ${handName(hand)}: H ${r.lower[0]}–${r.upper[0]}, S≥${r.lower[1]}, V≥${r.lower[2]}`);
     return r;
@@ -389,7 +412,7 @@ window.EndoApp = function () {
       invasiones_total: st.alerts.invasions, invasiones_por_estructura: { ...st.alerts.perStructure }, colisiones_instrumentos: st.alerts.collisions,
       recorrido_por_mano_unidades: Object.fromEntries(Object.entries(st.path).map(([k, v]) => [k, Math.round(v * 100) / 100])),
       nota_recorrido: "unidades normalizadas (1.0 = media altura del campo); independiente de la resolución",
-      diseccion: diss.metrics(anatomy[6], now), bisel_deg: st.bevel, horizonte_bloqueado: st.lock };
+      diseccion: diss.metrics(anatomy[6], now), pinza: grasp.report(), bisel_deg: st.bevel, horizonte_bloqueado: st.lock };
   }
   function summaryCanvas(rep) {
     const pw = Math.trunc(W * 0.42), out = mk(W + pw, H), c = out.getContext("2d"), s = Math.min(W / 1280, H / 720), sc = (v) => Math.max(1, Math.round(v * s));
@@ -397,6 +420,7 @@ window.EndoApp = function () {
     const lines = [["RESUMEN DE SESIÓN", 22, true], [rep.fecha, 14, false], ["", 8, false], [`Modo final: ${rep.modo_final}`, 16, true], [`Duración: ${rep.duracion_s} s`, 16, false], [`Invasiones: ${rep.invasiones_total}`, 16, true]];
     for (const [k, v] of Object.entries(rep.invasiones_por_estructura)) lines.push([`   · ${k}: ${v}`, 14, false]);
     lines.push([`Choques de instrumentos: ${rep.colisiones_instrumentos}`, 16, true]);
+    lines.push([`Agarres: ${Object.entries(rep.pinza.agarres_por_mano).map(([k, v]) => k + " " + v).join(", ") || 0}`, 15, false], [`Pinza sobre estructura crítica: ${rep.pinza.pinza_sobre_critica_total}`, 15, true]);
     for (const [k, v] of Object.entries(rep.recorrido_por_mano_unidades)) lines.push([`Recorrido ${k}: ${v}`, 15, false]);
     const d = rep.diseccion; lines.push(["", 8, false], ["Disección linfática", 16, true], [`Zona objetivo despejada: ${d.zona_objetivo_despejada_pct} %`, 15, false], [`Ganglios expuestos: ${d.ganglios_expuestos}/${d.ganglios_total}`, 15, false], [`Tiempo: ${d.tiempo_s} s`, 15, false]);
     let y = sc(24); c.textBaseline = "top"; c.fillStyle = "#fff";
@@ -422,10 +446,11 @@ window.EndoApp = function () {
     on("bevm", () => (st.bevel -= st.bevelStep)); on("bevp", () => (st.bevel += st.bevelStep)); on("bev0", () => (st.bevel = 0));
     on("lock", () => (st.lock = !st.lock));
     on("track", () => (st.tracking = !st.tracking));
+    on("jaw", () => (st.fingerJawClosed = !st.fingerJawClosed)); on("jawcal", jawCalStep);
     on("hand", () => (st.touchHand = st.touchHand === "izquierda" ? "derecha" : "izquierda"));
     on("calL", () => (st.calibrating = st.calibrating === "izquierda" ? null : "izquierda"));
     on("calR", () => (st.calibrating = st.calibrating === "derecha" ? null : "derecha"));
-    on("calReset", () => { st.markers = JSON.parse(JSON.stringify(DATA.markers_default)); tracker = new C.ColorTracker(st.markers, {}); try { localStorage.removeItem(LS_KEY); } catch (e) {} toast("Colores por defecto restaurados"); });
+    on("calReset", () => { st.markers = JSON.parse(JSON.stringify(DATA.markers_default)); tracker = newTracker(); try { localStorage.removeItem(LS_KEY); } catch (e) {} toast("Colores por defecto restaurados"); });
     on("reset", resetCounters); on("save", saveSession);
     on("fs", () => { const d = document.documentElement; (document.fullscreenElement ? document.exitFullscreen() : (d.requestFullscreen || d.webkitRequestFullscreen || (() => {})).call(d))?.catch?.(() => {}); });
     $("opacity").addEventListener("input", (e) => (st.alpha = +e.target.value));
@@ -438,6 +463,7 @@ window.EndoApp = function () {
       else if (k === "[") st.bevel -= st.bevelStep; else if (k === "]") st.bevel += st.bevelStep; else if (k === "r") st.bevel = 0;
       else if (k === "l") st.lock = !st.lock; else if (k === "t") st.tracking = !st.tracking; else if (k === "c") resetCounters();
       else if (k === "e") saveSession(); else if (k === "+" || k === "=") st.alpha = Math.min(0.9, st.alpha + 0.05); else if (k === "-") st.alpha = Math.max(0.05, st.alpha - 0.05);
+      else if (k === "g") st.fingerJawClosed = !st.fingerJawClosed; else if (k === "j") jawCalStep();
       else if (k === "k") st.calibrating = st.calibrating ? null : "izquierda";
     });
   }
@@ -448,6 +474,8 @@ window.EndoApp = function () {
     $("prev").disabled = $("next").disabled = !n;
     $("legend").classList.toggle("on", st.showLegend); $("lock").classList.toggle("on", st.lock); $("track").classList.toggle("on", st.tracking);
     $("hand").textContent = `Dedo: ${handName(st.touchHand)}`;
+    $("jaw").textContent = st.fingerJawClosed ? "Pinza dedo: CERRADA" : "Pinza dedo: abierta"; $("jaw").classList.toggle("on", st.fingerJawClosed);
+    $("jawcal").classList.toggle("on", st.jawCal !== null);
     $("calL").classList.toggle("on", st.calibrating === "izquierda"); $("calR").classList.toggle("on", st.calibrating === "derecha");
     $("bevval").textContent = `${st.bevel >= 0 ? "+" : ""}${st.bevel}°`;
     if (+$("opacity").value !== st.alpha) $("opacity").value = st.alpha;
@@ -456,11 +484,11 @@ window.EndoApp = function () {
 
   // ---------------- API para pruebas (playwright) ----------------
   window.endo = {
-    state: st, data: DATA, modes, anatomy, diss,
+    state: st, data: DATA, modes, anatomy, diss, grasp,
     setMode, step, resetCounters, report, saveSession, calibrateAt,
     pause() { running = false; }, resume() { running = true; },
     /** dibuja instrumentos sinteticos con marcadores en estas posiciones normalizadas (o null) */
-    setDemoTipsNorm(t) { const T = transform(); st.demoTips = t ? Object.fromEntries(Object.entries(t).map(([k, p]) => [k, p ? T.toPx(p[0], p[1]) : null])) : null; },
+    setDemoTipsNorm(t) { const T = transform(); st.demoTips = t ? Object.fromEntries(Object.entries(t).map(([k, p]) => [k, p ? [...T.toPx(p[0], p[1]), p.length > 2 ? p[2] * T.u : 0] : null])) : null; },
     setDemoTipsPx(t) { st.demoTips = t; },
     renderAt(now, n = 1, dt = 0.04) { for (let i = 0; i < n; i++) frame(now + i * dt); },
     transform, size: () => [W, H],

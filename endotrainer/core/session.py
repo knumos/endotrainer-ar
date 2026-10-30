@@ -36,6 +36,7 @@ class Session:
             "recorrido_por_mano_unidades": {k: round(v, 2) for k, v in self.path.items()},
             "nota_recorrido": "unidades normalizadas (1.0 = media altura del campo); independiente de la resolución",
             "diseccion": d6.metrics(now) if d6 else None,
+            "pinza": st.grasp.report() if hasattr(st, "grasp") else None,
             "bisel_deg": st.bevel, "horizonte_bloqueado": st.horizon_lock,
         }
 
@@ -63,6 +64,10 @@ def summary_image(frame, rep, st):
     lines += [(f"   · {k}: {v}", 14, False) for k, v in rep["invasiones_por_estructura"].items()]
     lines += [(f"Choques de instrumentos: {rep['colisiones_instrumentos']}", 16, True)]
     lines += [(f"Recorrido {k}: {v}", 15, False) for k, v in rep["recorrido_por_mano_unidades"].items()]
+    if rep.get("pinza"):
+        g = rep["pinza"]
+        lines += [(f"Agarres: " + (", ".join(f"{k} {v}" for k, v in g["agarres_por_mano"].items()) or "0"), 15, False),
+                  (f"Pinza sobre estructura crítica: {g['pinza_sobre_critica_total']}", 15, True)]
     if rep["diseccion"]:
         d = rep["diseccion"]
         lines += [("", 8, False), ("Disección linfática", 16, True),

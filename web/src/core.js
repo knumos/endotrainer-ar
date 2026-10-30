@@ -224,8 +224,9 @@
       this.markers = JSON.parse(JSON.stringify(markers));
       this.minArea = opts.min_area ?? 80; this.smoothing = opts.smoothing ?? 0.5; this.hold = opts.hold_frames ?? 5;
       this.trailLen = opts.trail_len ?? 40;
-      this.state = {}; this.lost = {}; this.trails = {};
-      for (const k in this.markers) { this.state[k] = null; this.lost[k] = 0; this.trails[k] = []; }
+      this.state = {}; this.lost = {}; this.trails = {}; this.opening = {};
+      this.secondRatio = opts.second_blob_min_ratio ?? 0.25; this.maxJawPx = null;
+      for (const k in this.markers) { this.state[k] = null; this.lost[k] = 0; this.trails[k] = []; this.opening[k] = null; }
     }
     _detect(rgba, w, h, r, f) {
       const n = w * h, m = new Uint8Array(n);
@@ -234,7 +235,7 @@
         if (q[0] >= r.lower[0] && q[0] <= r.upper[0] && q[1] >= r.lower[1] && q[1] <= r.upper[1] && q[2] >= r.lower[2] && q[2] <= r.upper[2]) m[i] = 1;
       }
       // componentes conexas (4-vecinos); la mayor gana
-      const lab = new Int32Array(n); let best = null; const stack = [];
+      const lab = new Int32Array(n); const blobs = []; const stack = [];
       for (let i = 0; i < n; i++) {
         if (!m[i] || lab[i]) continue;
         let a = 0, sx = 0, sy = 0; stack.push(i); lab[i] = 1;
@@ -245,10 +246,18 @@
           if (y > 0 && m[j - w] && !lab[j - w]) { lab[j - w] = 1; stack.push(j - w); }
           if (y < h - 1 && m[j + w] && !lab[j + w]) { lab[j + w] = 1; stack.push(j + w); }
         }
-        if (!best || a > best[2]) best = [sx / a, sy / a, a];
+        blobs.push([(sx / a + 0.5) * f, (sy / a + 0.5) * f, a * f * f]);
       }
-      if (!best || best[2] * f * f < this.minArea) return null;
-      return [(best[0] + 0.5) * f, (best[1] + 0.5) * f, best[2] * f * f];
+      blobs.sort((p, q) => q[2] - p[2]);
+      const best = blobs[0];
+      if (!best || best[2] < this.minArea) return null;
+      let [x, y] = best, opening = 0;
+      for (const b of blobs.slice(1, 3)) {          // segunda mordaza (mismo color): punto medio + apertura
+        if (b[2] < Math.max(this.minArea * 0.5, this.secondRatio * best[2])) break;
+        const d = Math.hypot(b[0] - best[0], b[1] - best[1]);
+        if (this.maxJawPx == null || d <= this.maxJawPx) { x = (x + b[0]) / 2; y = (y + b[1]) / 2; opening = d; break; }
+      }
+      return [x, y, best[2], opening];
     }
     /** rgba de tamano w x h; f = factor de escala a pantalla. Devuelve {mano: [x,y] | null} en px de pantalla */
     update(rgba, w, h, f) {
@@ -258,16 +267,58 @@
         if (!d) {
           this.lost[name]++;
           if (prev && this.lost[name] <= this.hold) tips[name] = [Math.trunc(prev[0]), Math.trunc(prev[1])];
-          else { this.state[name] = null; this.trails[name] = []; tips[name] = null; }
+          else { this.state[name] = null; this.trails[name] = []; tips[name] = null; this.opening[name] = null; }
           continue;
         }
-        this.lost[name] = 0; let [x, y] = d;
+        this.lost[name] = 0; let [x, y] = d; this.opening[name] = d[3];
         if (prev) { const k = this.smoothing; x = k * prev[0] + (1 - k) * x; y = k * prev[1] + (1 - k) * y; }
         this.state[name] = [x, y];
         this.trails[name].push([Math.trunc(x), Math.trunc(y)]); if (this.trails[name].length > this.trailLen) this.trails[name].shift();
         tips[name] = [Math.trunc(x), Math.trunc(y)];
       }
       return tips;
+    }
+  }
+
+  /** Pinza ABIERTA/CERRADA con histeresis + agarres + 'pinza sobre estructura critica' (= core/grasp.py) */
+  const OPEN = "ABIERTA", CLOSED = "CERRADA";
+  class GraspMonitor {
+    constructor(cfg) { this.cfg = { ...cfg }; this.thr = {}; this.reset(); }
+    reset() { this.state = {}; this.opening = {}; this.grasps = {}; this.closedTime = {}; this.critical = 0; this.perStructure = {}; this.events = []; this.banner = null; this.bannerUntil = -1e9; this._last = null; }
+    thresholds(h) { return this.thr[h] || [this.cfg.close_threshold, this.cfg.open_threshold]; }
+    calibrate(closed, opened) {
+      const out = {};
+      for (const [h, c] of Object.entries(closed)) { const o = opened[h]; if (c == null || o == null || o - c < this.cfg.calib_min_span) continue;
+        out[h] = [c + this.cfg.calib_close_frac * (o - c), c + this.cfg.calib_open_frac * (o - c)]; }
+      if (!Object.keys(out).length) throw new Error("Calibración de pinza fallida: no se vio la diferencia abierta/cerrada");
+      Object.assign(this.thr, out); return out;
+    }
+    update(openings, tips, structures, T, now) {
+      const dt = this._last === null ? 0 : Math.max(0, now - this._last); this._last = now; const ev = [];
+      for (const [hand, o] of Object.entries(openings)) {
+        const prev = this.state[hand] ?? null; this.opening[hand] = o;
+        if (o == null) { this.state[hand] = null; continue; }
+        const [c, op] = this.thresholds(hand);
+        let nw = prev;
+        if (prev === null) nw = o < (c + op) / 2 ? CLOSED : OPEN; else if (prev === OPEN && o < c) nw = CLOSED; else if (prev === CLOSED && o > op) nw = OPEN;
+        if (prev === CLOSED && nw === CLOSED) this.closedTime[hand] = (this.closedTime[hand] || 0) + dt;
+        if (prev === OPEN && nw === CLOSED) {
+          this.grasps[hand] = (this.grasps[hand] || 0) + 1;
+          let hit = null; const p = tips[hand];
+          if (p) { let best = null; for (const s of structures) if (s.critical) { const d = distancePx(s, p, T); if (!best || d < best[0]) best = [d, s.name]; }
+            if (best && best[0] <= this.cfg.critical_distance * T.u) hit = best[1]; }
+          if (hit) { this.critical++; this.perStructure[hit] = (this.perStructure[hit] || 0) + 1; this.banner = `PINZA SOBRE ESTRUCTURA CRÍTICA: ${hit}`; this.bannerUntil = now + this.cfg.banner_s; }
+          const e = { t: Math.round(now * 100) / 100, mano: hand, estructura_critica: hit }; this.events.push(e); ev.push(e);
+        }
+        this.state[hand] = nw;
+      }
+      if (now > this.bannerUntil) this.banner = null;
+      return ev;
+    }
+    report() {
+      return { agarres_por_mano: { ...this.grasps }, tiempo_cerrada_s: Object.fromEntries(Object.entries(this.closedTime).map(([k, v]) => [k, Math.round(v * 10) / 10])),
+        pinza_sobre_critica_total: this.critical, pinza_sobre_critica_por_estructura: { ...this.perStructure },
+        umbrales_calibrados: Object.fromEntries(Object.entries(this.thr).map(([k, v]) => [k, v.map((x) => Math.round(x * 1e4) / 1e4)])) };
     }
   }
 
@@ -293,6 +344,6 @@
 
   const api = { REF_W, REF_H, HALF, MODEL_XM, MODEL_YM, Transform, bevelTransform, distPointPolyline, pointInPolygon,
     KIND_COLOR, makeStructure, structColor, distancePx, labelPoint, AlertManager, DissectionMask, rgbToHsvCv, hsvFromSample,
-    ColorTracker, bevelClock, structuresFor, stepText, nSteps, pyRound };
+    ColorTracker, GraspMonitor, OPEN, CLOSED, bevelClock, structuresFor, stepText, nSteps, pyRound };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.EndoCore = api;
 })(typeof window !== "undefined" ? window : globalThis);

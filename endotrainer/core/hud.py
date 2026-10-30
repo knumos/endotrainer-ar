@@ -2,7 +2,7 @@
 import math
 
 HELP = ("1-6 modo · 0 off · n/b paso · [ ] bisel ±15° · r reset · l horizonte · +/- opacidad · "
-        "t tracking · k calibrar · c contadores · e sesión · h ayuda · s captura · q salir")
+        "t tracking · k calibrar · g pinza ratón · j calibrar pinza · c contadores · e sesión · h ayuda · s captura · q salir")
 
 
 def draw_bevel_dial(cv, center, bevel, lock):
@@ -35,8 +35,10 @@ def draw_hud(cv, mode_name, overlay=None, step=0, fps=0.0, extra=None, show_help
             cv.text(f"Paso {step + 1}/{overlay.n_steps()} → {lines[0]}", (s(16), s(48)), "texto2", 16, False, "lt")
     cv.text(f"FPS {fps:4.1f}", (w - s(12), s(12)), "trayectoria", 15, True, "rt")
     y = s(34)
-    for name, (ok, label, col) in (hands or {}).items():
-        cv.text(f"{label}: {'OK' if ok else '--'}", (w - s(12), y), col if ok else "hecho", 14, True, "rt"); y += s(18)
+    for name, hv in (hands or {}).items():
+        ok, label, col = hv[:3]; jaw = hv[3] if len(hv) > 3 else None
+        txt = f"{label}: {'OK' if ok else '--'}" + (f" · {jaw}" if ok and jaw else "")
+        cv.text(txt, (w - s(12), y), ("peligro" if jaw == "CERRADA" else col) if ok else "hecho", 14, True, "rt"); y += s(18)
     if extra:
         cv.text(extra, (w - s(12), y), "texto2", 13, False, "rt"); y += s(18)
     if banner:

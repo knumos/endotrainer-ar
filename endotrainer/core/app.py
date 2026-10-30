@@ -11,6 +11,7 @@ from endotrainer.core.camera import Camera, synthetic_frame
 from endotrainer.core.drawing import Canvas
 from endotrainer.core.geometry import bevel_transform, REF_W, REF_H, HALF
 from endotrainer.core.hud import draw_hud
+from endotrainer.core.grasp import GraspMonitor, CLOSED, OPEN
 from endotrainer.core.session import Session
 from endotrainer.overlays import build_modes
 from endotrainer.tracking import ColorMarkerTracker
@@ -43,6 +44,9 @@ class State:
         self.mouse_hand = cfg.get("mouse", {}).get("hand", "izquierda")
         self.mouse_tip, self.calibrating = None, False
         self.alerts = AlertManager(cfg.get("alerts", {}))
+        self.grasp = GraspMonitor({**shared.data()["grasp"], **cfg.get("grasp", {})})
+        self.mouse_jaw_closed = False       # tecla g: cierra/abre la pinza simulada con el raton
+        self.jaw_cal, self.jaw_cal_closed, self.msg = None, None, ""
         self.session = Session()
         self.prev_tips, self.tips, self.dets, self.last_out = {}, {}, [], None
         self.hand_names = {k: v.get("label", k) for k, v in self.markers.items()}
@@ -53,7 +57,7 @@ class State:
             self.steps[self.mode] = (self.steps[self.mode] + delta) % ov.n_steps()
 
     def reset_counters(self):
-        self.alerts.reset(); self.session.path = {}
+        self.alerts.reset(); self.session.path = {}; self.grasp.reset()
         for ov in self.modes.values():
             ov.reset()
 
@@ -78,10 +82,20 @@ def process(raw, st, now):
     tips = {k: None for k in st.markers}
     st.dets = []
     if st.tracker is not None:
-        st.dets = st.tracker.update(disp); tips.update(st.tracker.tips(st.dets))
+        st.dets = st.tracker.update(disp, shared.data()["grasp"]["max_jaw_distance"] * T.u,
+                                    shared.data()["grasp"]["second_blob_min_ratio"])
+        tips.update(st.tracker.tips(st.dets))
+    base_u = min(w / REF_W, h / REF_H) * HALF
+    openings = {k: None for k in st.markers}
+    if st.tracker is not None:
+        for k in st.markers:
+            o = st.tracker.opening.get(k)
+            openings[k] = None if (o is None or tips.get(k) is None) else o / base_u
     if st.mouse_tip is not None:
         tips[st.mouse_hand] = st.mouse_tip
-    base_u = min(w / REF_W, h / REF_H) * HALF
+        g = st.grasp.cfg
+        openings[st.mouse_hand] = 0.0 if st.mouse_jaw_closed else 2 * g["open_threshold"]
+    st.openings = openings
     for k, p in tips.items():
         q = st.prev_tips.get(k)
         if p is not None and q is not None:
@@ -92,7 +106,11 @@ def process(raw, st, now):
     ov = st.modes.get(st.mode)
     if ov:
         st.alerts.update(tips, ov.anatomy, T, now, ov.collision, st.hand_names)
-        ov.update(tips, T, now)
+        st.grasp.update(openings, tips, ov.anatomy, T, now)
+        req = shared.data()["dissection"].get("require_jaw", "any")
+        want = {"closed": CLOSED, "open": OPEN}.get(req)
+        utips = tips if want is None else {k: (p if st.grasp.state.get(k) == want else None) for k, p in tips.items()}
+        ov.update(utips, T, now) if not hasattr(ov, "update_grasp") else ov.update_grasp(tips, utips, st.grasp, T, now)
     else:
         st.alerts.levels, st.alerts.banner = {}, None
     st.session.tick(ov.name if ov else "Sin overlay", now)
@@ -125,17 +143,45 @@ def draw(disp, st, T, now, fps=0.0, cam_status=""):
         ring = "peligro" if st.alerts.collision_now else col
         cv.circle_px((int(p[0]), int(p[1])), cv.sc(13), ring, 3)
         cv.text(st.hand_names.get(k, k), (int(p[0]) + cv.sc(16), int(p[1]) - cv.sc(12)), col, 13, True, "lm")
-    hands = {k: (st.tips.get(k) is not None, st.hand_names.get(k, k), st.markers[k].get("color", "mano_der")) for k in st.markers}
+    hands = {k: (st.tips.get(k) is not None, st.hand_names.get(k, k), st.markers[k].get("color", "mano_der"),
+                 st.grasp.state.get(k)) for k in st.markers}
+    if metrics is not None:
+        g = st.grasp
+        if g.grasps:
+            metrics.append("Agarres " + " · ".join(f"{st.hand_names.get(k, k)} {v}" for k, v in g.grasps.items()) +
+                           (" · cerrada " + " · ".join(f"{v:.1f}s" for v in g.closed_time.values()) if g.closed_time else ""))
+        if g.critical:
+            metrics.append(f"Pinza sobre crítica: {g.critical}")
     extra = " · ".join(x for x in [cam_status, "CALIBRANDO: clic izq./der. sobre el marcador" if st.calibrating else "",
+                                    st.msg,
                                     f"Opacidad {st.alpha:.2f}"] if x)
     draw_hud(cv, ov.name if ov else "Sin overlay", ov, st.steps.get(st.mode, 0), fps, extra, st.show_help,
-             st.status_suffix, hands if st.tracker or st.mouse_tip else None, st.alerts.banner, metrics,
+             st.status_suffix, hands if st.tracker or st.mouse_tip else None,
+             (("peligro", st.grasp.banner) if st.grasp.banner and not (st.alerts.banner and st.alerts.banner[0] == "peligro" and st.alerts.collision_now)
+              else st.alerts.banner), metrics,
              st.bevel, st.horizon_lock)
     out = cv.compose()
     if st.tracker is not None:
         st.tracker.draw(out, st.dets)
     st.last_out = out
     return out
+
+
+def jaw_calibration_step(st):
+    """Tecla j (web: boton): 1) pinzas CERRADAS -> j, 2) pinzas ABIERTAS -> j. Ajusta los umbrales por mano."""
+    if st.jaw_cal is None:
+        st.jaw_cal, st.msg = "closed", "PINZA: cierra ambas pinzas y pulsa j"
+    elif st.jaw_cal == "closed":
+        st.jaw_cal_closed = dict(getattr(st, "openings", {}))
+        st.jaw_cal, st.msg = "open", "PINZA: abre ambas pinzas del todo y pulsa j"
+    else:
+        try:
+            r = st.grasp.calibrate(st.jaw_cal_closed or {}, dict(getattr(st, "openings", {})))
+            st.msg = "Pinza calibrada: " + ", ".join(f"{st.hand_names.get(k, k)} {a:.3f}/{b:.3f}" for k, (a, b) in r.items())
+            print("[pinza]", r, "(copialo a config.yaml -> grasp)")
+        except ValueError as e:
+            st.msg = str(e)
+        st.jaw_cal = None
 
 
 def render(frame, st, fps=0.0, cam_status="", now=None):
@@ -182,6 +228,17 @@ def render_all(outdir, w, h, cfg):
     st = State(cfg); st.mode = 5; T = st.transform(w, h)
     tips = {"izquierda": T.to_px(0.20, 0.20), "derecha": T.to_px(0.27, 0.22)}
     cv2.imwrite(os.path.join(outdir, "demo_mode5_collision.png"), _settle(st, w, h, tips, t0)); print("OK demo_mode5_collision")
+    # Pinza: izquierda abierta lejos -> cerrada sobre el ureter (evento 'pinza sobre estructura critica'); derecha abierta
+    st = State(cfg); st.mode = 2; T = st.transform(w, h)
+    ure = next(s for s in st.modes[2].anatomy if s.name.startswith("Uréter"))
+    cu, fr, rd = T.to_px(*ure.pts[2]), T.to_px(0.45, 0.30), T.to_px(0.75, 0.45)
+    jaw = int(0.12 * T.u)
+    now = t0
+    for p, op in [(fr, jaw), (fr, 0), (fr, jaw), (cu, jaw)]:
+        out = _settle(st, w, h, {"izquierda": (p[0], p[1], op), "derecha": (rd[0], rd[1], jaw)}, now, 3); now += 0.3
+    cv2.imwrite(os.path.join(outdir, "demo_jaws_open.png"), out)
+    out = _settle(st, w, h, {"izquierda": (cu[0], cu[1], 0), "derecha": (rd[0], rd[1], jaw)}, now, 3)
+    cv2.imwrite(os.path.join(outdir, "demo_jaws_closed_critical.png"), out); print("OK demo_jaws", st.grasp.report())
     # Mode 4 con bisel 45° (libre y con horizonte fijo)
     for lock in (False, True):
         st = State(cfg); st.mode = 4; st.bevel = 45; st.horizon_lock = lock
@@ -259,6 +316,8 @@ def run(cfg, camera_index=None, test=False):
         elif k in (ord('+'), ord('=')): st.alpha = min(0.8, st.alpha + 0.05)
         elif k == ord('-'): st.alpha = max(0.05, st.alpha - 0.05)
         elif k == ord('c'): st.reset_counters()
+        elif k == ord('g'): st.mouse_jaw_closed = not st.mouse_jaw_closed
+        elif k == ord('j'): jaw_calibration_step(st)
         elif k == ord('e'): st.session.save(st, st.alerts, out, sessions)
         elif k == ord('s'):
             p = os.path.join(shots, datetime.now().strftime("capture_%Y%m%d_%H%M%S.png"))

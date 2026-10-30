@@ -65,6 +65,12 @@ class TestJsParity(unittest.TestCase):
             path += [[float(x), float(y)] for x in xs]
         cls.path = path[: int(len(path) * 0.7)]
         cases["dissection_path"] = cls.path
+        from tests.test_grasp import HYST_SEQ
+        cases["grasp_seq"] = HYST_SEQ
+        Tg = bevel_transform(1280, 720, 30, False, 1.0, shared.data()["optic"]["bevel_offset"])
+        cls.Tg = Tg
+        cls.grasp_pts = [list(Tg.to_px_f(*p)) for s in modes[2].anatomy for p in s.pts] + rng.uniform([0, 0], [1280, 720], (30, 2)).tolist()
+        cases["grasp_pts"] = cls.grasp_pts
         f = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False); json.dump(cases, f); f.close()
         out = subprocess.run([NODE, os.path.join(ROOT, "tools", "js_parity_runner.js"), f.name], capture_output=True, text=True, check=True)
         os.unlink(f.name)
@@ -107,6 +113,20 @@ class TestJsParity(unittest.TestCase):
         self.assertAlmostEqual(m_py["tiempo_s"], m_js["tiempo_s"], delta=0.01)
         for s in ov.anatomy:
             self.assertAlmostEqual(ov.exposure(s), self.js["dissection"]["exposure"][s.name], delta=0.05, msg=s.name)
+
+    def test_grasp_parity(self):
+        from tests.test_grasp import HYST_SEQ, hyst_states
+        from endotrainer.core.grasp import GraspMonitor
+        states, g = hyst_states(HYST_SEQ)
+        self.assertEqual(states, self.js["grasp"]["states"])
+        self.assertEqual(g.report(), self.js["grasp"]["report"])
+        A, crit = self.modes[2].anatomy, []
+        for p in self.grasp_pts:
+            g2 = GraspMonitor(shared.data()["grasp"])
+            g2.update({"izquierda": 0.1}, {"izquierda": p}, A, self.Tg, 0); g2.update({"izquierda": 0.0}, {"izquierda": p}, A, self.Tg, 0.1)
+            crit.append(g2.events[0]["estructura_critica"])
+        self.assertEqual(crit, self.js["grasp"]["crit"])
+        self.assertTrue(any(crit) and not all(crit))
 
     def test_js_unit_tests(self):
         r = subprocess.run([NODE, "--test", os.path.join(ROOT, "tests", "js", "core.test.js")], capture_output=True, text=True)

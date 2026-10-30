@@ -40,3 +40,18 @@ test("calibracion HSV desde una muestra", () => {
 test("todos los modos tienen titulo, leyenda y pasos", () => {
   for (const m of data.modes) { assert.ok(m.title && m.legend.length); assert.ok(C.nSteps(m) > 0, m.name); }
 });
+
+test("tracker mide la apertura de dos mordazas del mismo color", () => {
+  const w = 80, h = 40, px = new Uint8ClampedArray(w * h * 4);
+  for (let i = 0; i < w * h; i++) px.set([90, 50, 40, 255], i * 4);
+  const dot = (cx, cy) => { for (let y = cy - 3; y <= cy + 3; y++) for (let x = cx - 3; x <= cx + 3; x++) px.set([0, 255, 255, 255], (y * w + x) * 4); };
+  dot(20, 20); dot(30, 20);
+  const t = new C.ColorTracker(data.markers_default, { min_area: 80, smoothing: 0 }); t.maxJawPx = 200;
+  const tips = t.update(px, w, h, 4);
+  assert.equal(t.opening.izquierda, 40); assert.deepEqual(tips.izquierda, [102, 82]);
+});
+test("histeresis de la pinza", () => {
+  const g = new C.GraspMonitor(data.grasp), seq = [0.08, 0.04, 0.03, 0.05, 0.07], out = [];
+  seq.forEach((o, i) => { g.update({ izquierda: o }, {}, [], null, i); out.push(g.state.izquierda); });
+  assert.deepEqual(out, ["ABIERTA", "ABIERTA", "CERRADA", "CERRADA", "ABIERTA"]); assert.equal(g.grasps.izquierda, 1);
+});

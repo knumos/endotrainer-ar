@@ -24,3 +24,4 @@
 | Texto con acentos | ✅ PIL + DejaVu | ✅ fuente del sistema | |
 | Ajustes por maquina | ✅ `config.yaml` | ➖ (HSV calibrado se guarda en el navegador) | |
 | Uso sin conexion | ✅ | ✅ archivo autocontenido (sin camara desde file://); sin PWA | |
+| Pinza abierta/cerrada (2 marcas por mordaza, histéresis, calibración, agarres, pinza sobre crítica) | ✅ v0.5.0 | ✅ v0.5.0 | paridad histéresis + regla crítica |

@@ -35,6 +35,11 @@ fs.mkdirSync(out, { recursive: true });
   console.log("mode6", JSON.stringify(r6)); await saveCanvas("web_demo_mode6_dissection");
   // pagina completa (UI tactil) en iPad horizontal y vertical
   await page.evaluate(() => { endo.setMode(2); endo.renderAt(1000, 3); });
+  for (const closed of [false, true]) { await fresh(); const r = await page.evaluate((closed) => { endo.setMode(2);
+      const ure = endo.anatomy[2].find((s) => s.name.startsWith("Uréter")); const p = ure.pts[3];
+      let now = 1000; for (let k = 0; k < 4; k++) { endo.setDemoTipsNorm({ izquierda: [p[0], p[1] + 0.004, 0.12], derecha: [0.75, 0.6, 0.12] }); endo.renderAt(now); now += 0.1; }
+      if (closed) for (let k = 0; k < 4; k++) { endo.setDemoTipsNorm({ izquierda: [p[0], p[1] + 0.004, 0], derecha: [0.75, 0.6, 0.12] }); endo.renderAt(now); now += 0.1; }
+      return [endo.grasp.state, endo.grasp.critical]; }, closed); console.log("jaws", closed, JSON.stringify(r)); await saveCanvas(closed ? "web_demo_jaws_closed_critical" : "web_demo_jaws_open"); }
   await page.screenshot({ path: path.join(out, "web_ui_ipad_landscape.png") });
   await page.setViewportSize({ width: 820, height: 1180 }); await page.waitForTimeout(100);
   await page.screenshot({ path: path.join(out, "web_ui_ipad_portrait.png") });

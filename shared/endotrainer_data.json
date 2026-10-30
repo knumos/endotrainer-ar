@@ -1,5 +1,5 @@
 {
- "version": "0.4.0",
+ "version": "0.5.0",
  "_nota": "Fuente UNICA de contenido compartido (Python + Web). Coordenadas normalizadas: origen centro, 1.0 = media altura (360 px a 1280x720), y hacia abajo. Contenido clinico APROXIMADO, pendiente de revision.",
  "reference": {
   "width": 1280,
@@ -315,7 +315,9 @@
     -0.45,
     0.45
    ]
-  ]
+  ],
+  "require_jaw": "any",
+  "_require_jaw": "any = cualquier punta retira grasa; closed = solo con la pinza CERRADA; open = solo ABIERTA"
  },
  "modes": [
   {
@@ -1080,5 +1082,17 @@
    "color": "mano_der"
   }
  },
- "path_min_step": 0.004
+ "path_min_step": 0.004,
+ "grasp": {
+  "_nota": "Pinza: dos trozos de cinta del MISMO color de la mano, uno en cada mordaza. Apertura = distancia entre los dos blobs (normalizada). Con histeresis. Valores APROXIMADOS, calibrables.",
+  "open_threshold": 0.06,
+  "close_threshold": 0.035,
+  "max_jaw_distance": 0.3,
+  "second_blob_min_ratio": 0.25,
+  "critical_distance": 0.04,
+  "banner_s": 2.0,
+  "calib_close_frac": 0.35,
+  "calib_open_frac": 0.65,
+  "calib_min_span": 0.02
+ }
 }
