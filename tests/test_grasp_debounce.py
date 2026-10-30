@@ -89,6 +89,7 @@ class TestSim3DOcclusion(unittest.TestCase):
             def __init__(s): s.opening = {hand: 0.2 * 180, "derecha": None}; s.pt = px
             def update(s, *a, **k): return []
             def tips(s, dets): return {hand: s.pt, "derecha": None}
+            def opening_units(s, o, unit): return None if o is None else o / unit   # interfaz tras jaw_scale_norm (OFF)
         tr = FakeTr(); sim.tracker = tr
         raw = np.zeros((360, 640, 3), np.uint8); t = 0.0
         for i in range(30):                         # abierta
