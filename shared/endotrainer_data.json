@@ -85,6 +85,16 @@
    215,
    215,
    215
+  ],
+  "ligamento": [
+   205,
+   200,
+   185
+  ],
+  "nogo": [
+   255,
+   120,
+   140
   ]
  },
  "alerts": {
@@ -275,8 +285,149 @@
      0.08,
      0
     ]
+   },
+   {
+    "name": "A. ilíaca interna",
+    "kind": "arteria",
+    "pts": [
+     [
+      -0.56,
+      0.66
+     ],
+     [
+      -0.1,
+      0.8
+     ],
+     [
+      0.45,
+      0.86
+     ]
+    ],
+    "width": 0.06,
+    "critical": true,
+    "target": false,
+    "closed": false,
+    "label_t": 0.6,
+    "label_off": [
+     0.0,
+     0.08
+    ]
+   },
+   {
+    "name": "Lig. umbilical medial",
+    "kind": "ligamento",
+    "pts": [
+     [
+      0.45,
+      0.84
+     ],
+     [
+      0.74,
+      0.25
+     ],
+     [
+      0.84,
+      -0.4
+     ],
+     [
+      0.8,
+      -0.85
+     ]
+    ],
+    "width": 0.03,
+    "critical": false,
+    "target": false,
+    "closed": false,
+    "label_t": 0.6,
+    "label_off": [
+     0.06,
+     0
+    ]
+   },
+   {
+    "name": "N. genitofemoral",
+    "kind": "nervio",
+    "pts": [
+     [
+      -1.17,
+      0.62
+     ],
+     [
+      -1.13,
+      0.0
+     ],
+     [
+      -1.16,
+      -0.62
+     ]
+    ],
+    "width": 0.02,
+    "critical": true,
+    "target": false,
+    "closed": false,
+    "label_t": 0.3,
+    "label_off": [
+     -0.42,
+     0
+    ]
+   },
+   {
+    "name": "Vasos obturadores",
+    "kind": "vena",
+    "pts": [
+     [
+      0.54,
+      0.55
+     ],
+     [
+      0.42,
+      0.05
+     ],
+     [
+      0.2,
+      -0.5
+     ]
+    ],
+    "width": 0.025,
+    "critical": true,
+    "target": false,
+    "closed": false,
+    "label_t": 0.15,
+    "label_off": [
+     0.06,
+     0
+    ]
+   },
+   {
+    "name": "V. circunfleja ilíaca prof.",
+    "kind": "vena",
+    "pts": [
+     [
+      -1.12,
+      -0.5
+     ],
+     [
+      -0.82,
+      -0.58
+     ],
+     [
+      -0.5,
+      -0.68
+     ]
+    ],
+    "width": 0.03,
+    "critical": true,
+    "target": false,
+    "closed": false,
+    "label_t": 0.1,
+    "label_off": [
+     -0.1,
+     -0.06
+    ]
    }
-  ]
+  ],
+  "pelvic_side": "derecha",
+  "_nota": "pelvic = pared pelvica DERECHA vista desde el puerto umbilical: arriba = caudal (vejiga/pubis), abajo = craneal (bifurcacion iliaca), izquierda de pantalla = lateral, derecha = medial. Misma lateralidad que sim3d_gpu."
  },
  "dissection": {
   "grid_px_per_unit": 200,
@@ -366,7 +517,7 @@
    "id": 2,
    "key": "lymphadenectomy",
    "name": "Linfadenectomía",
-   "title": "LINFADENECTOMÍA PÉLVICA / PARAÓRTICA",
+   "title": "LINFADENECTOMÍA PÉLVICA / PARAÓRTICA · LADO DERECHO",
    "legend": [
     [
      "objetivo",
@@ -632,7 +783,7 @@
     },
     {
      "name": "Pared anterior (próstata / vagina)",
-     "kind": "ureter",
+     "kind": "nogo",
      "pts": [
       [
        -0.24552,
@@ -683,8 +834,7 @@
      "label_off": [
       -0.45,
       -0.1
-     ],
-     "color": "peligro"
+     ]
     }
    ]
   },
@@ -699,16 +849,20 @@
      "Estaciones / ganglios"
     ],
     [
-     "arteria",
-     "Arteria pulmonar"
-    ],
-    [
      "bronquio",
      "Bronquio"
     ],
     [
      "nervio",
      "Nervios (recurrente / frénico)"
+    ],
+    [
+     "arteria",
+     "Aorta / A. pulmonar"
+    ],
+    [
+     "ligamento",
+     "Ligamento arterioso"
     ],
     [
      "peligro",
@@ -885,6 +1039,91 @@
       0.07,
       0
      ]
+    },
+    {
+     "name": "Cayado aórtico",
+     "kind": "arteria",
+     "pts": [
+      [
+       -0.98,
+       -0.4
+      ],
+      [
+       -0.62,
+       -0.6
+      ],
+      [
+       -0.2,
+       -0.6
+      ],
+      [
+       0.15,
+       -0.5
+      ]
+     ],
+     "width": 0.1,
+     "critical": true,
+     "target": false,
+     "closed": false,
+     "label_t": 0.55,
+     "label_off": [
+      0.0,
+      -0.1
+     ]
+    },
+    {
+     "name": "Lig. arterioso",
+     "kind": "ligamento",
+     "pts": [
+      [
+       -0.56,
+       -0.5
+      ],
+      [
+       -0.52,
+       -0.08
+      ]
+     ],
+     "width": 0.018,
+     "critical": false,
+     "target": false,
+     "closed": false,
+     "label_t": 0.5,
+     "label_off": [
+      0.05,
+      0
+     ]
+    },
+    {
+     "name": "N. vago izq.",
+     "kind": "nervio",
+     "pts": [
+      [
+       -0.92,
+       -0.75
+      ],
+      [
+       -0.85,
+       -0.42
+      ],
+      [
+       -0.8,
+       0.0
+      ],
+      [
+       -0.74,
+       0.5
+      ]
+     ],
+     "width": 0.025,
+     "critical": true,
+     "target": false,
+     "closed": false,
+     "label_t": 0.85,
+     "label_off": [
+      -0.3,
+      0
+     ]
     }
    ],
    "zones_ref": [
@@ -1019,7 +1258,7 @@
    "id": 6,
    "key": "dissection",
    "name": "Disección linfática",
-   "title": "DISECCIÓN LINFÁTICA INTERACTIVA",
+   "title": "DISECCIÓN LINFÁTICA INTERACTIVA · LADO DERECHO",
    "legend": [
     [
      "grasa",
@@ -1584,7 +1823,7 @@
   }
  },
  "sim3d_gpu": {
-  "_nota": "Simulador 3D Python (principal). Unidades SI (m, Pa, kg/m3). Anatomia y propiedades APROXIMADAS para entrenamiento, ver docs/REFERENCES.md. Campo = pared pelvica izquierda vista desde el laparoscopio; x craneal->caudal (x=0 en la bifurcacion iliaca comun), y lateral->medial, z hacia la camara.",
+  "_nota": "Simulador 3D Python (principal). Unidades SI (m, Pa, kg/m3). Anatomia y propiedades APROXIMADAS para entrenamiento, ver docs/REFERENCES.md. Campo = pared pelvica DERECHA (sistema dextrogiro: x craneal->caudal, y lateral->medial, z anterior equivale al lado derecho; tecla m = espejo para practicar el izquierdo) vista desde el laparoscopio; x craneal->caudal (x=0 en la bifurcacion iliaca comun), y lateral->medial, z hacia la camara.",
   "backend_order": [
    "cuda",
    "vulkan",
@@ -1649,7 +1888,7 @@
    "cpu": "baja"
   },
   "budget_sim_ms": 7.0,
-  "min_substeps": 4,
+  "min_substeps": 10,
   "dt": 0.016666,
   "gravity": -9.81,
   "damping": 0.985,
@@ -1754,12 +1993,12 @@
      ],
      [
       0.02,
-      0.045,
+      0.052,
       0.0135
      ],
      [
       0.04,
-      0.062,
+      0.066,
       0.009
      ],
      [
@@ -1806,16 +2045,16 @@
      [
       0.008,
       0.026,
-      0.0145
+      0.0085
      ],
      [
       0.02,
-      0.046,
-      0.0065
+      0.044,
+      0.005
      ],
      [
       0.045,
-      0.062,
+      0.058,
       0.0025
      ]
     ]
@@ -1904,8 +2143,8 @@
    "lift_time": 0.8
   },
   "tear": {
-   "stretch": 1.75,
-   "warn_stretch": 1.45,
+   "stretch": 2.0,
+   "warn_stretch": 1.6,
    "radius": 0.004,
    "near_structure_m": 0.006,
    "hold_s": 0.15
@@ -2023,6 +2262,8 @@
      0.11
     ]
    }
-  }
+  },
+  "side": "derecha",
+  "min_node_tets": 20
  }
 }

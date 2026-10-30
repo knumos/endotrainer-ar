@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 from .geometry import dist_point_polyline
 
-KIND_COLOR = {"arteria": "arteria", "vena": "vena", "nervio": "nervio", "ureter": "ureter", "bronquio": "bronquio",
+KIND_COLOR = {"arteria": "arteria", "vena": "vena", "nervio": "nervio", "ureter": "ureter", "bronquio": "bronquio", "ligamento": "ligamento", "nogo": "nogo",
               "ganglio": "objetivo", "margen": "objetivo", "zona": "peligro", "via": "trayectoria"}
 
 

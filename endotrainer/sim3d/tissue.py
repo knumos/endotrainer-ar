@@ -24,9 +24,13 @@ class Tissue3D:
         self.node_cols = []
         for n, nd in enumerate(cfg["nodes"]):
             c = np.asarray(nd["c"]); r = nd["r"]
-            col = self.fat & (np.linalg.norm(self.cent0[:, :2] - c[:2], axis=1) < r * 1.6) & (self.cent0[:, 2] > c[2])
+            rr = max(r * 1.6, 0.75 * self.scene.spacing)
+            col = self.fat & (np.linalg.norm(self.cent0[:, :2] - c[:2], axis=1) < rr) & (self.cent0[:, 2] > c[2])
             if col.sum() < 3:
-                col = self.fat & (np.linalg.norm(self.cent0 - c, axis=1) < r * 2.5) & (self.cent0[:, 2] > c[2] - r)
+                col = self.fat & (np.linalg.norm(self.cent0 - c, axis=1) < rr * 1.6) & (self.cent0[:, 2] > c[2] - r)
+            if col.sum() < 3:   # malla muy gruesa: la grasa mas cercana por encima
+                cand = np.nonzero(self.fat & (self.cent0[:, 2] > c[2] - r))[0]
+                col = np.zeros(len(self.fat), bool); col[cand[np.argsort(np.linalg.norm(self.cent0[cand] - c, axis=1))[:3]]] = True
             self.node_cols.append(np.nonzero(col)[0])
         self.reset()
 
@@ -84,6 +88,13 @@ class Tissue3D:
         W, H = self.cfg["field_m"]; g = 72
         ix = np.clip((P[:, 0] / W * g).astype(int), 0, g - 1); iy = np.clip((P[:, 1] / H * g).astype(int), 0, g - 1)
         hm = np.full((g, g), -1.0); np.maximum.at(hm, (ix, iy), P[:, 2])
+        for _ in range(8):   # mallas gruesas: rellenar celdas vacias con el maximo de las vecinas
+            e = hm < 0
+            if not e.any():
+                break
+            pad = np.pad(hm, 1, constant_values=-1.0)
+            nb = np.max([pad[1 + a:g + 1 + a, 1 + b:g + 1 + b] for a in (-1, 0, 1) for b in (-1, 0, 1)], axis=0)
+            hm[e] = nb[e]
         o = np.asarray(origin, float); d = np.asarray(direction, float); d = d / np.linalg.norm(d)
         step = 0.0005
         for k in range(int(max_t / step)):
@@ -147,7 +158,7 @@ class Tissue3D:
     def _try_grasp(self, hand, h, p, x, now):
         gc = self.cfg["grasp"]
         vs = np.unique(self.surface()); d = np.linalg.norm(x[vs] - p, axis=1)
-        sel = vs[np.argsort(d)[:gc["max_particles"]]]; sel = sel[np.linalg.norm(x[sel] - p, axis=1) < gc["radius"]]
+        sel = vs[np.argsort(d)[:gc["max_particles"]]]; sel = sel[np.linalg.norm(x[sel] - p, axis=1) < max(gc["radius"], 0.75 * self.scene.spacing)]
         w = self.solver.w.to_numpy(); sel = sel[w[sel] > 0]
         if len(sel) == 0:
             return
@@ -202,10 +213,10 @@ class Tissue3D:
         if now - self._last_clear.get(hand, -1e9) < cc["interval_s"]:
             return
         x = self.positions(); vs = np.unique(self.surface())
-        if np.min(np.linalg.norm(x[vs] - p, axis=1)) > 0.002:
+        if np.min(np.linalg.norm(x[vs] - p, axis=1)) > max(0.002, 0.75 * self.scene.spacing):
             return                                  # la punta no toca el tejido
         self._last_clear[hand] = now
-        r = cc["radius_cautery"] if cautery else cc["radius_open"]
+        r = max(cc["radius_cautery"] if cautery else cc["radius_open"], 0.55 * self.scene.spacing)
         cent = x[self.scene.T].mean(1)
         sel = np.nonzero(self.active & self.fat & (np.linalg.norm(cent - p, axis=1) < r))[0]
         n = self._deactivate(sel); self.cleared_fat += n

@@ -61,7 +61,7 @@ class GraspMonitor:
                 hit = None
                 if p is not None:
                     lim = self.cfg["critical_distance"] * T.u
-                    best = min(((s.distance_px(p, T), s.name) for s in structures if s.critical), default=None)
+                    best = min(((s.distance_px(p, T), s.name) for s in structures if s.critical), key=lambda b: b[0], default=None)  # empate: la primera (igual que JS)
                     if best is not None and best[0] <= lim:
                         hit = best[1]
                 if hit:

@@ -57,7 +57,7 @@
     return inside;
   }
 
-  const KIND_COLOR = { arteria: "arteria", vena: "vena", nervio: "nervio", ureter: "ureter", bronquio: "bronquio",
+  const KIND_COLOR = { arteria: "arteria", vena: "vena", nervio: "nervio", ureter: "ureter", bronquio: "bronquio", ligamento: "ligamento", nogo: "nogo",
     ganglio: "objetivo", margen: "objetivo", zona: "peligro", via: "trayectoria" };
 
   function makeStructure(d) {

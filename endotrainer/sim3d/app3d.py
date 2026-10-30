@@ -82,6 +82,7 @@ class Sim3D:
         self.mouse = {"hand": local_cfg.get("mouse_hand", "izquierda"), "px": None, "closed": False, "cautery": False, "lift": 0.0}
         self.pedal_until = -1.0
         self.opacity = 0.97
+        self.mirror = bool(self.c.get("mirror", False))
         self.tracker = None; self.grasp = None
         self.hud = HUD(); self.show_help = True
         self.frame_ms = []; self.render_ms = []; self.t_start = None; self.last_pose_src = "virtual"
@@ -126,7 +127,8 @@ class Sim3D:
                     cautery[k] = now < self.pedal_until and k == self.mouse["hand"]
         m = self.mouse
         if m["px"] is not None:
-            tips_px[m["hand"]] = display_to_source(m["px"], self.w, self.h, self.c["render"]["fisheye_k"])
+            mpx = (self.w - 1 - m["px"][0], m["px"][1]) if self.mirror else m["px"]
+            tips_px[m["hand"]] = display_to_source(mpx, self.w, self.h, self.c["render"]["fisheye_k"])
             jaws[m["hand"]] = CLOSED if m["closed"] else OPEN
             cautery[m["hand"]] = m["cautery"] or now < self.pedal_until
         tools = {}
@@ -151,6 +153,8 @@ class Sim3D:
         draw_tools = [{"pos": tl["pos"] + (np.array([0, 0, self.c["grasp"]["lift_m"]]) if hand in self.tissue.grab else 0),
                        "axis": self.tool_axis(hand, tl["pos"]), "jaw": tl["jaw"], "cautery": tl["cautery"]} for hand, tl in tools.items()]
         out = self.renderer.render(raw, self.K, R, tv, now, draw_tools, self.opacity)
+        if self.mirror:   # espejo: practicar el lado contralateral (la anatomia del JSON es la pared DERECHA)
+            out = np.ascontiguousarray(out[:, ::-1])
         self.render_ms.append((time.perf_counter() - r0) * 1000)
         self._hud(out, tools)
         self.frame_ms.append((time.perf_counter() - t0) * 1000)
@@ -172,7 +176,8 @@ class Sim3D:
         for hand, (lvl, name, dist) in T.alert_levels.items():
             if lvl and (worst is None or lvl > worst[0]):
                 worst = (lvl, name, dist)
-        lines = [f"Endotrainer 3D v{__version__}  ·  {self.active.upper()}  ·  {T.scene.preset} {T.scene.n_tets} tets  ·  {T.substeps} subpasos",
+        side = "IZQUIERDO (espejo)" if self.mirror else "DERECHO"
+        lines = [f"Endotrainer 3D v{__version__}  ·  lado {side}  ·  {self.active.upper()}  ·  {T.scene.preset} {T.scene.n_tets} tets  ·  {T.substeps} subpasos",
                  f"Pose: {self.last_pose_src}",
                  f"Grasa retirada {T.cleared_pct():.0f}%  ·  agarres {T.grasps}  ·  desgarros {T.tears}  ·  energía {T.cautery_s:.1f}s",
                  "Ganglios: " + ", ".join(f"{nd['name'].replace('Ganglio ', '')} {100 * T.node_exposure(i):.0f}%" for i, nd in enumerate(self.c["nodes"])),
@@ -183,7 +188,7 @@ class Sim3D:
             lines.append(f"{'PELIGRO' if worst[0] == 2 else 'Cerca'}: {worst[1]} a {worst[2] * 1000:.1f} mm")
         if self.show_help:
             lines.append("Ratón: izq.=cerrar pinza · der.=energía · rueda=tracción · espacio=pedal")
-            lines.append("v AR/virtual · [ ] óptica 30° · , . horizonte · +/- avance · o opacidad · r reset · j informe · q salir")
+            lines.append("v AR/virtual · [ ] óptica 30° · , . horizonte · +/- avance · o opacidad · m espejo · r reset · j informe · q salir")
         self.hud.draw(out, lines, T.banner, worst)
 
     def report(self):
@@ -246,6 +251,9 @@ def run_demo(outdir, w=1280, h=720, preset="auto", backend_name=None, save=True,
     run(5, g, OPEN)
     node = proj(sim.c["nodes"][1]["c"][:2] + [0.02])
     run(360, None, OPEN, tag="4_diseccion", move=lambda i: (node[0] + 14 * math.sin(i * 0.21), node[1] + 10 * math.cos(i * 0.13)))
+    if sim.tissue.bleeds:   # coagular el punto sangrante del desgarro
+        bp = proj(sim.tissue.bleeds[0]["p"])
+        run(40, None, OPEN, caut=True, move=lambda i: (bp[0] + 6 * math.sin(i * 0.5), bp[1] + 4 * math.cos(i * 0.4)))
     vena = proj([0.06, 0.036, 0.016])
     run(60, vena, OPEN, caut=True, tag="5_energia")
     rep = sim.report()
@@ -318,6 +326,7 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
         elif kc in (ord('+'), ord('=')): sim.scope.advance = min(0.05, sim.scope.advance + 0.004)
         elif kc == ord('-'): sim.scope.advance = max(-0.03, sim.scope.advance - 0.004)
         elif kc == ord('o'): sim.opacity = 0.75 if sim.opacity > 0.9 else 0.97
+        elif kc == ord('m'): sim.mirror = not sim.mirror
         elif kc == ord('h'): sim.show_help = not sim.show_help
         elif kc == ord('r'): sim.tissue.reset(); sim.t_start = None
         elif kc == ord('s'):

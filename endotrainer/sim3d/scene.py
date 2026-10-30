@@ -31,6 +31,7 @@ class Scene:
     def __init__(self, cfg, preset="media"):
         self.cfg = cfg
         nx, ny, nz = cfg["presets"][preset]["grid"]
+        self.spacing = float(max(cfg["field_m"][0] / nx, cfg["field_m"][1] / ny))
         self.preset = preset
         W, H = cfg["field_m"]
         ii, jj, kk = np.meshgrid(np.arange(nx + 1), np.arange(ny + 1), np.arange(nz + 1), indexing="ij")
@@ -87,8 +88,15 @@ class Scene:
         cent = self.X[self.T].mean(1)
         # materiales: 0 grasa, 1 ganglio
         self.mat = np.zeros(len(self.T), np.int32); self.node_of_tet = -np.ones(len(self.T), np.int32)
+        nmin = int(cfg.get("min_node_tets", 20))
         for n, nd in enumerate(cfg["nodes"]):
-            inside = np.linalg.norm(cent - nd["c"], axis=1) < nd["r"]
+            # solapamiento de volumen: centroide o >=2 vertices dentro de la esfera (no solo el centroide)
+            dc = np.linalg.norm(cent - nd["c"], axis=1)
+            nv = (np.linalg.norm(self.X[self.T] - np.asarray(nd["c"]), axis=2) < nd["r"]).sum(1)
+            inside = ((dc < nd["r"]) | (nv >= 2)) & (self.node_of_tet < 0)
+            if inside.sum() < nmin:   # mallas gruesas: los nmin tets mas cercanos (minimo de resolucion del ganglio)
+                free = np.nonzero(self.node_of_tet < 0)[0]
+                inside[free[np.argsort(dc[free])[:nmin]]] = True
             self.mat[inside] = 1; self.node_of_tet[inside] = n
         m = cfg["materials"]
         E = np.where(self.mat == 1, m["ganglio"]["E"], m["grasa"]["E"])
