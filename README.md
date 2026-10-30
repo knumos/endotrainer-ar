@@ -19,14 +19,14 @@ La version modular parte de la geometria del original y la mejora (ver Changelog
 ## Primer uso (v1.1) — empieza aquí
 Guía paso a paso: **[docs/GUIA_PRIMER_USO.md](docs/GUIA_PRIMER_USO.md)** (qué imprimir, cintas, luz, asistente, problemas). Hoja ArUco: `docs/imprimir/hoja_aruco_A4.pdf`.
 - `run3d_windows.bat` (sin argumentos) = menú; la primera vez abre el **asistente** (`--setup`: cámara, colores cian/verde/hilo con clics, ArUco 4/4 → `config.yaml`) y el **diagnóstico** (`--check`: backend CUDA/Vulkan/CPU, OpenGL, cámaras y calidad elegida por FPS medido → `preset_medido.json`).
-- `--selftest`: prueba los 6 procedimientos y escribe `informes/autotest_*.txt` para enviar. Si el 3D falla, se abre la versión 2D automáticamente (`informes/error_3d_*.txt`).
+- `--selftest`: prueba los 7 procedimientos y escribe `informes/autotest_*.txt` para enviar. Si el 3D falla, se abre la versión 2D automáticamente (`informes/error_3d_*.txt`).
 - Pasos guiados en pantalla (`p`/`b`), resumen final con puntuación orientativa (APROXIMADA) y `sessions/progreso.csv` (Excel).
 
 ## Simulador 3D (v1.0, recomendado) — `main3d.py`
 Tejido volumetrico XPBD neo-Hookeano en GPU (Taichi: CUDA → Vulkan → CPU), render OpenGL y registro AR con la hoja ArUco. El 2D (`main.py`, web) sigue como respaldo.
 - Windows + NVIDIA: doble clic en `run3d_windows.bat` (crea `.venv3d` con Python 3.10-3.12, comprueba `nvidia-smi`). `run3d_windows.bat --check` diagnostica GPU/OpenGL; `run3d_windows.bat anastomosis` abre la anastomosis. Driver NVIDIA reciente; no hace falta instalar el CUDA Toolkit (Taichi trae su runtime).
-- Linux/macOS: `./run3d.sh [pelvis|anastomosis|anastomosis_colon|vats|tamis|uniportal]`. Manual: `pip install -r requirements-3d.txt`.
-- Procedimientos (`--proc`): `pelvis` = linfadenectomia pelvica + diseccion (lado configurable); `anastomosis` = sutura manual termino-terminal de intestino delgado (pared 2 mm); `anastomosis_colon` = igual en colon (2,5 mm, Ø 4 cm); `vats` = VATS izquierda, linfadenectomia 4L/7/10L (cayado, AP, ligamento arterioso, recurrente, vago, frenico, bronquio); `tamis` = escision de espesor completo con margen de 1 cm (marcado, anillo, margen profundo, pieza liberada); `uniportal` = sleeve bronquial por puerto unico (sutura continua desde la pared membranosa, choque de ejes en el puerto).
+- Linux/macOS: `./run3d.sh [pelvis|anastomosis|anastomosis_colon|vats|tamis|uniportal|tamis_cierre]`. Manual: `pip install -r requirements-3d.txt`.
+- Procedimientos (`--proc`): `pelvis` = linfadenectomia pelvica + diseccion (lado configurable); `anastomosis` = sutura manual termino-terminal de intestino delgado (pared 2 mm); `anastomosis_colon` = igual en colon (2,5 mm, Ø 4 cm); `vats` = VATS izquierda, linfadenectomia 4L/7/10L (cayado, AP, ligamento arterioso, recurrente, vago, frenico, bronquio); `tamis` = escision de espesor completo con margen de 1 cm (marcado, anillo, margen profundo, pieza liberada); `uniportal` = sleeve bronquial por puerto unico (sutura continua desde la pared membranosa, choque de ejes en el puerto); `tamis_cierre` = cierre transversal del defecto de TAMIS con sutura y nudo (pared rectal 3 mm).
 - Nudo (anastomosis/colon/uniportal): tecla `k` = nudo de cirujano 2-1-1; `K` = primer lazo simple (desliza). Informe: tension de cierre, seguro/inseguro, aposicion antes/despues.
 - Puerto unico (tamis/uniportal): los ejes de instrumentos y optica colisionan en 3D; el HUD muestra choques, tiempo en conflicto y separacion minima.
 - Opciones: `--test` (sin camara), `--virtual` (sin ArUco), `--preset test|baja|media|alta|ultra`, `--demo DIR`, `--bench`, `--sheet DIR` (hoja ArUco PNG+PDF).
@@ -152,6 +152,13 @@ Verde = trayectoria / zona segura · Amarillo = objetivos (puntos, estaciones, m
 La anatomia es **esquematica y aproximada** (posiciones, trayectos y grosores elegidos para la practica en box-trainer, no anatomia real ni a escala). Revisar: relaciones de ureter / vasos iliacos / nervio obturador en el modo pelvico y el 6; posiciones de AP, bronquio, recurrente y frenico en VATS; arco no-go de pared anterior en TAMIS; textos de los pasos.
 
 ## Changelog
+### 1.2.0 (realismo antes del primer uso)
+- **Nudo que aproxima:** al bloquearse fija la forma de reposo de ambos cabos hacia la sutura. En la demo, la separación en los puntos pasa de ~7,5 a ~2 mm en delgado y de 9,7 a 1,8 mm en el cierre TAMIS. El informe y el HUD dan la separación antes y después.
+- **TAMIS:** recto tubular (canal cóncavo, radio 4 cm APROXIMADO). HUD sin líneas de pelvis. Margen medido en el contacto 3D, comprobado con una prueba con la óptica a 0° y a 30°. Nuevo procedimiento `tamis_cierre`: cierre transversal del defecto con el motor de sutura (opción C del menú).
+- **VATS:** el recurrente izquierdo rodea el cayado en 3D (caudal al ligamento arterioso, asciende por detrás). Comprobado con `tools/check_anatomy3d.py`, holguras de 0,8 mm o más.
+- **Colores por tejido:** bronquio con anillos de cartílago y pared membranosa posterior; colon con serosa propia.
+- **Fuerzas:** desgarro por punto de 4,6 N, VERIFICADO en intestino delgado humano (J Biomech Eng 2023). En colon y recto se reutiliza (APROXIMADO). El bronquio sigue en 8 N APROXIMADO: solo hay datos de anastomosis traqueal completa.
+- `tools/make_previews.py` regenera las capturas `docs/preview_py3d_<modo>.png`. Siete procedimientos.
 ### 1.1.0 (primer uso sin desarrollador)
 - Asistente de primer uso, autodiagnóstico con informe, preset por FPS medido, fallback 2D, lanzador Windows robusto (Python 3.10-3.12, venv, dependencias por hash, menú, CRLF), hoja ArUco imprimible, guía `docs/GUIA_PRIMER_USO.md`.
 - Pasos guiados por procedimiento, pantalla de resumen con consejos, CSV de progreso. Tipos int32/f32 explícitos (CUDA/Vulkan). Verificado en CPU con Python 3.10 y 3.12 (sin GPU NVIDIA disponible aquí).

@@ -73,8 +73,16 @@ Después se ejecuta solo un **diagnóstico** (`--check`), que mide los FPS y **e
 | 7 | Versión 2D (no necesita GPU) |
 | 8 | Repetir el asistente |
 | 9 | Autodiagnóstico |
+| C | TAMIS: cierre del defecto con sutura y nudo (nuevo en 1.2.0) |
 
-También puedes lanzar uno directamente, por ejemplo `run3d_windows.bat tamis`.
+También puedes lanzar uno directamente, por ejemplo `run3d_windows.bat tamis` o `run3d_windows.bat tamis_cierre`.
+
+**Novedades de la 1.2.0 que conviene probar el día 8:**
+- **Nudo (`k`):** al bloquearse aproxima de verdad los bordes. El HUD muestra «bordes en los puntos X mm». En la demo pasa de unos 7-10 mm a unos 2 mm. El lazo simple (`K`) cierra menos.
+- **TAMIS:** el recto es ahora un canal curvo visto desde la luz. El HUD ya no muestra las líneas de la pelvis. El margen se mide en el punto de contacto 3D, así que da lo mismo con la óptica a 0° o a 30°.
+- **TAMIS cierre (opción C):** cierre transversal del defecto con el motor de sutura.
+- **VATS:** el recurrente izquierdo rodea el cayado por debajo y asciende por detrás.
+- **Uniportal:** el bronquio muestra anillos de cartílago y la pared membranosa posterior.
 
 - **Pasos guiados:** abajo verás «Paso i/n». Pulsa **p** para el siguiente y **b** para el anterior.
 - **Teclas:**
