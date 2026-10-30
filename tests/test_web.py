@@ -126,7 +126,7 @@ class TestJsParity(unittest.TestCase):
         self.assertEqual(g.report(), self.js["grasp"]["report"])
         A, crit = self.modes[2].anatomy, []
         for p in self.grasp_pts:
-            g2 = GraspMonitor(shared.data()["grasp"])
+            g2 = GraspMonitor({**shared.data()["grasp"], "close_debounce_s": 0.0})   # web aun sin antirrebote (pendiente)
             g2.update({"izquierda": 0.1}, {"izquierda": p}, A, self.Tg, 0); g2.update({"izquierda": 0.0}, {"izquierda": p}, A, self.Tg, 0.1)
             crit.append(g2.events[0]["estructura_critica"])
         self.assertEqual(crit, self.js["grasp"]["crit"])
