@@ -28,7 +28,7 @@ class TestV13(unittest.TestCase):
     def test_d2_jsccr(self):
         """D2 = pericolicos (2x1) + intermedios (2x2); sin principales (2x3 = D3)."""
         for p in ("hemicolectomia_der", "hemicolectomia_izq"):
-            st = [n["name"].split()[1] for n in app3d.proc_cfg(p)["nodes"]]
+            st = [n["name"].split()[1].split("-")[0] for n in app3d.proc_cfg(p)["nodes"]]
             self.assertTrue(all(s[-1] in "12" for s in st), st)
             self.assertTrue(any(s[-1] == "1" for s in st) and any(s[-1] == "2" for s in st))
             self.assertIn("JSCCR", app3d.proc_cfg(p)["_fuentes"])

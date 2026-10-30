@@ -3121,7 +3121,7 @@
     "side": "abdomen superior",
     "fat_thickness_m": 0.026,
     "_mapa": "y = craneocaudal (y=0 hiato), x = izquierda (bazo) -> derecha (hígado), z hacia la óptica. Geometría APROXIMADA (esquema de entrenamiento).",
-    "_fuentes": "Estaciones JES (Japanese Classification of Esophageal Cancer, 11th ed., Esophagus 2017) y AJCC 8.ª: 7 a. gástrica izquierda, 9 tronco celíaco, 8a hepática común, 11p esplénica proximal, 3 curvatura menor. Preservación de la arcada gastroepiploica derecha como pedículo de la plastia (Ivor Lewis; p. ej. Luketich 2012, Ann Surg).",
+    "_fuentes": "Estaciones JES (Japanese Classification of Esophageal Cancer, 11th ed., Esophagus 2017;14:1-36, doi:10.1007/s10388-016-0551-7): 7 a. gástrica izquierda, 9 tronco celíaco, 8a hepática común, 11p esplénica proximal, 3a curvatura menor (ramas de la gástrica izq.; en la 11.ª ed. la 3 se divide en 3a/3b). Preservación de la arcada gastroepiploica derecha como pedículo de la plastia (Ivor Lewis; p. ej. Luketich 2012, Ann Surg).",
     "structures": [
      {
       "name": "Aorta abdominal",
@@ -3311,7 +3311,7 @@
       "r": 0.004
      },
      {
-      "name": "Ganglio 3 (curvatura menor)",
+      "name": "Ganglio 3a (curvatura menor, ramas de la gástrica izq.)",
       "c": [
        0.026,
        0.012,
@@ -3365,7 +3365,7 @@
     "side": "derecha",
     "fat_thickness_m": 0.024,
     "_mapa": "y = craneocaudal (y=0 opérculo), x = posterior (columna) -> anterior (tráquea/pericardio), z hacia la óptica. APROXIMADO.",
-    "_fuentes": "Estaciones JES: 106recR recurrencial dcha., 107 subcarínica (AJCC 7), 108 paraesofágica media, 110 paraesofágica inferior (AJCC 8L/8U). Conducto torácico entre aorta y ácigos, por detrás del esófago (Gray's Anatomy).",
+    "_fuentes": "Estaciones JES: 106recR recurrencial dcha., 107 subcarínica, 108 paraesofágica torácica media, 110 paraesofágica torácica inferior (JES 11.ª ed., verificado). Conducto torácico entre aorta y ácigos, por detrás del esófago (Gray's Anatomy).",
     "colors": {
      "esofago": [
       0.82,
@@ -3658,7 +3658,7 @@
     "side": "derecha",
     "fat_thickness_m": 0.024,
     "_mapa": "x = medial (AMS/VMS) -> lateral (colon), y = craneal -> caudal (íleon terminal), z hacia la óptica. APROXIMADO.",
-    "_fuentes": "D2 = ganglios pericólicos (2x1) + intermedios (2x2) según JSCCR (Japanese Classification of Colorectal, Appendiceal and Anal Carcinoma, 3.ª ed. inglesa, J Anus Rectum Colon 2019; guías JSCCR 2019/2022, Int J Clin Oncol). D3 (principales 2x3, raíz en VMS/AMS) y CME (Hohenberger 2009) solo como contexto. Cólica derecha ausente en ~40-60 % (APROXIMADO).",
+    "_fuentes": "D2 = ganglios pericólicos (2x1) + intermedios (2x2) según JSCCR (Japanese Classification of Colorectal, Appendiceal and Anal Carcinoma, 3.ª ed. inglesa, J Anus Rectum Colon 2019; guías JSCCR 2019, Int J Clin Oncol 2020;25:1-42). D3 (principales 2x3, raíz en VMS/AMS) y CME (Hohenberger 2009) solo como contexto. Cólica derecha ausente en ~40-60 % (APROXIMADO).",
     "structures": [
      {
       "name": "V. mesentérica superior",
@@ -3867,7 +3867,7 @@
       "r": 0.0035
      },
      {
-      "name": "Ganglio 222 (intermedio cólica media, rama dcha.)",
+      "name": "Ganglio 222-rt (intermedio cólica media, rama dcha.)",
       "c": [
        0.048,
        0.018,
@@ -3898,7 +3898,7 @@
      "Tracciona el pedículo ileocólico y abre el peritoneo por debajo, medial a lateral.",
      "Identifica VMS y AMS (rojo) y el duodeno antes de profundizar.",
      "D2: ganglios pericólicos e intermedios (201, 202) a lo largo de la ileocólica; liga los vasos ileocólicos.",
-     "Cólica derecha (si existe) y rama derecha de la cólica media con sus ganglios intermedios (212, 222).",
+     "Cólica derecha (si existe) y rama derecha de la cólica media con sus ganglios intermedios (212, 222-rt).",
      "Plano de Toldt lateral: protege uréter y vasos gonadales derechos.",
      "D3/CME (ganglios principales en la raíz, VMS) solo si está indicado: no se evalúa en este modo.",
      "Anastomosis ileocólica: modo anastomosis_ileocolica."
@@ -3910,7 +3910,7 @@
     "side": "izquierda",
     "fat_thickness_m": 0.024,
     "_mapa": "x = medial (aorta/AMI) -> lateral (colon descendente), y = craneal (ángulo esplénico) -> caudal (sigma), z hacia la óptica. APROXIMADO.",
-    "_fuentes": "D2 JSCCR = pericólicos (231, 241) + intermedios (232, 242); principales 253 en la raíz de la AMI = D3 (contexto). Nervios hipogástricos por debajo de la bifurcación aórtica (Gray's Anatomy). APROXIMADO.",
+    "_fuentes": "D2 JSCCR = pericólicos (231, 241) + intermedios (232, 242; el 252 del tronco de la AMI también es intermedio y no se modela, simplificación); principales 253 en la raíz de la AMI = D3 (contexto). Nervios hipogástricos por debajo de la bifurcación aórtica (Gray's Anatomy). APROXIMADO.",
     "structures": [
      {
       "name": "Aorta",
