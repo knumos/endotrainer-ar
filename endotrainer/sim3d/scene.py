@@ -57,6 +57,7 @@ class Scene:
             self.structures.append({**s, "pts": np.asarray(s["pts"], float)})
         T = T[keep]; cube = cube[keep]
         # proyectar a la superficie de cada estructura los vertices que quedaron dentro (pared lisa del hueco)
+        proj = np.zeros(len(self.X), bool)
         for st in self.structures:
             P = st["pts"]
             for _ in range(2):
@@ -68,10 +69,14 @@ class Scene:
                 d, q = best; inside = d < st["radius"]
                 dirv = self.X[inside] - q[inside]; L = np.linalg.norm(dirv, axis=1, keepdims=True)
                 dirv = np.where(L > 1e-9, dirv / np.maximum(L, 1e-12), np.array([0, 0, 1.0]))
-                self.X[inside] = q[inside] + dirv * st["radius"]
+                self.X[inside] = q[inside] + dirv * st["radius"]; proj |= inside
         P = self.X[T]; nominal = np.prod(np.asarray(cfg["field_m"]) / np.array([nx, ny])) * cfg["fat_thickness_m"] / nz / 5
         vol = np.abs(np.linalg.det(np.stack([P[:, 1] - P[:, 0], P[:, 2] - P[:, 0], P[:, 3] - P[:, 0]], -1))) / 6
         ok = vol > 0.15 * nominal * 0.75
+        # astillas junto a las capsulas (mallas finas): calidad (6*sqrt2*V/l_rms^3) baja con vertices proyectados
+        E = np.stack([P[:, a] - P[:, b] for a, b in ((0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3))], 1)
+        lrms = np.sqrt((E ** 2).sum(2).mean(1)); qual = 6 * np.sqrt(2) * vol / np.maximum(lrms ** 3, 1e-18)
+        ok &= ~((qual < cfg.get("min_tet_quality", 0.2)) & proj[T].any(1))
         T = T[ok]; cube = cube[ok]
         deg = np.bincount(T.ravel(), minlength=len(self.X))
         ok = (deg[T] >= 2).all(1)          # sin astillas colgando de un solo tet
@@ -105,7 +110,8 @@ class Scene:
         self.mu = E / (2 * (1 + nu)); self.lam = E * nu / ((1 + nu) * (1 - 2 * nu))
         mass = np.zeros(len(self.X))
         np.add.at(mass, self.T.ravel(), np.repeat(rho * self.vol / 4, 4))
-        self.mass = mass
+        # suelo de masa: vertices con muy poco volumen (bordes de hueco/astillas) tenian w ~10x la mediana -> inversiones
+        mass = np.maximum(mass, cfg.get("mass_floor_frac", 0.3) * np.median(mass)); self.mass = mass
         # fijos: capa inferior (adherida a la pared pelvica) y bordes laterales/caudales
         zb = self.X[:, 2] < 1e-9
         edge = (self.X[:, 0] < 1e-9) | (self.X[:, 0] > W - 1e-9) | (self.X[:, 1] < 1e-9) | (self.X[:, 1] > H - 1e-9)

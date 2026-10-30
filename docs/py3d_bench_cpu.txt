@@ -1,0 +1,2 @@
+{"backend":"cpu","preset":"media","tets":18476,"subpasos":14,"sim_ms":35.27,"sim_p95":26.63,"render_ms":28.24,"frame_ms":81.84,"gl":"llvmpipe(LLVM19.1.7,256bits)","build_s":0.5}
+{"backend":"cpu","preset":"media","tets":7680,"subpasos":10,"sim_ms":18.38,"sim_p95":9.99,"render_ms":26.3,"frame_ms":63.76,"gl":"llvmpipe(LLVM19.1.7,256bits)","build_s":0.3}

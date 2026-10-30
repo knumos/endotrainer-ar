@@ -1,0 +1,7 @@
+# Simulador 3D (Python 3.10-3.12; taichi no publica ruedas para 3.13)
+taichi==1.7.4
+moderngl>=5.10
+opencv-contrib-python>=4.8
+numpy>=1.26,<3
+PyYAML>=6.0
+Pillow>=10

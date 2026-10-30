@@ -1,0 +1,179 @@
+{
+ "version": "0.9.0",
+ "fecha": "2026-10-30 20:06",
+ "backend": "cpu",
+ "gl": "llvmpipe (LLVM 19.1.7, 256 bits)",
+ "registro": "AR ArUco (4/4, 0.5 px)",
+ "frame_ms_medio": 63.32,
+ "frame_ms_p95": 74.12,
+ "render_ms_medio": 35.43,
+ "procedimiento": "anastomosis",
+ "anastomosis_3d": {
+  "procedimiento": "anastomosis_3d",
+  "preset": "media",
+  "tets": 7680,
+  "vertices": 2496,
+  "subpasos": 10,
+  "puntos": 5,
+  "plan": 5,
+  "por_punto": [
+   {
+    "n": 1,
+    "profundidad_mm": [
+     2.4,
+     2.4
+    ],
+    "transmural": true,
+    "pared_posterior": false,
+    "borde_mm": [
+     3.9,
+     4.1
+    ],
+    "separacion_mm": null,
+    "desviacion_mm": 0.4,
+    "tension_N": 1.875,
+    "tension": "tensa"
+   },
+   {
+    "n": 2,
+    "profundidad_mm": [
+     2.4,
+     2.4
+    ],
+    "transmural": true,
+    "pared_posterior": false,
+    "borde_mm": [
+     3.9,
+     4.2
+    ],
+    "separacion_mm": 5.2,
+    "desviacion_mm": 0.6,
+    "tension_N": 0.96,
+    "tension": "adecuada"
+   },
+   {
+    "n": 3,
+    "profundidad_mm": [
+     2.4,
+     2.4
+    ],
+    "transmural": true,
+    "pared_posterior": false,
+    "borde_mm": [
+     3.9,
+     4.2
+    ],
+    "separacion_mm": 5.5,
+    "desviacion_mm": 0.8,
+    "tension_N": 0.709,
+    "tension": "adecuada"
+   },
+   {
+    "n": 4,
+    "profundidad_mm": [
+     2.4,
+     2.4
+    ],
+    "transmural": true,
+    "pared_posterior": false,
+    "borde_mm": [
+     3.9,
+     4.2
+    ],
+    "separacion_mm": 5.8,
+    "desviacion_mm": 1.0,
+    "tension_N": 2.555,
+    "tension": "tensa"
+   },
+   {
+    "n": 5,
+    "profundidad_mm": [
+     2.4,
+     2.4
+    ],
+    "transmural": true,
+    "pared_posterior": false,
+    "borde_mm": [
+     3.9,
+     4.2
+    ],
+    "separacion_mm": 6.1,
+    "desviacion_mm": 1.5,
+    "tension_N": 0.64,
+    "tension": "adecuada"
+   }
+  ],
+  "tension_final_N": 0.561,
+  "tension_max_N": 2.555,
+  "aposicion_mm": 7.92,
+  "separacion_cv": 0.059,
+  "segmento": "delgado",
+  "pared_mm": 2.0,
+  "borde_mesenterico_cerrado": true,
+  "hilo_roto": false,
+  "superficiales": 0,
+  "pared_posterior": 0,
+  "cortes_por_tension": 0,
+  "cabo_equivocado": 0,
+  "sim_ms_medio": 9.0,
+  "sim_ms_p95": 10.19,
+  "eventos": [
+   {
+    "t": 2.08,
+    "tipo": "punto",
+    "n": 1,
+    "transmural": true,
+    "borde_mm": [
+     3.9,
+     4.1
+    ],
+    "desviacion_mm": 0.4
+   },
+   {
+    "t": 5.07,
+    "tipo": "punto",
+    "n": 2,
+    "transmural": true,
+    "borde_mm": [
+     3.9,
+     4.2
+    ],
+    "desviacion_mm": 0.6
+   },
+   {
+    "t": 8.05,
+    "tipo": "punto",
+    "n": 3,
+    "transmural": true,
+    "borde_mm": [
+     3.9,
+     4.2
+    ],
+    "desviacion_mm": 0.8
+   },
+   {
+    "t": 11.03,
+    "tipo": "punto",
+    "n": 4,
+    "transmural": true,
+    "borde_mm": [
+     3.9,
+     4.2
+    ],
+    "desviacion_mm": 1.0
+   },
+   {
+    "t": 14.02,
+    "tipo": "punto",
+    "n": 5,
+    "transmural": true,
+    "borde_mm": [
+     3.9,
+     4.2
+    ],
+    "desviacion_mm": 1.5
+   }
+  ]
+ },
+ "_nota": "Métricas de entrenamiento APROXIMADAS; no validadas clínicamente."
+}

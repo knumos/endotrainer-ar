@@ -16,6 +16,16 @@ pip install -r requirements.txt
 
 La version modular parte de la geometria del original y la mejora (ver Changelog). El original no se modifica. `docs/legacy_rebuild_prototype.py` es una reconstruccion previa que se conserva solo como referencia.
 
+## Simulador 3D (v0.9, recomendado) — `main3d.py`
+Tejido volumetrico XPBD neo-Hookeano en GPU (Taichi: CUDA → Vulkan → CPU), render OpenGL y registro AR con la hoja ArUco. El 2D (`main.py`, web) sigue como respaldo.
+- Windows + NVIDIA: doble clic en `run3d_windows.bat` (crea `.venv3d` con Python 3.10-3.12, comprueba `nvidia-smi`). `run3d_windows.bat --check` diagnostica GPU/OpenGL; `run3d_windows.bat anastomosis` abre la anastomosis. Driver NVIDIA reciente; no hace falta instalar el CUDA Toolkit (Taichi trae su runtime).
+- Linux/macOS: `./run3d.sh [pelvis|anastomosis]`. Manual: `pip install -r requirements-3d.txt`.
+- Procedimientos (`--proc`): `pelvis` = linfadenectomia pelvica + diseccion (lado configurable); `anastomosis` = sutura manual termino-terminal de intestino delgado (pared 2 mm; colon 2,5 mm en `segments`).
+- Opciones: `--test` (sin camara), `--virtual` (sin ArUco), `--preset test|baja|media|alta|ultra`, `--demo DIR`, `--bench`, `--sheet DIR` (hoja ArUco PNG+PDF).
+- Controles: clic izq = pinza izquierda (mantener = cerrar), `t` = cambia la mano del raton (izquierda/derecha), `m` = espejo, `v` = AR/virtual, `[` `]` optica 30°, `,` `.` horizonte, `+` `-` avance, `o` opacidad, `r` reset, `j` informe, `q` salir.
+- Anastomosis: la mano izquierda (porta) clava la aguja en la serosa a 3-5 mm del borde y la mantiene hasta atravesar la pared (cabo A y luego B); la mano derecha toma el hilo y tensa. El HUD muestra tension (N), aposicion, borde mesenterico (zona de riesgo de fuga), profundidad y alertas (punto superficial, pared posterior, tension excesiva/corte, cabo equivocado).
+- Pruebas 3D: `.venv3d/bin/python -m unittest tests.test_sim3d` (se omiten sin taichi). Fuentes: `docs/REFERENCES.md`.
+
 ## Version web (iPad y escritorio) — `web/index.html`
 Una sola pagina autocontenida (sin dependencias ni internet): mismos modos 1-6, pasos, leyenda, alertas, choque, bisel 30°/horizonte, opacidad, tracking de dos manos, diseccion con el dedo y resumen de sesion descargable (JSON + PNG). Se dibuja con la misma geometria que Python (comprobado por tests).
 
@@ -134,6 +144,10 @@ Verde = trayectoria / zona segura · Amarillo = objetivos (puntos, estaciones, m
 La anatomia es **esquematica y aproximada** (posiciones, trayectos y grosores elegidos para la practica en box-trainer, no anatomia real ni a escala). Revisar: relaciones de ureter / vasos iliacos / nervio obturador en el modo pelvico y el 6; posiciones de AP, bronquio, recurrente y frenico en VATS; arco no-go de pared anterior en TAMIS; textos de los pasos.
 
 ## Changelog
+### 0.9.0 (hito 1, 3D)
+- Simulador 3D GPU: linfadenectomia pelvica + diseccion y anastomosis intestinal 3D (pared por segmento, borde mesenterico, hilo con tension, desgarro 6 N APROX., rotura de hilo 12,3 N USP).
+- Revision R2 aplicada (d6aaa39); ganglio obturador 1 separado del nervio, AP separada del bronquio (VATS), filtro de calidad de tetraedros + suelo de masa (0 inversiones finales en alta/media/ultra).
+- Lanzadores Windows/Linux, requirements-3d.txt, pruebas 3D.
 ### 0.7.0
 - Seguimiento del hilo de sutura en el modo 1 (Python + Web): puntos hechos, centrado, espaciado, tension visual; paridad de informes.
 ### 0.6.0

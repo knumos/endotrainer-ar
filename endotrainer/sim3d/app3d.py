@@ -65,13 +65,18 @@ def shared_ascii(s):
 
 
 class Sim3D:
-    def __init__(self, w=1280, h=720, preset="auto", backend_name=None, local_cfg=None, calib=None, verbose=True):
+    def __init__(self, w=1280, h=720, preset="auto", backend_name=None, local_cfg=None, calib=None, verbose=True, procedure="pelvis"):
         self.c = cfg3d(); local_cfg = local_cfg or {}
         self.active = backend.init([backend_name] if backend_name else self.c["backend_order"], verbose=verbose)
         from .tissue import Tissue3D
         from .render_gl import LapRenderer
         self.preset = choose_preset(self.active, preset)
-        self.tissue = Tissue3D(self.c, self.preset)
+        self.procedure = procedure
+        if procedure == "anastomosis":
+            from .bowel import Anastomosis3D
+            self.tissue = Anastomosis3D(self.c, self.preset)
+        else:   # "pelvis": linfadenectomia pelvica + diseccion (procedimiento unico)
+            self.tissue = Tissue3D(self.c, self.preset)
         self.max_sub = self.tissue.substeps
         self.w, self.h = w, h
         self.renderer = LapRenderer(self.tissue, w, h, self.c, self.c["colors"])
@@ -139,6 +144,8 @@ class Sim3D:
                 # agarrando: el rayo se corta con el plano del agarre (evita realimentacion con el tejido levantado)
                 s_ = (g["anchor"][2] - o[2]) / d[2]
                 p = o + s_ * d if s_ > 0 else g["anchor"].copy()
+            elif hasattr(self.tissue, "tool_from_ray"):
+                p = self.tissue.tool_from_ray(hand, o, d)
             else:
                 p = self.tissue.surface_point(o, d)
             if p is None:
@@ -171,23 +178,30 @@ class Sim3D:
             T.substeps += 1; self._fast = 0
 
     def _hud(self, out, tools):
-        T = self.tissue; r = T.report
+        T = self.tissue
         worst = None
         for hand, (lvl, name, dist) in T.alert_levels.items():
             if lvl and (worst is None or lvl > worst[0]):
                 worst = (lvl, name, dist)
         side = "IZQUIERDO (espejo)" if self.mirror else "DERECHO"
-        lines = [f"Endotrainer 3D v{__version__}  ·  lado {side}  ·  {self.active.upper()}  ·  {T.scene.preset} {T.scene.n_tets} tets  ·  {T.substeps} subpasos",
-                 f"Pose: {self.last_pose_src}",
+        head = [f"Endotrainer 3D v{__version__}  ·  {self.active.upper()}  ·  {T.scene.preset} {T.scene.n_tets} tets  ·  {T.substeps} subpasos",
+                f"Pose: {self.last_pose_src}"]
+        if hasattr(T, "hud_lines"):
+            lines = head + T.hud_lines() + [f"sim {np.mean(T.sim_ms[-30:]):.1f} ms  ·  render {np.mean(self.render_ms[-30:] or [0]):.1f} ms"]
+        else:
+            lines = head[:1] + [f"Linfadenectomía pélvica + disección · lado {side}"] + head[1:] + [
                  f"Grasa retirada {T.cleared_pct():.0f}%  ·  agarres {T.grasps}  ·  desgarros {T.tears}  ·  energía {T.cautery_s:.1f}s",
                  "Ganglios: " + ", ".join(f"{nd['name'].replace('Ganglio ', '')} {100 * T.node_exposure(i):.0f}%" for i, nd in enumerate(self.c["nodes"])),
                  f"sim {np.mean(T.sim_ms[-30:]):.1f} ms  ·  render {np.mean(self.render_ms[-30:] or [0]):.1f} ms"]
         for hand, tl in tools.items():
             lines.append(f"{hand}: {tl['jaw'] or '?'}{' + ENERGÍA' if tl['cautery'] else ''}" + (" · AGARRANDO" if hand in T.grab else ""))
-        if worst:
+        if worst and not hasattr(T, "hud_lines"):
             lines.append(f"{'PELIGRO' if worst[0] == 2 else 'Cerca'}: {worst[1]} a {worst[2] * 1000:.1f} mm")
         if self.show_help:
-            lines.append("Ratón: izq.=cerrar pinza · der.=energía · rueda=tracción · espacio=pedal")
+            if hasattr(T, "hud_lines"):
+                lines.append("Porta (mano izq.): mantener clic sobre el punto = clavar · soltar = sacar · t = cambiar a pinza dcha. (clic = tirar del hilo)")
+            else:
+                lines.append("Ratón: izq.=cerrar pinza · der.=energía · rueda=tracción · espacio=pedal")
             lines.append("v AR/virtual · [ ] óptica 30° · , . horizonte · +/- avance · o opacidad · m espejo · r reset · j informe · q salir")
         self.hud.draw(out, lines, T.banner, worst)
 
@@ -196,7 +210,8 @@ class Sim3D:
         return {"version": __version__, "fecha": datetime.now().strftime("%Y-%m-%d %H:%M"), "backend": self.active,
                 "gl": self.renderer.info, "registro": self.last_pose_src, "frame_ms_medio": round(float(fm.mean()), 2),
                 "frame_ms_p95": round(float(np.percentile(fm, 95)), 2), "render_ms_medio": round(float(rm.mean()), 2),
-                "diseccion_3d": self.tissue.report(), "_nota": "Métricas de entrenamiento APROXIMADAS; no validadas clínicamente."}
+                "procedimiento": self.procedure,
+                ("anastomosis_3d" if self.procedure == "anastomosis" else "diseccion_3d"): self.tissue.report(), "_nota": "Métricas de entrenamiento APROXIMADAS; no validadas clínicamente."}
 
 
 # ---------------------------------------------------------------------- demo/sintetico
@@ -263,27 +278,76 @@ def run_demo(outdir, w=1280, h=720, preset="auto", backend_name=None, save=True,
     return sim, rep, shots
 
 
-def bench(preset="auto", backend_name=None, frames=180, w=1280, h=720):
-    sim = Sim3D(w, h, preset, backend_name, verbose=False)
+def run_demo_anastomosis(outdir, w=1280, h=720, preset="auto", backend_name=None, save=True, verbose=True):
+    """Guion determinista de anastomosis: 5 puntos A->B segun el plan, tirando del hilo tras cada punto
+    (el 4.o con tension excesiva para mostrar el aviso). Capturas + informe JSON."""
+    from .ar import make_sheet
+    os.makedirs(outdir, exist_ok=True)
+    sim = Sim3D(w, h, preset, backend_name, verbose=verbose, procedure="anastomosis")
+    sheet = make_sheet(sim.c, os.path.join(outdir, "_sheet.png"), dpi=100)
+    R0, t0 = VirtualScope(sim.c).pose()
+    proj = lambda p: (sim.K @ (R0 @ np.asarray(p) + t0))[:2] / (sim.K @ (R0 @ np.asarray(p) + t0))[2]
+    shots = {}; now = 0.0; dt = 1 / 60; T = sim.tissue
+    def run(n, px, jaw, tag=None, move=None, hand="izquierda"):
+        nonlocal now
+        img = None
+        for i in range(n):
+            raw = synthetic_box_frame(sim, R0, t0, w, h, sheet)
+            img = sim.frame(raw, now, {hand: px if move is None else move(i)}, {hand: jaw})
+            now += dt
+        if tag:
+            shots[tag] = img
+            if save:
+                cv2.imwrite(os.path.join(outdir, f"py3d_anast_{tag}.png"), img)
+    ac = sim.c["anastomosis"]
+    run(20, proj(T.plan[0]["A"]), OPEN, tag="1_inicio")
+    for k, pl in enumerate(T.plan):
+        for q in ("A", "B"):
+            px = proj(pl[q]); run(3, px, OPEN)
+            run(int(ac["demo_drive_s"] * 60), px, CLOSED, tag="2_aguja" if (k, q) == (0, "A") else None)
+            run(3, px, OPEN)
+            if os.environ.get("ENDO_DEBUG"): print("DBG", k, q, len(T.anchors), getattr(T, "banner", None))
+        # tirar del hilo: la pinza sujeta el hilo en el aire y se aleja del ultimo anclaje lo justo para la tension objetivo
+        last = T._anchor_pos(T.anchors[-1]); cam = R0[2]; u = np.array([0.35, -0.45, 0.82])
+        u = u - (u @ cam) * cam; u /= np.linalg.norm(u)      # en el plano frente a la optica (plano de traccion)
+        L_in = T._path_len(include_tail=False); L0 = T.rest_len + ac["slack_m"]
+        target_N = ac["demo_pull_N"][k]
+        dist = L0 * (1 + target_N / ac["EA_N"]) - L_in + 0.0005
+        a3 = last + u * 0.006; b3 = last + u * max(dist, 0.006)
+        run(3, proj(a3), OPEN, hand="derecha")
+        run(45, None, CLOSED, move=lambda i, a3=a3, b3=b3: proj(a3 + (b3 - a3) * min(1.0, i / 30)),
+            tag="3_tension" if k == 1 else ("4_exceso" if k == 3 else None), hand="derecha")
+        run(20, None, CLOSED, move=lambda i, b3=b3: proj(b3), hand="derecha")
+        run(3, proj(b3), OPEN, hand="derecha")
+    run(30, proj([ac["center"][0], ac["center"][1], ac["air_z"]]), OPEN, tag="5_final")
+    rep = sim.report()
+    if save:
+        with open(os.path.join(outdir, "py3d_anast_report.json"), "w", encoding="utf-8") as f:
+            json.dump(rep, f, indent=1, ensure_ascii=False, default=float)
+    return sim, rep, shots
+
+
+def bench(preset="auto", backend_name=None, frames=180, w=1280, h=720, procedure="pelvis"):
+    sim = Sim3D(w, h, preset, backend_name, verbose=False, procedure=procedure)
     sim.max_sub = sim.tissue.substeps   # sin adaptacion durante la medida
     sim._adapt = lambda: None
     R0, t0 = sim.scope.pose(); raw = synthetic_box_frame(sim, R0, t0, w, h)
     for i in range(frames):
         sim.frame(raw, i / 60)
-    r = sim.report(); d = r["diseccion_3d"]
+    r = sim.report(); d = r["anastomosis_3d" if procedure == "anastomosis" else "diseccion_3d"]
     return {"backend": sim.active, "preset": sim.preset, "tets": d["tets"], "subpasos": d["subpasos"],
             "sim_ms": d["sim_ms_medio"], "sim_p95": d["sim_ms_p95"], "render_ms": r["render_ms_medio"],
             "frame_ms": r["frame_ms_medio"], "gl": r["gl"], "build_s": round(sim.tissue.build_s, 1)}
 
 
 # ---------------------------------------------------------------------- bucle en vivo
-def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_name=None, calib_path=None, virtual=False):
+def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_name=None, calib_path=None, virtual=False, procedure="pelvis"):
     from endotrainer.core.camera import Camera
     cc = local_cfg.get("camera", {})
     w, h = cc.get("width", 1280), cc.get("height", 720)
     cam = Camera(cc.get("index", 0) if camera_index is None else camera_index, w, h, cc.get("fps", 30), cc.get("backend", "auto"), test)
     calib = json.load(open(calib_path)) if calib_path and os.path.exists(calib_path) else None
-    sim = Sim3D(w, h, preset, backend_name, local_cfg, calib)
+    sim = Sim3D(w, h, preset, backend_name, local_cfg, calib, procedure=procedure)
     if virtual:
         sim.mode = "virtual"
     from endotrainer.tracking.color_marker import DEFAULT_MARKERS
@@ -327,6 +391,7 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
         elif kc == ord('-'): sim.scope.advance = max(-0.03, sim.scope.advance - 0.004)
         elif kc == ord('o'): sim.opacity = 0.75 if sim.opacity > 0.9 else 0.97
         elif kc == ord('m'): sim.mirror = not sim.mirror
+        elif kc == ord('t'): m["hand"] = "derecha" if m["hand"] == "izquierda" else "izquierda"   # porta <-> pinza del hilo
         elif kc == ord('h'): sim.show_help = not sim.show_help
         elif kc == ord('r'): sim.tissue.reset(); sim.t_start = None
         elif kc == ord('s'):

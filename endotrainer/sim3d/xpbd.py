@@ -14,14 +14,19 @@ class XPBDSolver:
         self.scene, self.cfg = scene, cfg
         n, m = len(scene.X), scene.n_tets
         self.n, self.m = n, m
+        # variante 'rest-stable' (C_D = ||F|| - sqrt3, C_H = J - 1): sin deriva en reposo con pocas iteraciones (tubos rigidos)
+        self.rs = bool(getattr(scene, "rest_stable", False))
         self.x = ti.Vector.field(3, ti.f32, n); self.xp = ti.Vector.field(3, ti.f32, n)
         self.v = ti.Vector.field(3, ti.f32, n); self.x0 = ti.Vector.field(3, ti.f32, n)
         self.w = ti.field(ti.f32, n); self.w0 = ti.field(ti.f32, n)
         self.grab = ti.field(ti.i32, n); self.goff = ti.Vector.field(3, ti.f32, n)
+        self.push = ti.Vector.field(3, ti.f32, n)
+        self.home = ti.field(ti.f32, n)   # atraccion suave a la forma de reposo por subpaso (soporte de mesenterio/puntos de apoyo)
+        self.home.from_numpy(np.asarray(getattr(scene, "home_k", np.zeros(n)), np.float32))   # desplazamiento externo por subpaso (p.ej. tension del hilo)
         self.tet = ti.Vector.field(4, ti.i32, m); self.Dmi = ti.Matrix.field(3, 3, ti.f32, m)
         self.vol = ti.field(ti.f32, m); self.mu = ti.field(ti.f32, m); self.lam = ti.field(ti.f32, m)
         self.active = ti.field(ti.i32, m); self.stretch = ti.field(ti.f32, m)
-        segs = []
+        segs = [((-9.0, -9.0, -9.0), (-9.0, -9.0, -8.9), 1e-5)]   # segmento ficticio: campo nunca vacio
         for st in scene.structures:
             for i in range(len(st["pts"]) - 1):
                 segs.append((st["pts"][i], st["pts"][i + 1], st["radius"]))
@@ -44,7 +49,7 @@ class XPBDSolver:
 
     def reset(self):
         self.x.copy_from(self.x0); self.xp.copy_from(self.x0); self.v.fill(0)
-        self.w.copy_from(self.w0); self.grab.fill(0); self.goff.fill(0)
+        self.w.copy_from(self.w0); self.grab.fill(0); self.goff.fill(0); self.push.fill(0)
         self.active.fill(1); self.stretch.fill(1.0)
         self.tip.fill(-10.0); self.tip_prev.fill(-10.0); self.tip_r.fill(0.0)
 
@@ -75,12 +80,12 @@ class XPBDSolver:
             C = 0.0; dF = ti.Matrix.zero(ti.f32, 3, 3); alpha = 0.0
             if ti.static(c == 0):
                 r = ti.sqrt((F.transpose() @ F).trace())
-                C = r; dF = F / ti.max(r, 1e-6); alpha = 1.0 / (self.mu[t] * V * dt2)
+                C = r - (1.7320508 if ti.static(self.rs) else 0.0); dF = F / ti.max(r, 1e-6); alpha = 1.0 / (self.mu[t] * V * dt2)
                 self.stretch[t] = r / 1.7320508
             else:
                 f0 = ti.Vector([F[0, 0], F[1, 0], F[2, 0]]); f1 = ti.Vector([F[0, 1], F[1, 1], F[2, 1]])
                 f2 = ti.Vector([F[0, 2], F[1, 2], F[2, 2]])
-                C = F.determinant() - 1.0 - self.mu[t] / self.lam[t]
+                C = F.determinant() - 1.0 - (0.0 if ti.static(self.rs) else self.mu[t] / self.lam[t])
                 dF = ti.Matrix.cols([f1.cross(f2), f2.cross(f0), f0.cross(f1)])
                 alpha = 1.0 / (self.lam[t] * V * dt2)
             H = dF @ Dmi.transpose()
@@ -107,7 +112,8 @@ class XPBDSolver:
     def _collide_update(self, dt: ti.f32):
         for i in range(self.n):
             if self.w[i] > 0 and self.grab[i] == 0:
-                p = self.x[i]
+                p = self.x[i] + self.push[i]
+                p += (self.x0[i] - p) * self.home[i]
                 for s in range(self.ns):
                     a, b = self.sa[s], self.sb[s]
                     ab = b - a
@@ -123,7 +129,7 @@ class XPBDSolver:
                 if p[2] < 0.0:
                     p[2] = 0.0
                 self.x[i] = p
-                self.v[i] = (self.x[i] - self.xp[i]) / dt
+                self.v[i] = (self.x[i] - self.push[i] - self.xp[i]) / dt   # el empuje del hilo es cuasi-estatico: no inyecta inercia
             else:
                 self.v[i] = ti.Vector([0.0, 0.0, 0.0])
 

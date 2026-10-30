@@ -198,6 +198,9 @@ class LapRenderer:
         np.add.at(cnt, tissue.scene.T.ravel(), 1)
         nodew = np.clip(nodew / np.maximum(cnt, 1) * 1.6, 0, 1)[:, None]
         self.vcol = (self.fat_col * (1 - nodew) + self.node_col * nodew).astype(np.float32)
+        if hasattr(tissue, "vertex_colors"):          # otros procedimientos (p.ej. anastomosis) aportan su color
+            self.vcol = np.asarray(tissue.vertex_colors(), np.float32)
+        self.proc_tex = float(getattr(tissue, "procedural", 1.0))
         self.b_pos = ctx.buffer(reserve=n * 12); self.b_nrm = ctx.buffer(reserve=n * 12)
         self.b_col = ctx.buffer(self.vcol.tobytes()); self.b_bld = ctx.buffer(reserve=n * 4)
         self.b_idx = None; self._topo = -1; self.vao_t = None
@@ -260,14 +263,15 @@ class LapRenderer:
             self._topo = t.topo
         self.b_pos.write(x.tobytes()); self.b_nrm.write(vertex_normals(x, F).tobytes())
         self.b_bld.write(t.bleed_weights(x, now).astype(np.float32).tobytes())
-        _u(pm, "rough", self.rc["spec_rough"]); _u(pm, "wet", 1.0); _u(pm, "procedural", 1.0); _u(pm, "alpha", opacity)
+        _u(pm, "rough", self.rc["spec_rough"]); _u(pm, "wet", 1.0); _u(pm, "procedural", self.proc_tex); _u(pm, "alpha", opacity)
         if opacity < 0.999:
             ctx.enable(self.mgl.BLEND); ctx.blend_func = self.mgl.SRC_ALPHA, self.mgl.ONE_MINUS_SRC_ALPHA
         if len(F):
             self.vao_t.render()
         ctx.disable(self.mgl.BLEND)
         _u(pm, "procedural", 0.0); _u(pm, "alpha", 1.0); _u(pm, "rough", 0.25); _u(pm, "wet", 1.6)
-        for V_, N_, C_, F_ in self._tool_meshes(tools):
+        extra = t.extra_meshes() if hasattr(t, "extra_meshes") else []
+        for V_, N_, C_, F_ in list(self._tool_meshes(tools)) + list(extra):
             vao = self._mesh_vao(V_, N_, C_, np.zeros(len(V_), np.float32), F_); vao.render(); vao.release()
         # humo
         sm = t.smoke

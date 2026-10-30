@@ -1,0 +1,58 @@
+{
+ "version": "0.9.0",
+ "fecha": "2026-10-30 20:09",
+ "backend": "cpu",
+ "gl": "llvmpipe (LLVM 19.1.7, 256 bits)",
+ "registro": "AR ArUco (4/4, 0.5 px)",
+ "frame_ms_medio": 77.35,
+ "frame_ms_p95": 123.89,
+ "render_ms_medio": 38.43,
+ "procedimiento": "pelvis",
+ "diseccion_3d": {
+  "preset": "media",
+  "tets": 18476,
+  "vertices": 5201,
+  "subpasos": 10,
+  "agarres": 1,
+  "desgarros": 1,
+  "desgarros_junto_a_critica": 0,
+  "energia_cerca_critica": 0,
+  "invasiones_zona_critica": 0,
+  "contactos_estructura": 0,
+  "estiramiento_max": 2.466,
+  "grasa_retirada_pct": 2.1,
+  "tiempo_energia_s": 1.7,
+  "sangrados": 1,
+  "sangrados_coagulados": 1,
+  "ganglios_expuestos": {
+   "Ganglio obturador 2": 7.8
+  },
+  "exposicion_ganglios": {
+   "Ganglio obturador 1": 0.08,
+   "Ganglio obturador 2": 0.62,
+   "Ganglio iliaco ext.": 0.0
+  },
+  "sim_ms_medio": 18.76,
+  "sim_ms_p95": 21.1,
+  "eventos": [
+   {
+    "t": 1.03,
+    "tipo": "desgarro",
+    "estiramiento": 2.47,
+    "estructura_cercana": "Ureter",
+    "dist_estructura_mm": 13.1,
+    "cerca_estructura_critica": false
+   },
+   {
+    "t": 7.78,
+    "tipo": "ganglio_expuesto",
+    "ganglio": "Ganglio obturador 2"
+   },
+   {
+    "t": 9.02,
+    "tipo": "coagulacion"
+   }
+  ]
+ },
+ "_nota": "Métricas de entrenamiento APROXIMADAS; no validadas clínicamente."
+}
