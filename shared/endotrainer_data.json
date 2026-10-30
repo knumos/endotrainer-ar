@@ -2427,8 +2427,8 @@
     "enabled": true
    },
    "thread_break_N": 12.3,
-   "pullthrough_N": 6.0,
-   "_fuentes_fuerzas": "thread_break_N = minimo medio de traccion con nudo USP <881> para 3-0 sintetico absorbible (12,3 N; no absorbible clase I 9,41 N; 4-0: 7,55 / 5,88 N). pullthrough_N 6 N y cheese_N 3 N: desgarro de pared por punto, NO verificado numericamente en la literatura localizada (APROXIMADO). Ver docs/REFERENCES.md.",
+   "pullthrough_N": 4.6,
+   "_fuentes_fuerzas": "thread_break_N = minimo medio de traccion con nudo USP <881> para 3-0 sintetico absorbible (12,3 N). pullthrough_N 4,6 N = fuerza media de desgarro por un punto en intestino delgado humano (4,62 +/- 1,40 N, 803 ensayos, 35 especimenes; sin efecto de material ni calibre; J Biomech Eng 2023, doi:10.1115/1.4063951) - VERIFICADO para delgado; en colon/recto se reutiliza (APROXIMADO). cheese_N 3 N (inicio del corte, ~0,65 x desgarro) APROXIMADO. Ver docs/REFERENCES.md.",
    "demo_pull_N": [
     0.8,
     1.0,
@@ -2966,7 +2966,7 @@
       1.0,
       0.9
      ],
-     "_fuentes": "PDS/Prolene 3-0 doble aguja, continua, pared posterior primero (Gonzalez-Rivas 2016; Bolufer 2020). pullthrough 8 N APROXIMADO, no verificado.",
+     "_fuentes": "PDS/Prolene 3-0 doble aguja, continua, pared posterior primero (Gonzalez-Rivas 2016; Bolufer 2020). pullthrough 8 N por punto APROXIMADO: no hay dato publicado por punto en bronquio; solo resistencia global de anastomosis traqueal (cadaver humano 161-180 N, Laryngoscope 2010 doi:10.1002/lary.20908; canino 103-136 N, Vet Surg 2006 PMID 16635008), con fallo por desgarro del punto.",
      "gap_m": 0.004,
      "colors": {
       "_nota": "Bronquio: anillos de cartilago blanquecinos (anterior/lateral), pared membranosa posterior rosada, mucosa respiratoria palida.",

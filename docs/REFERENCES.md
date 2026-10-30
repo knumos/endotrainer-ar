@@ -16,7 +16,9 @@ No se incluye ningun video ni imagen con copyright en el entregable; las referen
 - Arrancamiento en submucosa intestinal (SIS) con sutura 1-0: ~12 N (Kubricht et al., J Urol 2001).
 - Grosor de pared: delgado ~2 mm, colon ~2,5 mm (valores de ecografia/TC habituales; APROXIMADO).
 
-**Decision:** desgarro del tejido (`pullthrough_N`) = 6 N, APROXIMADO y **no verificado numericamente** (no hay dato publicado directo para 3-0/4-0 en asa delgada humana); rotura del hilo = 12,3 N (minimo USP 3-0 absorbible), de modo que el tejido cede antes que el hilo, como en la practica.
+**Decision (v1.2.0):** desgarro del tejido por punto (`pullthrough_N`) = **4,6 N, VERIFICADO** para intestino delgado humano: 4,62 +/- 1,40 N (803 ensayos en 35 especimenes; sin efecto significativo de material, calibre, orientacion, edad, sexo ni IMC) - *Characterizing the Suture Pullout Force for Human Small Bowel*, J Biomech Eng 2023, doi:10.1115/1.4063951 (PMID 37916891). Normalizado por bocado: 1,78 +/- 0,69 N/mm axial y 2,05 +/- 0,64 N/mm transversal (cadaver, resumen en J Am Coll Surg, doi:10.1097/01.xcs.0000895924.72215.29). Colon y recto reutilizan 4,6 N (APROXIMADO, sin dato humano localizado). `cheese_N` 3 N APROXIMADO. Rotura del hilo = 12,3 N (minimo USP 3-0 absorbible): el tejido cede antes que el hilo.
+
+**Bronquio (uniportal):** sin dato publicado por punto; 8 N APROXIMADO. Referencias de orden de magnitud (construccion completa, fallo por desgarro del punto): anastomosis traqueal humana de cadaver 161,5 N (PDS 3-0) y 179,9 N (Vicryl 3-0), Laryngoscope 2010, doi:10.1002/lary.20908; canina 102,6 N (puntos sueltos) y 135,5 N (continua), Vet Surg 2006, PMID 16635008; con puntos de refuerzo cartilaginosos 297 vs 173 N, PMID 22527049.
 
 ## Hito 2 (v1.0.0)
 ### VATS izquierda (linfadenectomia 4L, 7, 10L)
