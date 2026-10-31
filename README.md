@@ -152,6 +152,9 @@ Verde = trayectoria / zona segura · Amarillo = objetivos (puntos, estaciones, m
 La anatomia es **esquematica y aproximada** (posiciones, trayectos y grosores elegidos para la practica en box-trainer, no anatomia real ni a escala). Revisar (1.3.0): estaciones JES y JSCCR, variabilidad de la cólica derecha, holgura tráquea/recurrente, trayecto del conducto torácico, nivel de ligadura de la VMI, nervios hipogástricos. Revisar: relaciones de ureter / vasos iliacos / nervio obturador en el modo pelvico y el 6; posiciones de AP, bronquio, recurrente y frenico en VATS; arco no-go de pared anterior en TAMIS; textos de los pasos.
 
 ## Changelog
+### 1.3.8 (hotfix de memoria GPU)
+- Render 3D: se liberan los buffers de las mallas temporales (instrumentos y extras) en cada frame; antes se perdían ~40 kB/frame (~4 GB/hora a 30 fps). Test de regresión `tests/test_render_buffers.py`.
+
 ### 1.3.7 (hotfix de física)
 - Agarre 3D: el tejido agarrado ya no salta a la otra pinza cuando entra la segunda mano en el campo (ranura estable por mano).
 - Calidad adaptativa: alta/ultra no bajan de ceil(0,7 x subpasos nominales) (antes hasta 10 subpasos, con cientos de tetraedros invertidos).
