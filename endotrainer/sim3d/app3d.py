@@ -157,6 +157,15 @@ def shared_ascii(s):
 
 
 PORT_REARM_S = 0.1   # APROXIMADO: tiempo sin contacto para contar un nuevo choque de ejes
+# Suelo de la calidad adaptativa relativo a los subpasos nominales del preset. APROXIMADO (medido en CPU 2026-10-31,
+# pelvis/ivor_toracica/TAMIS, reposo): bajar ultra (24) a 14/12/10 subpasos deja 13-15/144-165/403-503 tets invertidos
+# mientras dura la degradacion; alta (20) a 12/10 deja 2-6/13-48. Con >= 16 (ultra) y >= 14 (alta): 0 invertidos.
+ADAPT_MIN_FRAC = 0.7
+
+
+def adapt_floor(nominal, min_substeps, frac=ADAPT_MIN_FRAC):
+    """Minimo de subpasos al que puede bajar _adapt: el mayor de min_substeps (global) y ceil(frac * nominal)."""
+    return max(int(min_substeps), int(math.ceil(float(frac) * int(nominal))))
 
 
 class Sim3D:
@@ -333,8 +342,9 @@ class Sim3D:
         ms = self.tissue.sim_ms[-1]; b = self.c["budget_sim_ms"]; T = self.tissue
         self._slow = self._slow + 1 if ms > b else 0
         self._fast = self._fast + 1 if ms < 0.6 * b else 0
-        if self._slow >= 20 and T.substeps > self.c["min_substeps"]:
-            T.substeps -= 2; self._slow = 0
+        floor = adapt_floor(self.max_sub, self.c["min_substeps"], self.c.get("min_substeps_frac", ADAPT_MIN_FRAC))
+        if self._slow >= 20 and T.substeps > floor:   # alta/ultra: no bajar a min_substeps (tets invertidos)
+            T.substeps = max(floor, T.substeps - 2); self._slow = 0
         elif self._fast >= 120 and T.substeps < self.max_sub:
             T.substeps += 1; self._fast = 0
 
