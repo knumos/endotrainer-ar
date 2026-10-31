@@ -152,6 +152,14 @@ Verde = trayectoria / zona segura · Amarillo = objetivos (puntos, estaciones, m
 La anatomia es **esquematica y aproximada** (posiciones, trayectos y grosores elegidos para la practica en box-trainer, no anatomia real ni a escala). Revisar (1.3.0): estaciones JES y JSCCR, variabilidad de la cólica derecha, holgura tráquea/recurrente, trayecto del conducto torácico, nivel de ligadura de la VMI, nervios hipogástricos. Revisar: relaciones de ureter / vasos iliacos / nervio obturador en el modo pelvico y el 6; posiciones de AP, bronquio, recurrente y frenico en VATS; arco no-go de pared anterior en TAMIS; textos de los pasos.
 
 ## Changelog
+### 1.3.4 (revisión anatómica R4)
+
+- **Ivor Lewis torácico:** el vago derecho pasa por debajo del hilio a la cara posterolateral derecha del esófago (tronco vagal posterior). La aorta descendente pasa de Ø18 a 23 mm (Framingham). Se añade la vena cava superior (Ø16 mm, APROXIMADO), en contacto declarado con el cayado de la ácigos.
+- **Ivor Lewis abdominal:** la aorta pasa de Ø12 a 20 mm y el tronco celíaco sigue naciendo de su cara anterior. El ganglio 3 pasa a ser 3a.
+- **Hemicolectomía derecha:** se añade el tronco de Henle (Ø4 mm), que llega a la cara anterior derecha de la VMS bajo el páncreas (Negoi 2018). La pista 2 avisa de no desgarrarlo.
+- **Anastomosis:** la nota de pared coincide con el modelo (delgado 2 mm, colon 2,5 mm). En la anastomosis ileocolica, una pista explica que la técnica habitual es la latero-lateral mecánica (Cochrane, Choy 2011).
+- Referencias R4 en `docs/REFERENCES.md`.
+
 ### 1.3.3 (reposo sin tets invertidos)
 
 - **TAMIS:** la pared rectal (10x más rígida que la grasa) con la formulación neo-Hookean antigua arrancaba en transitorio y dejaba ~35 tets invertidos permanentes en media/alta/ultra (J −0,58/−0,41/−0,34). TAMIS usa ahora la forma estable en reposo (`rest_stable`). No era el suelo z=0: los tets invertidos estaban a ≥9 mm del suelo.
