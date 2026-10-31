@@ -2277,7 +2277,7 @@
   "side": "derecha",
   "min_node_tets": 20,
   "anastomosis": {
-   "_nota": "Anastomosis termino-terminal manual, puntos sueltos/continua en la cara anterior. Valores APROXIMADOS (intestino delgado/colon; E ~50 kPa; pared 3 mm; sutura monofilamento 3-0).",
+   "_nota": "Anastomosis termino-terminal manual, puntos sueltos/continua en la cara anterior. Valores APROXIMADOS (intestino delgado/colon; E ~50 kPa; pared según segments: delgado 2 mm, colon 2,5 mm; sutura monofilamento 3-0).",
    "length": 0.04,
    "gap": 0.008,
    "center": [
