@@ -21,6 +21,9 @@ def init(order=None, debug=False, verbose=True):
         try:
             ti.reset()
             kw = {"cpu_max_num_threads": 1} if name == "cpu" and os.environ.get("ENDO_SINGLE_THREAD") else {}
+            # cache offline de kernels: el tope por defecto de Taichi (100 MB) se llena con los kernels de todos los
+            # procedimientos x presets y entra en LRU (recompila ~15 s por solver). 1 GB por defecto (ENDO_TI_CACHE_MB).
+            kw["offline_cache_max_size_of_files"] = int(os.environ.get("ENDO_TI_CACHE_MB", "1024")) * 1024 * 1024
             ti.init(arch=arch, default_fp=ti.f32, offline_cache=True, log_level=ti.WARN, random_seed=1, **kw)
             got = str(ti.lang.impl.current_cfg().arch).split(".")[-1].lower()
             if got.startswith("x64") or got.startswith("arm64"):
