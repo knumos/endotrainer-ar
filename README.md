@@ -157,6 +157,7 @@ La anatomia es **esquematica y aproximada** (posiciones, trayectos y grosores el
 - Calidad adaptativa: alta/ultra no bajan de ceil(0,7 x subpasos nominales) (antes hasta 10 subpasos, con cientos de tetraedros invertidos).
 - Caché offline de Taichi hasta 1 GB (ENDO_TI_CACHE_MB).
 - Tests JS: `node --test tests/js/*.test.js` (Node 24).
+- Revisión anatómica R7: pericardio recolocado (bronquio dcho./pericardio +1,8 mm) y ganglio 107 a r 3,5 mm; citas Negoi/Cirocchi/Haywood corregidas.
 
 ### 1.3.6 (revisión anatómica R6)
 - VATS: el recurrente izquierdo rodea el cayado por debajo, donde se inserta el ligamento arterioso (paso 2D y pista 3D).
