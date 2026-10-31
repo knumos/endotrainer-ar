@@ -132,7 +132,7 @@ class Tissue3D:
         cfg = self.cfg; gc = cfg["grasp"]
         x = self.positions()
         tips = [None, None]; tr = [0.0, 0.0]
-        for h, (hand, tl) in enumerate(sorted(tools.items())[:2]):
+        for h, (hand, tl) in self._slots(tools):
             p, jaw = tl.get("pos"), tl.get("jaw")
             prev = self.jaw.get(hand)
             if p is not None:
@@ -160,6 +160,24 @@ class Tissue3D:
         self._exposure(now)
         if now > self.banner_until:
             self.banner = None
+
+    def _slots(self, tools):
+        """[(ranura del solver, (mano, tool))] para como mucho 2 manos.
+        Una mano que esta agarrando conserva la ranura con la que agarro (sus particulas tienen grab = h + 1);
+        las demas ocupan las ranuras libres en orden alfabetico (= asignacion de siempre si no hay conflicto).
+        Antes la ranura era el orden alfabetico de las manos PRESENTES: si la izquierda agarraba sola (0) y
+        entraba la derecha, la derecha pasaba a 0 y el tejido agarrado seguia a la punta derecha."""
+        items = sorted(tools.items())[:2]
+        out, used = [], set()
+        for hand, tl in items:
+            g = self.grab.get(hand)
+            if g is not None and g.get("h") in (0, 1) and g["h"] not in used:
+                out.append((g["h"], (hand, tl))); used.add(g["h"])
+        free = [k for k in (0, 1) if k not in used]
+        for hand, tl in items:
+            if not any(o[1][0] == hand for o in out):
+                out.append((free.pop(0), (hand, tl)))
+        return sorted(out, key=lambda o: o[0])
 
     def _try_grasp(self, hand, h, p, x, now):
         gc = self.cfg["grasp"]
