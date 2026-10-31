@@ -3388,7 +3388,7 @@
     "side": "derecha",
     "fat_thickness_m": 0.024,
     "_mapa": "y = craneocaudal (y=0 opérculo), x = posterior (columna) -> anterior (tráquea/pericardio), z hacia la óptica. APROXIMADO.",
-    "_fuentes": "Estaciones JES: 106recR recurrencial dcha., 107 subcarínica, 108 paraesofágica torácica media, 110 paraesofágica torácica inferior (JES 11.ª ed., verificado). Conducto torácico: entra por el hiato aórtico, asciende a la derecha entre aorta (izq.) y ácigos (dcha.) por detrás del esófago y cruza a la izquierda hacia T4-T6 (StatPearls NBK513227; Radiopaedia). Vago dcho.: pasa por detrás del hilio pulmonar y continúa sobre el esófago; forma sobre todo el tronco vagal posterior (anatomy.co.uk, course-of-vagus-nerve).",
+    "_fuentes": "Estaciones JES: 106recR recurrencial dcha., 107 subcarínica, 108 paraesofágica torácica media, 110 paraesofágica torácica inferior (JES 11.ª ed., verificado). Conducto torácico: entra por el hiato aórtico, asciende a la derecha entre aorta (izq.) y ácigos (dcha.) por detrás del esófago y cruza a la izquierda hacia T4-T6 (StatPearls NBK513227; Radiopaedia). Vago dcho.: pasa por detrás del hilio pulmonar y continúa sobre el esófago; forma sobre todo el tronco vagal posterior (anatomy.co.uk, course-of-vagus-nerve). Aorta torácica descendente: Ø medio 25,8 mm (hombres) / 23,1 mm (mujeres) (Framingham, Rogers et al., Am J Cardiol 2013;111:1510-6, PMID 23497775, PMC3644324); el modelo usa 23 mm.",
     "colors": {
      "esofago": [
       0.82,
@@ -3524,17 +3524,17 @@
       "name": "Aorta descendente",
       "kind": "arteria",
       "critical": true,
-      "radius": 0.009,
+      "radius": 0.0115,
       "pts": [
        [
         0.022,
         0.025,
-        -0.004
+        -0.006
        ],
        [
         0.022,
         0.07,
-        -0.004
+        -0.006
        ]
       ]
      },
