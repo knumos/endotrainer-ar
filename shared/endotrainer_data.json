@@ -3139,23 +3139,23 @@
     "side": "abdomen superior",
     "fat_thickness_m": 0.026,
     "_mapa": "y = craneocaudal (y=0 hiato), x = izquierda (bazo) -> derecha (hígado), z hacia la óptica. Geometría APROXIMADA (esquema de entrenamiento).",
-    "_fuentes": "Estaciones JES (Japanese Classification of Esophageal Cancer, 11th ed., Esophagus 2017;14:1-36, doi:10.1007/s10388-016-0551-7): 7 a. gástrica izquierda, 9 tronco celíaco, 8a hepática común, 11p esplénica proximal, 3a curvatura menor (ramas de la gástrica izq.; en la 11.ª ed. la 3 se divide en 3a/3b). Preservación de la arcada gastroepiploica derecha como pedículo de la plastia (Ivor Lewis; p. ej. Luketich 2012, Ann Surg).",
+    "_fuentes": "Estaciones JES (Japanese Classification of Esophageal Cancer, 11th ed., Esophagus 2017;14:1-36, doi:10.1007/s10388-016-0551-7): 7 a. gástrica izquierda, 9 tronco celíaco, 8a hepática común, 11p esplénica proximal, 3a curvatura menor (ramas de la gástrica izq.; en la 11.ª ed. la 3 se divide en 3a/3b). Preservación de la arcada gastroepiploica derecha como pedículo de la plastia (Ivor Lewis; p. ej. Luketich 2012, Ann Surg). Aorta en el tronco celíaco: Ø normal ~23 mm (hombres) / 20 mm (mujeres) (Thoracic Key, 'Thoracoabdominal aneurysms'; APROXIMADO, fuente secundaria); el modelo usa 20 mm.",
     "structures": [
      {
       "name": "Aorta abdominal",
       "kind": "arteria",
       "critical": true,
-      "radius": 0.006,
+      "radius": 0.01,
       "pts": [
        [
         0.05,
         0.0,
-        0.004
+        -0.001
        ],
        [
         0.05,
         0.07,
-        0.004
+        -0.001
        ]
       ]
      },
@@ -3168,7 +3168,7 @@
        [
         0.05,
         0.03,
-        0.011
+        0.0085
        ],
        [
         0.05,
