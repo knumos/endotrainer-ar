@@ -3026,7 +3026,8 @@
       "membranosa_centro_deg": 180,
       "membranosa_arco_deg": 110,
       "anillo_paso_j": 2
-     }
+     },
+     "entry_surface": "la pared bronquial"
     },
     "virtual_scope": {
      "trocar": [
@@ -3123,7 +3124,8 @@
       0.8,
       0.7
      ],
-     "demo_drive_s": 1.0
+     "demo_drive_s": 1.0,
+     "entry_surface": "la pared rectal (espesor completo)"
     },
     "hints": [
      "Comprueba que el lecho esta seco antes de cerrar.",
@@ -3748,7 +3750,8 @@
       0.8,
       0.7
      ],
-     "_nota": "Esófago (sin serosa) a plastia gástrica, término-lateral en la práctica; aquí término-terminal del mismo calibre. Bocados de 5 mm incluyendo la mucosa. Fuerzas de desgarro del delgado reutilizadas (APROXIMADO)."
+     "_nota": "Esófago (sin serosa) a plastia gástrica, término-lateral en la práctica; aquí término-terminal del mismo calibre. Bocados de 5 mm incluyendo la mucosa. Fuerzas de desgarro del delgado reutilizadas (APROXIMADO).",
+     "entry_surface": "la adventicia (el esófago no tiene serosa)"
     },
     "hints": [
      "Comprueba que la plastia llega sin tensión ni torsión.",

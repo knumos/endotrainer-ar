@@ -241,7 +241,7 @@ class Anastomosis3D:
                     self.cur = {"hand": hand, "tube": s, "entry": p.copy(), "n": n, "depth": 0.0, "t0": now, "de": de, "theta": th}
                 else:
                     if os.environ.get("ENDO_DEBUG"): print("MISS", round(r, 4), round(self.scene.ro, 4), round(de, 4), round(float(th), 2))
-                    self._banner("Porta: clava la aguja en la serosa a 3-5 mm del borde", now, 1.0)
+                    self._banner(f"Porta: clava la aguja en {a.get('entry_surface', 'la serosa')} a 3-5 mm del borde", now, 1.0)
             if self.cur is not None and self.cur["hand"] == hand:
                 if jaw == CLOSED:
                     self.cur["depth"] = min(a["max_depth_m"], self.cur["depth"] + a["drive_mps"] * dt)
