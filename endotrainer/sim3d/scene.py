@@ -30,6 +30,11 @@ def fat_top(x, y, cfg):
 class Scene:
     def __init__(self, cfg, preset="media"):
         self.cfg = cfg
+        # neo-Hookean estable en reposo (C_D = |F| - sqrt3, C_H = det F - 1): el reposo es equilibrio exacto. La forma
+        # antigua (C_D=|F|, C_H=det F-1-mu/lambda) arrancaba en transitorio y con la pared rectal 10x mas rigida (TAMIS)
+        # dejaba ~35 tets invertidos permanentes en media/alta/ultra (J -0,58/-0,41/-0,34).
+        # Solo TAMIS lo activa: en la pelvis o el torax el reposo se hunde mas (>1 cm en la pelvis).
+        self.rest_stable = bool(cfg.get("rest_stable", False))
         nx, ny, nz = cfg["presets"][preset]["grid"]
         self.spacing = float(max(cfg["field_m"][0] / nx, cfg["field_m"][1] / ny))
         self.preset = preset

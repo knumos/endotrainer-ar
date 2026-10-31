@@ -2949,7 +2949,9 @@
      "axis_x_m": 0.05,
      "surface_z_m": 0.014,
      "_nota": "Recto distendido por el neumorrecto (~8 cm de diametro con insuflacion 10-15 mmHg) visto desde la luz: pared posterior como canal concavo. Radio APROXIMADO."
-    }
+    },
+    "rest_stable": true,
+    "_rest_stable": "neo-Hookean estable en reposo: con la pared rectal 10x mas rigida la forma antigua arrancaba en transitorio y dejaba ~35 tets invertidos (v1.3.3)"
    },
    "uniportal": {
     "title": "VATS uniportal · sleeve bronquial (sutura continua, pared membranosa primero)",
@@ -3661,7 +3663,13 @@
      "Ganglio 107: diseca bajo la carina sin energía junto al bronquio y la tráquea.",
      "Ganglios 108/110: en bloque con el esófago; no lesiones el conducto torácico (quilotórax) ni el pericardio.",
      "Cerca del opérculo: el recurrente derecho rodea la subclavia derecha y asciende en el surco traqueoesofágico; diseca el ganglio 106recR sin energía (disfonía)."
-    ]
+    ],
+    "presets": {
+     "test": {
+      "substeps": 8,
+      "_nota": "6 subpasos: 1 tet de ganglio volteado al arrancar en la malla gruesa de pruebas (v1.3.3)"
+     }
+    }
    },
    "ivor_anastomosis": {
     "title": "Ivor Lewis 3/3 · anastomosis esofagogástrica intratorácica (manual)",
