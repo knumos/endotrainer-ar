@@ -152,6 +152,13 @@ Verde = trayectoria / zona segura · Amarillo = objetivos (puntos, estaciones, m
 La anatomia es **esquematica y aproximada** (posiciones, trayectos y grosores elegidos para la practica en box-trainer, no anatomia real ni a escala). Revisar (1.3.0): estaciones JES y JSCCR, variabilidad de la cólica derecha, holgura tráquea/recurrente, trayecto del conducto torácico, nivel de ligadura de la VMI, nervios hipogástricos. Revisar: relaciones de ureter / vasos iliacos / nervio obturador en el modo pelvico y el 6; posiciones de AP, bronquio, recurrente y frenico en VATS; arco no-go de pared anterior en TAMIS; textos de los pasos.
 
 ## Changelog
+### 1.3.5 (revisión anatómica R5)
+
+- **Modo 2D de linfadenectomía:** el título pasa a "LINFADENECTOMÍA PÉLVICA · LADO DERECHO" y la zona "Paraórtica" pasa a ser "Interilíaca", con el paso 4 reescrito (nivel 1 de Querleu-Morrow 2008). El prototipo `endotrainer_ar_prototype.py` no se toca y sigue diciendo "Estación 10 / Paraórtica".
+- **Ivor Lewis abdominal:** el tronco celíaco mide ~12 mm desde la cara anterior de la aorta (antes ~6,5 mm; StatPearls NBK459241).
+- **Ivor Lewis torácico:** la VCS pasa a Ø20 mm y llega hasta el pericardio, con el contacto declarado. Se nombra en la pista 1 (Mahlon 2007).
+- **Anastomosis:** el aviso de la aguja usa la superficie de cada modo: adventicia en el esófago, pared bronquial y pared rectal de espesor completo; serosa en el resto.
+
 ### 1.3.4 (revisión anatómica R4)
 
 - **Ivor Lewis torácico:** el vago derecho pasa por debajo del hilio a la cara posterolateral derecha del esófago (tronco vagal posterior). La aorta descendente pasa de Ø18 a 23 mm (Framingham). Se añade la vena cava superior (Ø16 mm, APROXIMADO), en contacto declarado con el cayado de la ácigos.
