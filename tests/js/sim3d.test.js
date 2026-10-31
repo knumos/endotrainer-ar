@@ -1,4 +1,4 @@
-/* Pruebas del cuerpo blando 3D (modo 7) y del registro AR:  node --test tests/js */
+/* Pruebas del cuerpo blando 3D (modo 7) y del registro AR:  node --test tests/js/*.test.js  (Node 24: no usar "tests/js") */
 const test = require("node:test"), assert = require("node:assert");
 const S = require("../../web/src/sim3d.js"), C = require("../../web/src/core.js");
 const data = require("../../shared/endotrainer_data.json");

@@ -1,4 +1,4 @@
-/* Tests unitarios de la logica web:  node --test tests/js */
+/* Tests unitarios de la logica web:  node --test tests/js/*.test.js  (Node 24: no usar "tests/js") */
 const test = require("node:test"), assert = require("node:assert");
 const C = require("../../web/src/core.js");
 const data = require("../../shared/endotrainer_data.json");

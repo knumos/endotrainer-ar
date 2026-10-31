@@ -124,7 +124,7 @@ Prototipo original: teclas 0-5, s, q/ESC (sin cambios).
 - Distancias en unidades normalizadas (1.0 = media altura del campo), por eso funcionan igual a cualquier resolucion.
 
 ## Pruebas
-`python -m unittest discover -s tests -t . -v` (incluye paridad web: build no obsoleto, mismos modos/estructuras, y geometria/hit-tests/alertas/diseccion JS = Python sobre los mismos puntos; necesita `node`, si no se omite. Tests JS solos: `node --test tests/js/core.test.js`. Capturas web headless: `node tools/web_screens.js out/web` con `playwright-core` y Chrome. hit-test = dibujo bajo cualquier bisel, escala y resolucion; alertas y enfriamiento; mascara de diseccion; tracking de dos manos; original intacto).
+`python -m unittest discover -s tests -t . -v` (incluye paridad web: build no obsoleto, mismos modos/estructuras, y geometria/hit-tests/alertas/diseccion JS = Python sobre los mismos puntos; necesita `node`, si no se omite. Tests JS solos: `node --test tests/js/*.test.js` (en Node 24 `node --test tests/js` falla). Capturas web headless: `node tools/web_screens.js out/web` con `playwright-core` y Chrome. hit-test = dibujo bajo cualquier bisel, escala y resolucion; alertas y enfriamiento; mascara de diseccion; tracking de dos manos; original intacto).
 `python main.py --test --render-all out/` genera todos los modos y demos (alerta, choque, bisel, diseccion, resumen de sesion).
 
 ## Estructura
