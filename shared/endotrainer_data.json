@@ -3134,7 +3134,7 @@
     ]
    },
    "ivor_abdominal": {
-    "title": "Ivor Lewis 1/3 · fase abdominal (movilización gástrica, AGI, ganglios 7/9/8a/11p/3)",
+    "title": "Ivor Lewis 1/3 · fase abdominal (movilización gástrica, AGI, ganglios 7/9/8a/11p/3a)",
     "engine": "tissue",
     "side": "abdomen superior",
     "fat_thickness_m": 0.026,
@@ -3378,7 +3378,7 @@
      "Diseca el pilar derecho y abre el hiato (disección hiatal).",
      "Expón el tronco celíaco y la hepática común: limpia los ganglios 8a, 9 y 11p.",
      "Liga y secciona la vena y la arteria gástricas izquierdas en su origen, con el ganglio 7 en la pieza.",
-     "Libera la curvatura menor (ganglio 3) hacia el hiato.",
+     "Libera la curvatura menor (ganglio 3a) hacia el hiato.",
      "Tubulización de la plastia (3-4 cm) con endograpadora: fuera del simulador en esta versión."
     ]
    },
