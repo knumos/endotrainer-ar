@@ -517,7 +517,7 @@
    "id": 2,
    "key": "lymphadenectomy",
    "name": "Linfadenectomía",
-   "title": "LINFADENECTOMÍA PÉLVICA / PARAÓRTICA · LADO DERECHO",
+   "title": "LINFADENECTOMÍA PÉLVICA · LADO DERECHO",
    "legend": [
     [
      "objetivo",
@@ -548,7 +548,7 @@
     "Identifica uréter, vasos ilíacos y nervio obturador (halo rojo) antes de disecar.",
     "Zona ilíaca: disección de lateral a medial, tracción suave del tejido ganglionar.",
     "Zona obturatriz: mantén visible el nervio obturador; no coagules a ciegas.",
-    "Zona paraórtica: disección en bloque siguiendo el plano vascular.",
+    "Zona interilíaca (craneal, junto a la bifurcación ilíaca): disección en bloque siguiendo el plano vascular; la ilíaca común y la paraórtica quedan fuera de este campo.",
     "Revisa hemostasia y recuento de piezas."
    ],
    "collision": false,
@@ -586,7 +586,7 @@
       100,
       160
      ],
-     "label": "Paraórtica"
+     "label": "Interilíaca"
     }
    ]
   },
