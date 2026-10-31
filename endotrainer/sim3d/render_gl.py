@@ -189,7 +189,7 @@ class LapRenderer:
         for s in tissue.scene.structures:
             V, N, F = tube_mesh(s["pts"], s["radius"])
             c = np.array(colors.get(s["kind"], (0.8, 0.8, 0.8)), np.float32)
-            self.static.append(self._mesh_vao(V, N, np.tile(c, (len(V), 1)), np.zeros(len(V), np.float32), F))
+            self.static.append(self._mesh_vao(V, N, np.tile(c, (len(V), 1)), np.zeros(len(V), np.float32), F)[0])
         # tejido dinamico
         n = len(tissue.scene.X)
         self.fat_col = np.array(colors["grasa"], np.float32); self.node_col = np.array(colors["ganglio"], np.float32)
@@ -216,7 +216,8 @@ class LapRenderer:
         ctx = self.ctx
         bufs = [(ctx.buffer(V.astype(np.float32).tobytes()), "3f", "pos"), (ctx.buffer(N.astype(np.float32).tobytes()), "3f", "nrm"),
                 (ctx.buffer(C.astype(np.float32).tobytes()), "3f", "col"), (ctx.buffer(B.astype(np.float32).tobytes()), "1f", "blood")]
-        return self.ctx.vertex_array(self.p_mesh, bufs, ctx.buffer(F.astype(np.int32).tobytes()), skip_errors=True)
+        ib = ctx.buffer(F.astype(np.int32).tobytes())
+        return self.ctx.vertex_array(self.p_mesh, bufs, ib, skip_errors=True), [b for b, _, _ in bufs] + [ib]
 
     def _tool_meshes(self, tools):
         """Instrumento virtual: vastago + 2 mordazas (abiertas/cerradas) en la punta."""
@@ -276,7 +277,9 @@ class LapRenderer:
         _u(pm, "procedural", 0.0); _u(pm, "alpha", 1.0); _u(pm, "rough", 0.25); _u(pm, "wet", 1.6)
         extra = t.extra_meshes() if hasattr(t, "extra_meshes") else []
         for V_, N_, C_, F_ in list(self._tool_meshes(tools)) + list(extra):
-            vao = self._mesh_vao(V_, N_, C_, np.zeros(len(V_), np.float32), F_); vao.render(); vao.release()
+            vao, bufs = self._mesh_vao(V_, N_, C_, np.zeros(len(V_), np.float32), F_); vao.render(); vao.release()
+            for b in bufs:
+                b.release()
         # humo
         sm = t.smoke
         if len(sm):
