@@ -3388,7 +3388,7 @@
     "side": "derecha",
     "fat_thickness_m": 0.024,
     "_mapa": "y = craneocaudal (y=0 opérculo), x = posterior (columna) -> anterior (tráquea/pericardio), z hacia la óptica. APROXIMADO.",
-    "_fuentes": "Estaciones JES: 106recR recurrencial dcha., 107 subcarínica, 108 paraesofágica torácica media, 110 paraesofágica torácica inferior (JES 11.ª ed., verificado). Conducto torácico: entra por el hiato aórtico, asciende a la derecha entre aorta (izq.) y ácigos (dcha.) por detrás del esófago y cruza a la izquierda hacia T4-T6 (StatPearls NBK513227; Radiopaedia). Vago dcho.: pasa por detrás del hilio pulmonar y continúa sobre el esófago; forma sobre todo el tronco vagal posterior (anatomy.co.uk, course-of-vagus-nerve). Aorta torácica descendente: Ø medio 25,8 mm (hombres) / 23,1 mm (mujeres) (Framingham, Rogers et al., Am J Cardiol 2013;111:1510-6, PMID 23497775, PMC3644324); el modelo usa 23 mm. El cayado de la ácigos pasa sobre el hilio derecho y drena en la vena cava superior (StatPearls 'Azygos Veins', PMID 32119317); calibre de la VCS (Ø16 mm) APROXIMADO / NO VERIFICADO.",
+    "_fuentes": "Estaciones JES: 106recR recurrencial dcha., 107 subcarínica, 108 paraesofágica torácica media, 110 paraesofágica torácica inferior (JES 11.ª ed., verificado). Conducto torácico: entra por el hiato aórtico, asciende a la derecha entre aorta (izq.) y ácigos (dcha.) por detrás del esófago y cruza a la izquierda hacia T4-T6 (StatPearls NBK513227; Radiopaedia). Vago dcho.: pasa por detrás del hilio pulmonar y continúa sobre el esófago; forma sobre todo el tronco vagal posterior (anatomy.co.uk, course-of-vagus-nerve). Aorta torácica descendente: Ø medio 25,8 mm (hombres) / 23,1 mm (mujeres) (Framingham, Rogers et al., Am J Cardiol 2013;111:1510-6, PMID 23497775, PMC3644324); el modelo usa 23 mm. El cayado de la ácigos pasa sobre el hilio derecho y drena en la vena cava superior (StatPearls 'Azygos Veins', PMID 32119317); VCS: longitud 70,7 ± 14,1 mm, borde superior 30,4 mm por encima de la carina y unión cavoatrial 40,3 mm por debajo (Mahlon y Yoon, J Vasc Interv Radiol 2007;18:1106-10, PMID 17804772); área transversal p5-p95 1,08-4,42 cm² (Ø equivalente ~12-24 mm; Lin et al., Acad Radiol 2009;16:981-7, PMID 19394871). El modelo usa Ø20 mm hasta 30 mm bajo la carina (APROXIMADO). A la altura del cayado de la ácigos la VCS atraviesa el pericardio fibroso y sigue dentro de él hasta la aurícula (StatPearls 'Superior Vena Cava', NBK545255): contacto VCS/pericardio declarado.",
     "colors": {
      "esofago": [
       0.82,
@@ -3611,17 +3611,17 @@
       "name": "V. cava superior",
       "kind": "vena",
       "critical": true,
-      "radius": 0.008,
+      "radius": 0.01,
       "pts": [
        [
         0.097,
         0.0,
-        0.012
+        0.01
        ],
        [
         0.097,
-        0.042,
-        0.012
+        0.06,
+        0.01
        ]
       ]
      }
@@ -3676,10 +3676,14 @@
      [
       "V. cava superior",
       "Cayado de la ácigos (seccionar)"
+     ],
+     [
+      "V. cava superior",
+      "Pericardio"
      ]
     ],
     "hints": [
-     "Retrae el pulmón derecho; identifica ácigos, tráquea, vago, aorta, pericardio y conducto torácico.",
+     "Retrae el pulmón derecho; identifica ácigos, vena cava superior, tráquea, vago, aorta, pericardio y conducto torácico.",
      "Secciona el cayado de la ácigos (endograpadora o clips) lejos de la vena cava.",
      "Abre la pleura mediastínica a lo largo del esófago y moviliza de caudal a craneal.",
      "Ganglio 107: diseca bajo la carina sin energía junto al bronquio y la tráquea.",
