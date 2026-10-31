@@ -4336,6 +4336,8 @@
      "Cierra con nudo 2-1-1 (tecla k) y cierra el defecto mesentérico."
     ]
    }
-  }
+  },
+  "min_proj_tet_vol": 0.3,
+  "_min_proj_tet_vol": "descartar tets con un vertice proyectado a una capsula y volumen < 0,3x el nominal: aplastados al asentarse (v1.3.3)"
  }
 }

@@ -211,3 +211,29 @@ class TestMallaUniones(unittest.TestCase):
         P = s.positions()[sc.T]
         J = np.linalg.det(np.stack([P[:, k] - P[:, 0] for k in (1, 2, 3)], -1)) / 6 / sc.vol
         self.assertEqual(int((J <= 0).sum()), 0)
+
+
+class TestReposoTodos(unittest.TestCase):
+    def test_reposo_sin_inversiones_todos(self):
+        """Todos los procedimientos con tejido x todos los presets: 0 tets invertidos al construir y tras 10 frames
+        en reposo (TAMIS media/alta/ultra tenia ~35, J -0,58; ivor_toracica 'test' 1)."""
+        try:
+            import numpy as np
+            from endotrainer.sim3d import backend
+            backend.init(["cpu"], verbose=False)
+            from endotrainer.sim3d.scene import Scene
+            from endotrainer.sim3d.xpbd import XPBDSolver
+            from endotrainer.sim3d.app3d import proc_cfg, PROCEDURES, engine_of
+        except Exception as e:
+            self.skipTest(str(e))
+        for proc in [p for p in PROCEDURES if engine_of(p) == "tissue"]:
+            g = proc_cfg(proc)
+            for pr in g["presets"]:
+                with self.subTest(proc=proc, preset=pr):
+                    sc = Scene(g, pr); self.assertTrue((sc.vol > 0).all())
+                    s = XPBDSolver(sc, g); bad = 0
+                    for _ in range(10):
+                        s.step(g["dt"], g["presets"][pr]["substeps"]); P = s.positions()[sc.T]
+                        J = np.linalg.det(np.stack([P[:, k] - P[:, 0] for k in (1, 2, 3)], -1)) / 6 / sc.vol
+                        bad = max(bad, int((J <= 0).sum()))
+                    self.assertEqual(bad, 0)

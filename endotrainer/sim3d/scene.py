@@ -75,6 +75,9 @@ class Scene:
         E = np.stack([P[:, a] - P[:, b] for a, b in ((0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3))], 1)
         lrms = np.sqrt((E ** 2).sum(2).mean(1)); qual = 6 * np.sqrt(2) * vol / np.maximum(lrms ** 3, 1e-18)
         ok &= ~((qual < cfg.get("min_tet_quality", 0.2)) & proj[T].any(1))
+        # tets aplanados sobre una capsula (vertice proyectado + volumen pequeño): la grasa de encima los aplasta
+        # al asentarse en el primer frame (hemicolectomia_der alta/ultra: J -1e-4 junto a la AMS/a. colica dcha.)
+        ok &= ~((vol < cfg.get("min_proj_tet_vol", 0.0) * nominal) & proj[T].any(1))
         T = T[ok]; cube = cube[ok]
         deg = np.bincount(T.ravel(), minlength=len(self.X))
         ok = (deg[T] >= 2).all(1)          # sin astillas colgando de un solo tet
