@@ -2812,7 +2812,7 @@
     "title": "TAMIS · escisión de espesor completo (margen 1 cm)",
     "side": "pared posterior",
     "engine": "tissue",
-    "_mapa": "Pared rectal POSTERIOR vista desde la luz: x = circunferencial (izquierda <-> derecha del paciente; canal de radio tubular.lumen_r_m alrededor de un eje paralelo a y), y = eje del recto, z hacia la luz (la grasa perirrectal queda por fuera). El campo cubre ~140° de la circunferencia posterior: la pared anterior real (próstata/vagina) queda fuera; la banda 'Pared anterior' es un marcador esquemático de zona no-go, no su posición real (R11.4, pendiente de decisión). APROXIMADO.",
+    "_mapa": "Pared rectal POSTERIOR vista desde la luz: x = circunferencial (izquierda <-> derecha del paciente; canal de radio tubular.lumen_r_m alrededor de un eje paralelo a y), y = eje del recto, z hacia la luz (la grasa perirrectal queda por fuera). El campo cubre ~140° de la circunferencia posterior: la pared anterior real (próstata/vagina) queda fuera; por eso no se dibuja banda no-go en 3D (estaba sobre la pared posterior, a 28 mm de la lesión; R11.4) y el aviso queda en el HUD (aviso_hud) y en los pasos. APROXIMADO.",
     "fat_thickness_m": 0.014,
     "procedural_tex": 0.35,
     "layers": [
@@ -2825,31 +2825,7 @@
       "rho": 1050.0
      }
     ],
-    "structures": [
-     {
-      "name": "Pared anterior (próstata / vagina)",
-      "kind": "nogo",
-      "critical": true,
-      "radius": 0.004,
-      "pts": [
-       [
-        0.0,
-        0.063,
-        0.0025
-       ],
-       [
-        0.05,
-        0.064,
-        0.0025
-       ],
-       [
-        0.1,
-        0.063,
-        0.0025
-       ]
-      ]
-     }
-    ],
+    "structures": [],
     "nodes": [
      {
       "name": "Lesión (pieza)",
@@ -2955,7 +2931,8 @@
      "_nota": "Recto distendido por el neumorrecto (~8 cm de diametro con insuflacion 10-15 mmHg) visto desde la luz: pared posterior como canal concavo. Radio APROXIMADO."
     },
     "rest_stable": true,
-    "_rest_stable": "neo-Hookean estable en reposo: con la pared rectal 10x mas rigida la forma antigua arrancaba en transitorio y dejaba ~35 tets invertidos (v1.3.3)"
+    "_rest_stable": "neo-Hookean estable en reposo: con la pared rectal 10x mas rigida la forma antigua arrancaba en transitorio y dejaba ~35 tets invertidos (v1.3.3)",
+    "aviso_hud": "Pared anterior (próstata / vagina): fuera del campo 3D, por delante de la luz. No profundices hacia ella."
    },
    "uniportal": {
     "title": "VATS uniportal · sleeve bronquial (sutura continua, pared membranosa primero)",

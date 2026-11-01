@@ -378,6 +378,8 @@ class Sim3D:
                          + ("" if rp is None else f" · giro≈{rp:.0f}°"))
         if worst and not hasattr(T, "hud_lines"):
             lines.append(f"{'PELIGRO' if worst[0] == 2 else 'Cerca'}: {worst[1]} a {worst[2] * 1000:.1f} mm")
+        if self.c.get("aviso_hud"):                # aviso fijo sin malla 3D (TAMIS: pared anterior fuera del campo, R11.4)
+            lines.append(self.c["aviso_hud"])
         if self.show_help:
             if hasattr(T, "hud_lines"):
                 lines.append("Porta (mano izq.): mantener clic sobre el punto = clavar · soltar = sacar · t = cambiar a pinza dcha. (clic = tirar del hilo) · k = nudo 2-1-1 (K = lazo simple)")
