@@ -6,6 +6,12 @@ _ACTIVE = None
 ERRORS = {}      # backend -> motivo del fallo (para --check / --selftest)
 
 
+def _arch_name(ti):
+    """Arch realmente activo tras ti.init ('cpu' para x64/arm64)."""
+    got = str(ti.lang.impl.current_cfg().arch).split(".")[-1].lower()
+    return "cpu" if got.startswith("x64") or got.startswith("arm64") else got
+
+
 def init(order=None, debug=False, verbose=True):
     global _ACTIVE
     if _ACTIVE:
@@ -25,9 +31,7 @@ def init(order=None, debug=False, verbose=True):
             # procedimientos x presets y entra en LRU (recompila ~15 s por solver). 1 GB por defecto (ENDO_TI_CACHE_MB).
             kw["offline_cache_max_size_of_files"] = int(os.environ.get("ENDO_TI_CACHE_MB", "1024")) * 1024 * 1024
             ti.init(arch=arch, default_fp=ti.f32, offline_cache=True, log_level=ti.WARN, random_seed=1, **kw)
-            got = str(ti.lang.impl.current_cfg().arch).split(".")[-1].lower()
-            if got.startswith("x64") or got.startswith("arm64"):
-                got = "cpu"
+            got = _arch_name(ti)
             if got != name and name != "cpu":      # Taichi cae a CPU en silencio si el arch no existe
                 errors[name] = f"no disponible (Taichi usa {got})"; continue
             _ACTIVE = name
