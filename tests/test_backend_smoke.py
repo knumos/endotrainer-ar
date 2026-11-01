@@ -1,7 +1,7 @@
 """Primer uso Windows+NVIDIA: un backend GPU solo se acepta si ejecuta un kernel de prueba (backend._smoke); si falla,
 se prueba el siguiente (Vulkan/CPU) en vez de caer en el primer frame. En esta maquina (sin GPU) se simula el arch.
 Cada caso corre en un subproceso: backend guarda el estado activo y Taichi es global al proceso."""
-import os, subprocess, sys, tempfile, textwrap, unittest
+import importlib.util, os, subprocess, sys, tempfile, textwrap, unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -16,6 +16,7 @@ def run(code):
     return r.returncode, r.stdout + r.stderr
 
 
+@unittest.skipUnless(importlib.util.find_spec("taichi"), "taichi no instalado: se omite la prueba de backend")
 class TestBackendSmoke(unittest.TestCase):
     def test_smoke_ok_y_campos_despues(self):
         """El kernel de prueba es correcto y despues se pueden crear campos/kernels como hace el solver."""
