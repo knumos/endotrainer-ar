@@ -1,0 +1,248 @@
+"""Benchmark de rendimiento de Endotrainer 3D SIN webcam (entradas sinteticas del instrumento).
+
+Uso:  python tools/perf_bench.py [--segundos 20] [--presets baja,media,alta,ultra] [--modos una_mano,uniportal]
+                                  [--backend cuda|vulkan|cpu] [--salida informes]
+Cada caso (preset x modo) corre en un subproceso propio (memoria limpia, sin arrastre de campos Taichi).
+Escribe informes/rendimiento_<fecha>.txt y .json con un veredicto en espanol.
+Umbrales de veredicto (30 fps medios y p1 >= 20 fps) = criterio APROXIMADO del proyecto, no medido clinicamente."""
+import argparse, json, math, os, platform, shutil, subprocess, sys, time
+from datetime import datetime
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+PRESETS = ["baja", "media", "alta", "ultra"]
+MODOS = {"una_mano": "pelvis", "uniportal": "uniportal"}
+OBJ_FPS, OBJ_P1 = 30.0, 20.0          # APROXIMADO: fluidez minima aceptable para entrenamiento
+
+
+# ------------------------------------------------------------------ sistema
+def rss_mb():
+    try:
+        import psutil
+        return psutil.Process().memory_info().rss / 2**20
+    except Exception:
+        pass
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+
+        class PMC(ctypes.Structure):
+            _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD)] + \
+                       [(n, ctypes.c_size_t) for n in ("Peak", "WS", "QPPP", "QPP", "QNPPP", "QNPP", "PU", "PPU")]
+        c = PMC(); c.cb = ctypes.sizeof(c)
+        ctypes.windll.psapi.GetProcessMemoryInfo(ctypes.windll.kernel32.GetCurrentProcess(), ctypes.byref(c), c.cb)
+        return c.WS / 2**20
+    try:
+        for ln in open("/proc/self/status"):
+            if ln.startswith("VmRSS:"):
+                return int(ln.split()[1]) / 1024
+    except Exception:
+        return None
+
+
+def ram_total_gb():
+    try:
+        if os.name == "nt":
+            import ctypes
+
+            class MS(ctypes.Structure):
+                _fields_ = [("l", ctypes.c_ulong), ("load", ctypes.c_ulong)] + [(n, ctypes.c_ulonglong) for n in "abcdefg"]
+            m = MS(); m.l = ctypes.sizeof(m); ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
+            return round(m.a / 2**30, 1)
+        for ln in open("/proc/meminfo"):
+            if ln.startswith("MemTotal:"):
+                return round(int(ln.split()[1]) / 2**20, 1)
+    except Exception:
+        return None
+
+
+def cpu_name():
+    try:
+        if os.name == "nt":
+            import winreg
+            k = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0")
+            return winreg.QueryValueEx(k, "ProcessorNameString")[0].strip()
+        for ln in open("/proc/cpuinfo"):
+            if ln.startswith("model name"):
+                return ln.split(":", 1)[1].strip()
+    except Exception:
+        pass
+    return platform.processor() or "desconocida"
+
+
+def nvidia(query="name,driver_version,memory.total,memory.used"):
+    exe = shutil.which("nvidia-smi")
+    if not exe:
+        return None
+    try:
+        out = subprocess.run([exe, f"--query-gpu={query}", "--format=csv,noheader,nounits"], capture_output=True,
+                             text=True, timeout=5).stdout.strip().splitlines()
+        return [s.strip() for s in out[0].split(",")] if out else None
+    except Exception:
+        return None
+
+
+def vram_used_mb():
+    n = nvidia("memory.used")
+    try:
+        return float(n[0]) if n else None
+    except Exception:
+        return None
+
+
+def sistema():
+    n = nvidia()
+    return {"so": f"{platform.system()} {platform.release()} ({platform.machine()})", "python": platform.python_version(),
+            "cpu": cpu_name(), "nucleos_logicos": os.cpu_count(), "ram_gb": ram_total_gb(),
+            "gpu": n[0] if n else "sin GPU NVIDIA detectada (nvidia-smi no disponible)",
+            "driver": n[1] if n else None, "vram_mb": float(n[2]) if n else None}
+
+
+# ------------------------------------------------------------------ un caso (subproceso)
+def pct(a, q):
+    a = sorted(a)
+    return a[min(len(a) - 1, max(0, int(math.ceil(q / 100 * len(a))) - 1))] if a else 0.0
+
+
+def run_case(preset, modo, segundos, backend_name, w=1280, h=720):
+    from endotrainer.sim3d.app3d import Sim3D, synthetic_box_frame, OPEN, CLOSED
+    t_build = time.perf_counter(); vram0 = vram_used_mb()
+    sim = Sim3D(w, h, preset, backend_name, verbose=False, procedure=MODOS[modo])
+    sim._adapt = lambda: None                     # subpasos fijos: medimos el preset tal cual
+    R0, t0 = sim.scope.pose(); raw = synthetic_box_frame(sim, R0, t0, w, h)
+    hands = ["izquierda"] if modo == "una_mano" else ["izquierda", "derecha"]
+
+    def inputs(t):
+        """Puntas sinteticas: circulo lento por el campo; pinza cierra 1 s de cada 3 s (agarre + traccion)."""
+        tips, jaws = {}, {}
+        for k, hd in enumerate(hands):
+            ph = t * 0.6 + k * math.pi
+            cx = w * (0.42 if k == 0 else 0.58)
+            tips[hd] = (cx + 0.12 * w * math.cos(ph), h * 0.5 + 0.12 * h * math.sin(ph))
+            jaws[hd] = CLOSED if (t + k * 1.5) % 3.0 < 1.0 else OPEN
+        return tips, jaws
+
+    dt, now = 1 / 60, 0.0
+    for _ in range(15):                           # calentamiento: compilacion JIT fuera de la medida
+        sim.frame(raw, now, *inputs(now)); now += dt
+    build_s = time.perf_counter() - t_build
+    sim.frame_ms.clear(); sim.render_ms.clear(); sim.tissue.sim_ms.clear()
+    mem0 = rss_mb(); mem_pk = mem0 or 0; vram_pk = vram0 or 0; n = 0
+    tend = time.perf_counter() + segundos
+    while time.perf_counter() < tend:
+        sim.frame(raw, now, *inputs(now)); now += dt; n += 1
+        if n % 60 == 0:
+            mem_pk = max(mem_pk, rss_mb() or 0); vram_pk = max(vram_pk, vram_used_mb() or 0)
+    fm, rm, sm = sim.frame_ms, sim.render_ms, sim.tissue.sim_ms
+    sub = sim.tissue.substeps
+    fps = lambda ms: round(1000.0 / ms, 1) if ms > 0 else None
+    mean = lambda a: sum(a) / len(a) if a else 0.0
+    return {"preset": sim.preset, "modo": modo, "procedimiento": MODOS[modo], "backend": sim.active, "frames": n,
+            "tets": getattr(getattr(sim.tissue, "scene", None), "n_tets", None),
+            "subpasos": sub, "arranque_s": round(build_s, 1),
+            "fps_total_medio": fps(mean(fm)), "fps_total_p1": fps(pct(fm, 99)),
+            "fps_fisica_medio": fps(mean(sm)), "fps_fisica_p1": fps(pct(sm, 99)),
+            "fps_render_medio": fps(mean(rm)), "fps_render_p1": fps(pct(rm, 99)),
+            "fisica_ms_medio": round(mean(sm), 2), "ms_por_subpaso": round(mean(sm) / max(1, sub), 3),
+            "render_ms_medio": round(mean(rm), 2), "frame_ms_medio": round(mean(fm), 2),
+            "ram_proceso_mb": round(mem_pk, 0) if mem_pk else None,
+            "vram_usada_mb": round(vram_pk - (vram0 or 0), 0) if vram0 is not None else None}
+
+
+# ------------------------------------------------------------------ veredicto
+def ok(r):
+    return r.get("fps_total_medio") and r["fps_total_medio"] >= OBJ_FPS and (r.get("fps_total_p1") or 0) >= OBJ_P1
+
+
+def veredicto(res, sis):
+    lines = []
+    for modo, txt in (("una_mano", "con una mano"), ("uniportal", "en uniportal con dos manos")):
+        rs = [r for r in res if r.get("modo") == modo and "error" not in r]
+        good = [r["preset"] for r in rs if ok(r)]
+        best = max(good, key=PRESETS.index) if good else None
+        if best:
+            lines.append(f"- {txt.capitalize()}: usa la calidad «{best.upper()}» (va fluida, ≥{OBJ_FPS:.0f} fps).")
+        elif rs:
+            f = max(rs, key=lambda r: r.get("fps_total_medio") or 0)
+            lines.append(f"- {txt.capitalize()}: ninguna calidad llega a {OBJ_FPS:.0f} fps; la mejor es «{f['preset'].upper()}» "
+                         f"con {f['fps_total_medio']} fps. Se podrá usar, pero irá a tirones.")
+    bk = next((r["backend"] for r in res if r.get("backend")), None)
+    if bk == "cpu":
+        lines.append("- Aviso: el simulador está usando la CPU, no la tarjeta gráfica. Instala o actualiza el driver de "
+                     "NVIDIA y en el Panel de control de NVIDIA asigna Python a la GPU NVIDIA.")
+    elif bk == "vulkan":
+        lines.append("- Aviso: se usa Vulkan, no CUDA. Funciona, pero un driver NVIDIA reciente suele dar más rendimiento.")
+    if sis.get("vram_mb") and sis["vram_mb"] < 4000:
+        lines.append(f"- La gráfica tiene {sis['vram_mb']:.0f} MB de memoria; es poca, mejor no subir de la calidad recomendada.")
+    lines.append("- En portátil: tenlo enchufado y en modo de máximo rendimiento durante el uso.")
+    return lines
+
+
+def texto(sis, res, ver, segundos):
+    L = [f"ENDOTRAINER 3D · PRUEBA DE RENDIMIENTO · {datetime.now():%Y-%m-%d %H:%M}", "",
+         "EQUIPO", f"  Sistema: {sis['so']}  ·  Python {sis['python']}", f"  CPU: {sis['cpu']} ({sis['nucleos_logicos']} hilos)",
+         f"  RAM: {sis['ram_gb']} GB", f"  GPU: {sis['gpu']}" + (f"  ·  VRAM {sis['vram_mb']:.0f} MB  ·  driver {sis['driver']}" if sis.get('vram_mb') else ""),
+         f"  Motor de cálculo: {next((r['backend'] for r in res if r.get('backend')), 'ninguno')}", "",
+         f"RESULTADOS ({segundos:.0f} s por caso, sin webcam, entradas sintéticas; p1 = el 1 % de fotogramas más lentos)",
+         f"  {'modo':<10}{'calidad':<8}{'fps tot':>8}{'p1':>6}{'física':>8}{'p1':>6}{'render':>8}{'p1':>6}{'subp':>5}{'ms/sub':>7}{'RAM MB':>8}{'VRAM':>6}  ok"]
+    for r in res:
+        if "error" in r:
+            L.append(f"  {r['modo']:<10}{r['preset']:<8}  ERROR: {r['error'][:90]}"); continue
+        v = lambda k: "-" if r.get(k) is None else f"{r[k]:.0f}" if isinstance(r[k], float) and r[k] >= 100 else str(r[k])
+        L.append(f"  {r['modo']:<10}{r['preset']:<8}{v('fps_total_medio'):>8}{v('fps_total_p1'):>6}{v('fps_fisica_medio'):>8}"
+                 f"{v('fps_fisica_p1'):>6}{v('fps_render_medio'):>8}{v('fps_render_p1'):>6}{v('subpasos'):>5}{v('ms_por_subpaso'):>7}"
+                 f"{v('ram_proceso_mb'):>8}{v('vram_usada_mb'):>6}  {'sí' if ok(r) else 'no'}")
+    L += ["", "VEREDICTO", *ver, "", "Umbral usado: 30 fps de media y 20 fps en el p1 (criterio APROXIMADO)."]
+    return "\n".join(L)
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Benchmark de rendimiento Endotrainer 3D (sin webcam)")
+    ap.add_argument("--segundos", type=float, default=20)
+    ap.add_argument("--presets", default=",".join(PRESETS))
+    ap.add_argument("--modos", default=",".join(MODOS))
+    ap.add_argument("--backend", choices=["cuda", "vulkan", "cpu"])
+    ap.add_argument("--salida", default=os.path.join(ROOT, "informes"))
+    ap.add_argument("--caso", help=argparse.SUPPRESS)      # interno: preset:modo -> JSON por stdout
+    a = ap.parse_args()
+    if a.caso:
+        p, m = a.caso.split(":")
+        try:
+            r = run_case(p, m, a.segundos, a.backend)
+        except Exception as e:   # noqa
+            r = {"preset": p, "modo": m, "error": repr(e)}
+        print("@@RESULT@@" + json.dumps(r, default=float)); return 0
+    sis = sistema(); res = []
+    print(f"CPU: {sis['cpu']} · RAM {sis['ram_gb']} GB · GPU: {sis['gpu']}")
+    presets = [p.strip() for p in a.presets.split(",") if p.strip()]
+    modos = [m.strip() for m in a.modos.split(",") if m.strip()]
+    total = len(presets) * len(modos); i = 0
+    for m in modos:
+        for p in presets:
+            i += 1; print(f"[{i}/{total}] {m} · calidad {p} ({a.segundos:.0f} s + arranque)...", flush=True)
+            cmd = [sys.executable, os.path.abspath(__file__), "--caso", f"{p}:{m}", "--segundos", str(a.segundos)]
+            if a.backend:
+                cmd += ["--backend", a.backend]
+            try:
+                out = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT, timeout=a.segundos * 6 + 300)
+                line = next((l for l in out.stdout.splitlines() if l.startswith("@@RESULT@@")), None)
+                r = json.loads(line[10:]) if line else {"preset": p, "modo": m, "error": (out.stderr or "sin salida").strip()[-300:]}
+            except subprocess.TimeoutExpired:
+                r = {"preset": p, "modo": m, "error": "tiempo agotado"}
+            res.append(r)
+            print("     " + (f"ERROR {r['error'][:120]}" if "error" in r else
+                             f"{r['fps_total_medio']} fps (p1 {r['fps_total_p1']}) · {r['backend']}"), flush=True)
+    ver = veredicto(res, sis)
+    os.makedirs(a.salida, exist_ok=True); stamp = datetime.now().strftime("%Y%m%d_%H%M")
+    base = os.path.join(a.salida, f"rendimiento_{stamp}")
+    txt = texto(sis, res, ver, a.segundos)
+    open(base + ".txt", "w", encoding="utf-8").write(txt)
+    json.dump({"sistema": sis, "resultados": res, "veredicto": ver, "segundos_por_caso": a.segundos,
+               "umbral": {"fps_medio": OBJ_FPS, "fps_p1": OBJ_P1, "nota": "APROXIMADO"}},
+              open(base + ".json", "w", encoding="utf-8"), indent=1, ensure_ascii=False)
+    print("\n" + txt + f"\n\nInforme: {base}.txt / .json")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
