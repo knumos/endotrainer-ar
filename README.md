@@ -152,6 +152,12 @@ Verde = trayectoria / zona segura · Amarillo = objetivos (puntos, estaciones, m
 La anatomia es **esquematica y aproximada** (posiciones, trayectos y grosores elegidos para la practica en box-trainer, no anatomia real ni a escala). Revisar (1.3.0): estaciones JES y JSCCR, variabilidad de la cólica derecha, holgura tráquea/recurrente, trayecto del conducto torácico, nivel de ligadura de la VMI, nervios hipogástricos. Revisar: relaciones de ureter / vasos iliacos / nervio obturador en el modo pelvico y el 6; posiciones de AP, bronquio, recurrente y frenico en VATS; arco no-go de pared anterior en TAMIS; textos de los pasos.
 
 ## Changelog
+### 1.3.11 (anatomía R11)
+- Ganglios que asomaban sobre la grasa antes de disecar (106recR, 222-rt, 231, 232, 241, 3a) quedan enteros bajo la superficie (≥ 0,5 mm); 231/232 se desplazan a lo largo de la a. cólica izquierda sin invadirla. El ganglio 7 de VATS ya no se trunca por el suelo. APROXIMADO.
+- `_mapa` de ejes propio en pelvis, VATS y TAMIS; cita del diámetro del bronquio principal izq. (Hannallah 1995, PMID 7780065) y del frénico anterior a la raíz pulmonar (StatPearls, PMID 30020697), verificadas en PubMed.
+- TAMIS 3D: se quita la banda «Pared anterior (próstata / vagina)», que quedaba sobre la pared posterior; el aviso pasa a una línea fija del HUD (el canal no cambia).
+- Tests: los que dependen de taichi se omiten en un entorno sin taichi en vez de dar error.
+
 ### 1.3.10 (anatomía R10 + prueba de rendimiento)
 - Revisión anatómica R10: en VATS izquierda la estación 4L queda medial al ligamento arterioso (pista 4L/5); el cayado de la ácigos en Ivor Lewis nace sin tramo hacia la columna; uniportal: etiqueta de la pared membranosa (centro, inicio de la sutura). Referencias Rusch 2009 (PMID 19357537) y Kim 2015 (PMID 26175770) verificadas en PubMed.
 - Nueva prueba de rendimiento sin webcam: `perf_bench_windows.bat` (doble clic, usa `.venv3d`) o `python tools/perf_bench.py`. Mide backend, fps de física y render (media y p1), subpasos y memoria, y da un veredicto del preset recomendado (umbral 30 fps / p1 20 fps: APROXIMADO). Informe en `informes/rendimiento_*.txt`.
