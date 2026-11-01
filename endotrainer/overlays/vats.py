@@ -1,4 +1,4 @@
-"""VATS: estaciones mediastinicas 4R/4L, 7, 10/11 + estructuras (APROXIMADO, revisar)."""
+"""VATS izquierda: estaciones mediastinicas 4L/5 (ventana aortopulmonar), 7 y 10/11 + estructuras (APROXIMADO). La 4R no es accesible desde el hemitorax izquierdo."""
 from .base import Overlay
 
 
