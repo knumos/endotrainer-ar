@@ -2402,7 +2402,7 @@
       "nu": 0.45,
       "rho": 1100.0
      },
-     "_nota": "Bronquio principal izquierdo: diametro interno ~11-12 mm, longitud ~5 cm (TC); pared ~1,5 mm (bronquios grandes 1-2 mm). E efectivo 0,3 MPa APROXIMADO (anillos cartilaginosos no modelados por separado)."
+     "_nota": "Bronquio principal izquierdo: diametro interno ~11-12 mm (12,4 +- 1,5 mm en hombres y 10,7 +- 1,0 mm en mujeres; Hannallah et al., J Cardiothorac Vasc Anesth 1995;9:119-21, PMID 7780065), longitud ~5 cm (TC); Ø externo 15 mm = luz 12 + 2 x pared 1,5; pared ~1,5 mm (bronquios grandes 1-2 mm). E efectivo 0,3 MPa APROXIMADO (anillos cartilaginosos no modelados por separado)."
     },
     "recto": {
      "r_out": 0.02,
@@ -2469,10 +2469,11 @@
    }
   },
   "procedures": {
-   "_nota": "Sobrescrituras por procedimiento sobre sim3d_gpu (mezcla profunda). Geometria APROXIMADA, coherente con modes[] 2D y revisiones R1/R2. Fuentes en docs/REFERENCES.md.",
+   "_nota": "Sobrescrituras por procedimiento sobre sim3d_gpu (mezcla profunda). Geometria APROXIMADA, coherente con modes[] 2D y revisiones R1/R2. Fuentes en docs/REFERENCES.md. Ejes: sim3d_gpu._nota describe los de la pelvis (procedimiento base); cada procedimiento con malla propia declara los suyos en _mapa (no se heredan). Los ganglios quedan enteros bajo la superficie de la grasa (fat_top, holgura >= 0,5 mm; R11), salvo la lesión de TAMIS, que protruye hacia la luz a propósito.",
    "pelvis": {
     "title": "Linfadenectomía pélvica + disección",
     "side": "derecha",
+    "_mapa": "Pared pélvica DERECHA (ejes de sim3d_gpu._nota): x craneal -> caudal (x=0 en la bifurcación ilíaca común), y lateral -> medial, z hacia la óptica. APROXIMADO.",
     "hints": [
      "Expón el campo: tracción de la grasa con la pinza izquierda hacia medial.",
      "Identifica el uréter y la A./V. ilíaca externa antes de disecar (zonas rojas).",
@@ -2556,6 +2557,7 @@
     "title": "VATS izquierda · linfadenectomía mediastínica (4L, 7, 10L)",
     "side": "izquierda",
     "engine": "tissue",
+    "_mapa": "x = posterior (vago, columna) -> anterior (frénico), y = caudal (bronquio principal izq.) -> craneal (cayado aórtico), z hacia la óptica = lateral (hemitórax izq.); más profundo = medial (tráquea, esófago). El frénico pasa por delante de la raíz del pulmón y el vago por detrás (StatPearls 'Anatomy, Thorax, Phrenic Nerves', PMID 30020697). APROXIMADO.",
     "fat_thickness_m": 0.026,
     "_mapa_2d": "x = 0.05 + 0.05*u, y = 0.035 - 0.05*v (u,v de modes[vats].anatomy); profundidad z y radios reales APROXIMADOS",
     "structures": [
@@ -2810,6 +2812,7 @@
     "title": "TAMIS · escisión de espesor completo (margen 1 cm)",
     "side": "pared posterior",
     "engine": "tissue",
+    "_mapa": "Pared rectal POSTERIOR vista desde la luz: x = circunferencial (izquierda <-> derecha del paciente; canal de radio tubular.lumen_r_m alrededor de un eje paralelo a y), y = eje del recto, z hacia la luz (la grasa perirrectal queda por fuera). El campo cubre ~140° de la circunferencia posterior: la pared anterior real (próstata/vagina) queda fuera; la banda 'Pared anterior' es un marcador esquemático de zona no-go, no su posición real (R11.4, pendiente de decisión). APROXIMADO.",
     "fat_thickness_m": 0.014,
     "procedural_tex": 0.35,
     "layers": [
