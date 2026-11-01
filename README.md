@@ -152,6 +152,11 @@ Verde = trayectoria / zona segura · Amarillo = objetivos (puntos, estaciones, m
 La anatomia es **esquematica y aproximada** (posiciones, trayectos y grosores elegidos para la practica en box-trainer, no anatomia real ni a escala). Revisar (1.3.0): estaciones JES y JSCCR, variabilidad de la cólica derecha, holgura tráquea/recurrente, trayecto del conducto torácico, nivel de ligadura de la VMI, nervios hipogástricos. Revisar: relaciones de ureter / vasos iliacos / nervio obturador en el modo pelvico y el 6; posiciones de AP, bronquio, recurrente y frenico en VATS; arco no-go de pared anterior en TAMIS; textos de los pasos.
 
 ## Changelog
+### 1.3.10 (anatomía R10 + prueba de rendimiento)
+- Revisión anatómica R10: en VATS izquierda la estación 4L queda medial al ligamento arterioso (pista 4L/5); el cayado de la ácigos en Ivor Lewis nace sin tramo hacia la columna; uniportal: etiqueta de la pared membranosa (centro, inicio de la sutura). Referencias Rusch 2009 (PMID 19357537) y Kim 2015 (PMID 26175770) verificadas en PubMed.
+- Nueva prueba de rendimiento sin webcam: `perf_bench_windows.bat` (doble clic, usa `.venv3d`) o `python tools/perf_bench.py`. Mide backend, fps de física y render (media y p1), subpasos y memoria, y da un veredicto del preset recomendado (umbral 30 fps / p1 20 fps: APROXIMADO). Informe en `informes/rendimiento_*.txt`.
+- Tests: `test_backend_smoke` y el caso corto de `test_perf_bench` se omiten si taichi no está instalado.
+
 ### 1.3.9 (hotfix de arranque 3D)
 - Al arrancar, un backend GPU (CUDA/Vulkan) solo se acepta si ejecuta un kernel de prueba; si falla se prueba el siguiente (Vulkan, después CPU) en vez de caer al primer frame y acabar en la versión 2D. Coste ~30 ms una vez.
 - El backend activo y el motivo de los descartados quedan en la consola, en el autotest (`--selftest`) y en el informe de sesión (`backend_descartados`).
