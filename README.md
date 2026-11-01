@@ -152,6 +152,10 @@ Verde = trayectoria / zona segura · Amarillo = objetivos (puntos, estaciones, m
 La anatomia es **esquematica y aproximada** (posiciones, trayectos y grosores elegidos para la practica en box-trainer, no anatomia real ni a escala). Revisar (1.3.0): estaciones JES y JSCCR, variabilidad de la cólica derecha, holgura tráquea/recurrente, trayecto del conducto torácico, nivel de ligadura de la VMI, nervios hipogástricos. Revisar: relaciones de ureter / vasos iliacos / nervio obturador en el modo pelvico y el 6; posiciones de AP, bronquio, recurrente y frenico en VATS; arco no-go de pared anterior en TAMIS; textos de los pasos.
 
 ## Changelog
+### 1.3.9 (hotfix de arranque 3D)
+- Al arrancar, un backend GPU (CUDA/Vulkan) solo se acepta si ejecuta un kernel de prueba; si falla se prueba el siguiente (Vulkan, después CPU) en vez de caer al primer frame y acabar en la versión 2D. Coste ~30 ms una vez.
+- El backend activo y el motivo de los descartados quedan en la consola, en el autotest (`--selftest`) y en el informe de sesión (`backend_descartados`).
+
 ### 1.3.8 (hotfix de memoria GPU)
 - Render 3D: se liberan los buffers de las mallas temporales (instrumentos y extras) en cada frame; antes se perdían ~40 kB/frame (~4 GB/hora a 30 fps). Test de regresión `tests/test_render_buffers.py`.
 
