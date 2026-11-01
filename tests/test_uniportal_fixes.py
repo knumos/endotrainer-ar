@@ -1,4 +1,5 @@
 """phys/uniportal-fixes: mano desplazada determinista (derecha) e histeresis temporal del recuento de choques de ejes."""
+import importlib.util
 import unittest
 import numpy as np
 
@@ -9,6 +10,7 @@ except Exception as e:   # noqa
 
 
 @unittest.skipIf(app3d is None, "sim3d no disponible")
+@unittest.skipUnless(importlib.util.find_spec("taichi"), "taichi no instalado (solo dependencia ausente)")
 class TestUniportalFixes(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

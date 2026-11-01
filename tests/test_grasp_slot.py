@@ -5,12 +5,14 @@ Antes: Tissue3D.step asignaba la ranura h por orden alfabetico de las manos PRES
 la derecha pasaba a la ranura 0 y las particulas agarradas (grab = 0 + 1) seguian a la punta DERECHA:
 el tejido "saltaba" de pinza. Ocurre al sacar/meter un instrumento del campo (FieldSwapper v1.4.0).
 """
+import importlib.util
 import unittest
 import numpy as np
 
 CLOSED, OPEN = "CERRADA", "ABIERTA"
 
 
+@unittest.skipUnless(importlib.util.find_spec("taichi"), "taichi no instalado (solo dependencia ausente)")
 class TestGraspSlotStable(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

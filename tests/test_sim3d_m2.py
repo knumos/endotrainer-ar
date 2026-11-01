@@ -130,6 +130,7 @@ class TestRecurrente3D(unittest.TestCase):
         self.assertEqual(conflicts("vats"), [])
 
 
+@unittest.skipUnless(HAVE, "taichi no disponible")
 class TestMargen30(unittest.TestCase):
     def test_margen_independiente_de_la_optica(self):
         """Mismo corte visto con 0 y 30 grados (rayo oblicuo) -> mismo margen medido sobre el tejido cortado."""
@@ -147,6 +148,7 @@ class TestMargen30(unittest.TestCase):
         self.assertGreater(out[0], 8.0)
 
 
+@unittest.skipUnless(HAVE, "taichi no disponible")
 class TestColoresTejido(unittest.TestCase):
     def test_bronquio_distinto_de_intestino(self):
         from endotrainer.sim3d.bowel import Anastomosis3D as BowelSim
@@ -160,6 +162,7 @@ class TestColoresTejido(unittest.TestCase):
         self.assertFalse(np.isclose(cI, cart, atol=1e-3).all(1).any())         # el intestino no tiene cartilago
 
 
+@unittest.skipUnless(HAVE, "taichi no disponible")
 class TestRectoTubular(unittest.TestCase):
     def test_canal_estable(self):
         from endotrainer.sim3d.tissue import Tissue3D

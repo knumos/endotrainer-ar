@@ -1,9 +1,11 @@
 """v1.3.8: regresion de la fuga de buffers GPU en las mallas temporales (instrumentos/extras) de LapRenderer.render."""
+import importlib.util
 import unittest
 
 from endotrainer.sim3d import app3d
 
 
+@unittest.skipUnless(importlib.util.find_spec("taichi"), "taichi no instalado (solo dependencia ausente)")
 class TestRenderBuffersReleased(unittest.TestCase):
     def test_temp_mesh_buffers_released_each_frame(self):
         sim = app3d.Sim3D(320, 180, "test", "cpu", verbose=False)

@@ -1,4 +1,5 @@
 """Antirrebote temporal del cierre y retencion acotada por oclusion (phys/grasp-debounce)."""
+import importlib.util
 import unittest
 from endotrainer import shared
 from endotrainer.core.grasp import GraspMonitor, OPEN, CLOSED, DEBOUNCE_S, OCCLUSION_HOLD_S
@@ -72,6 +73,7 @@ class TestDebounce(unittest.TestCase):
         self.assertEqual(s, [OPEN, None])
 
 
+@unittest.skipUnless(importlib.util.find_spec("taichi"), "taichi no instalado (solo dependencia ausente)")
 class TestSim3DOcclusion(unittest.TestCase):
     """Camino 3D: al perderse el marcador tras el tope el tejido se suelta (nunca queda pegado)."""
     def test_release_after_cap_3d(self):
