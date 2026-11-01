@@ -393,7 +393,7 @@ class Sim3D:
 
     def report(self):
         fm = np.array(self.frame_ms[-600:] or [0]); rm = np.array(self.render_ms[-600:] or [0])
-        return {"version": __version__, "fecha": datetime.now().strftime("%Y-%m-%d %H:%M"), "backend": self.active,
+        return {"version": __version__, "fecha": datetime.now().strftime("%Y-%m-%d %H:%M"), "backend": self.active, "backend_descartados": dict(backend.ERRORS),
                 "gl": self.renderer.info, "registro": self.last_pose_src, "frame_ms_medio": round(float(fm.mean()), 2),
                 "frame_ms_p95": round(float(np.percentile(fm, 95)), 2), "render_ms_medio": round(float(rm.mean()), 2),
                 "procedimiento": self.procedure,
