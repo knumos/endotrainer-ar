@@ -2964,7 +2964,7 @@
      "air_z": 0.03,
      "max_edge_m": 0.008,
      "plan": {
-      "_nota": "Empieza en la union membranosa-cartilaginosa posterior y avanza hacia la cara anterior (sutura continua 360°, nudo anterior).",
+      "_nota": "Empieza en el centro de la pared membranosa (posterior, theta 180 = membranosa_centro_deg; las uniones membranosa-cartilaginosa quedan a ±55°, en 125° y 235°) y avanza por la unión hacia la cara cartilaginosa anterior (sutura continua 360°, nudo anterior).",
       "theta_deg": [
        180,
        155,
@@ -2977,7 +2977,7 @@
      },
      "mesentery": {
       "enabled": false,
-      "label": "Unión membranosa-cartilaginosa",
+      "label": "Pared membranosa (centro, inicio de la sutura)",
       "theta_deg": 180
      },
      "thread_break_N": 12.3,
