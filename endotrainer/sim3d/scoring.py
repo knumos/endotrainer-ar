@@ -109,9 +109,10 @@ def _fmt(v):
 
 
 def append_csv(summary, path=os.path.join("sessions", "progreso.csv")):
-    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    from endotrainer.core.storage import private_dir, private_open
+    private_dir(os.path.dirname(path) or ".")
     new = not os.path.exists(path)
-    with open(path, "a", newline="", encoding="utf-8-sig" if new else "utf-8") as f:
+    with private_open(path, "a", newline="", encoding="utf-8-sig" if new else "utf-8") as f:
         w = csv.writer(f, delimiter=";")
         if new:
             w.writerow(COLUMNS)

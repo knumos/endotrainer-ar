@@ -630,7 +630,7 @@ def bench(preset="auto", backend_name=None, frames=180, w=1280, h=720, procedure
 
 # ---------------------------------------------------------------------- bucle en vivo
 def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_name=None, calib_path=None, virtual=False, procedure="pelvis"):
-    from endotrainer.core.camera import Camera
+    from endotrainer.core.camera import Camera, ScoringClock, live_frame
     cc = local_cfg.get("camera", {})
     w, h = cc.get("width", 1280), cc.get("height", 720)
     cam = Camera(cc.get("index", 0) if camera_index is None else camera_index, w, h, cc.get("fps", 30), cc.get("backend", "auto"), test)
@@ -662,14 +662,19 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
         cv2.namedWindow(WINDOW, cv2.WINDOW_NORMAL); cv2.resizeWindow(WINDOW, w, h); cv2.setMouseCallback(WINDOW, on_mouse)
     except cv2.error:
         print("[error] OpenCV sin ventana (headless). Instala opencv-contrib-python (no -headless)."); return
-    os.makedirs("sessions", exist_ok=True); os.makedirs("screenshots", exist_ok=True)
+    from endotrainer.core.storage import private_dir, private_png
+    private_dir("sessions"); private_dir("screenshots")
+    clock = ScoringClock(); last_out = None
     while True:
         raw = cam.read()
-        out = sim.frame(raw, time.time())
+        now = clock.advance(time.monotonic(), cam.fresh)
+        out = live_frame(sim, raw, now, cam.fresh, last_out)
+        if cam.fresh:
+            last_out = out
         cv2.imshow(WINDOW, out); k = cv2.waitKeyEx(1)
         kc = k & 0xFF if k != -1 else -1
         if kc in (ord('q'), 27): break
-        elif kc == ord(' '): sim.pedal_until = time.time() + 0.35
+        elif kc == ord(' '): sim.pedal_until = clock.value + 0.35
         elif kc == ord('v'): sim.mode = "virtual" if sim.mode == "auto" else "auto"
         elif kc == ord(']'): sim.scope.phi += math.radians(10)
         elif kc == ord('['): sim.scope.phi -= math.radians(10)
@@ -689,7 +694,7 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
             if getattr(sim.tissue, "t", 0) > 10: save_report(sim)      # cada intento queda en progreso.csv
             sim.tissue.reset(); sim.t_start = None; sim.hint_i = 0
         elif kc == ord('s'):
-            p = os.path.join("screenshots", datetime.now().strftime("py3d_%Y%m%d_%H%M%S.png")); cv2.imwrite(p, out); print("Captura:", p)
+            p = os.path.join("screenshots", datetime.now().strftime("py3d_%Y%m%d_%H%M%S_%f.png")); private_png(p, out); print("Captura:", p)
         elif kc == ord('j'):
             save_report(sim)
     summ = save_report(sim); cam.release()
@@ -704,15 +709,16 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
 
 def save_report(sim, out_dir="sessions"):
     """JSON completo + fila en sessions/progreso.csv. Devuelve el resumen pedagogico (o None si falla)."""
-    os.makedirs(out_dir, exist_ok=True)
+    from endotrainer.core.storage import private_dir, private_open
+    private_dir(out_dir)
     rep = sim.report()
-    p = os.path.join(out_dir, datetime.now().strftime("sesion3d_%Y%m%d_%H%M%S.json"))
+    p = os.path.join(out_dir, datetime.now().strftime("sesion3d_%Y%m%d_%H%M%S_%f.json"))
     try:
         from .scoring import summarize, append_csv
         summ = summarize(rep); rep["resumen"] = {k: v for k, v in summ.items() if k != "lineas"}
     except Exception as e:      # noqa  (el resumen nunca debe impedir guardar el informe)
         summ = None; rep["resumen_error"] = repr(e)
-    with open(p, "w", encoding="utf-8") as f:
+    with private_open(p) as f:
         json.dump(rep, f, indent=1, ensure_ascii=False, default=float)
     print("Informe:", p)
     if summ:

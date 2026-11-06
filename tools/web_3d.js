@@ -1,11 +1,12 @@
 /* Secuencia demo del modo 7 (Disección 3D) + tiempos en Chrome headless (WebGL SwiftShader), con y sin estrangulado de CPU.
    Uso: NODE_PATH=<dir con playwright-core>/node_modules node tools/web_3d.js OUTDIR [CHROME_PATH] */
 const { chromium } = require("playwright-core");
+const { chromiumOptions } = require("./chromium_options.js");
 const fs = require("fs"), path = require("path");
 const out = process.argv[2] || "out/web3d", exe = process.argv[3] || "/usr/bin/google-chrome";
 fs.mkdirSync(out, { recursive: true });
 (async () => {
-  const browser = await chromium.launch({ executablePath: exe, args: ["--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
+  const browser = await chromium.launch(chromiumOptions(exe, ["--use-angle=swiftshader", "--ignore-gpu-blocklist"]));
   const page = await browser.newPage({ viewport: { width: 1180, height: 820 }, deviceScaleFactor: 1 });
   const errors = []; page.on("pageerror", (e) => errors.push(String(e)));
   const url = "file://" + path.resolve(__dirname, "..", "web", "index.html") + "?test=1";

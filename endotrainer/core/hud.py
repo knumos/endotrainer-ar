@@ -2,7 +2,7 @@
 import math
 
 HELP = ("1-6 modo · 0 off · n/b paso · [ ] bisel ±15° · r reset · l horizonte · +/- opacidad · "
-        "t tracking · k calibrar · g pinza ratón · j calibrar pinza · v calibrar hilo · o color hilo · c contadores · e sesión · h ayuda · s captura · q salir")
+        "t tracking · k calibrar · g pinza ratón · j calibrar pinza · v calibrar hilo · o color hilo · c contadores · e sesión+imagen · h ayuda · s captura · q salir")
 
 
 def draw_bevel_dial(cv, center, bevel, lock):

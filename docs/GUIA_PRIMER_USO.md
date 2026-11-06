@@ -120,6 +120,11 @@ También puedes lanzar uno directamente, por ejemplo `run3d_windows.bat tamis` o
 - **Al salir (`q`)** aparece el **RESUMEN** con la puntuación orientativa, la seguridad, el progreso y consejos. Cada intento se añade a **`sessions\progreso.csv`**, que se abre con Excel (separador «;»), para seguir tu evolución y compartirla con residentes.
   La puntuación es **APROXIMADA y no está validada**; sirve para comparar tus propios intentos.
 
+## Privacidad y modo de respaldo
+Si el 3D pasa automaticamente al 2D, al salir del 2D se guardan solo metricas/JSON por defecto. Una imagen requiere la tecla `e`/`s` o autorizar `session.save_image_on_exit: true` en `config.yaml` (valor de fabrica: `false`). Sin captura nueva, el 2D/3D pausa la puntuacion y avisa; el modo `--test` sigue siendo una simulacion deliberada.
+
+No publicar la raiz del proyecto, `.git`, `sessions/`, `screenshots/`, `informes/` ni configuracion local. Para la web en el mismo PC, servir solo `web/` con `python3 -m http.server 8000 --bind 127.0.0.1 --directory web` y abrir `http://localhost:8000/?embedded`. Desde otro dispositivo, usar HTTPS y una distribucion minima, no el repo completo. Ver README para limites y fuentes JSON admitidas.
+
 ## 5. Si algo falla
 
 | Síntoma | Qué hacer |

@@ -56,6 +56,32 @@ def synthetic_frame(w=1280, h=720, t=0.0, tips=None, thread=None, thread_bgr=(17
     return img
 
 
+def live_frame(sim, raw, now, fresh, previous=None):
+    """No simulation/scoring call at all when capture is stale or unavailable."""
+    if fresh:
+        return sim.frame(raw, now)
+    out = (previous if previous is not None else raw).copy()
+    cv2.putText(out, "IMAGEN CONGELADA / SIN IMAGEN NUEVA - PUNTUACION EN PAUSA",
+                (12, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 0, 255), 2, cv2.LINE_AA)
+    return out
+
+
+class ScoringClock:
+    """Only intervals bounded by two fresh frames count toward training time."""
+    def __init__(self):
+        self.value = None
+        self._last = None
+        self._active = False
+
+    def advance(self, now, fresh=True):
+        if self.value is None:
+            self.value = now
+        elif fresh and self._active:
+            self.value += max(0.0, now - self._last)
+        self._last, self._active = now, bool(fresh)
+        return self.value
+
+
 class Camera:
     def __init__(self, index=0, width=1280, height=720, fps=30, backend="auto", test=False,
                  max_failures=15, reopen_interval=2.0):
@@ -63,6 +89,8 @@ class Camera:
         self.max_failures, self.reopen_interval = max_failures, reopen_interval
         self.cap, self.fail, self.last_try, self.last_frame, self.status = None, 0, 0.0, None, ""
         self.test = test
+        self.fresh = False
+        self.frame_state = "sintetica" if test else "sin_imagen"
         if test:
             self.status = "Modo prueba (sin cámara)"
         else:
@@ -84,10 +112,15 @@ class Camera:
         return False
 
     def read(self):
+        self.fresh = False
+        if self.test:
+            self.fresh, self.frame_state = True, "sintetica"
+            return synthetic_frame(self.w, self.h, time.time())
         if self.cap is not None:
             ok, f = self.cap.read()
-            if ok:
+            if ok and f is not None and f.size:
                 self.fail, self.status, self.last_frame = 0, "", f
+                self.fresh, self.frame_state = True, "vigente"
                 return f
             self.fail += 1
             self.status = f"Fallo de lectura ({self.fail}), reintentando..."
@@ -95,6 +128,7 @@ class Camera:
                 self.cap.release(); self.cap = None
         elif not self.test and time.time() - self.last_try > self.reopen_interval:
             self._open()
+        self.frame_state = "congelada" if self.last_frame is not None else "sin_imagen"
         if self.last_frame is not None:
             return self.last_frame.copy()
         return synthetic_frame(self.w, self.h, time.time())

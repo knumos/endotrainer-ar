@@ -28,6 +28,19 @@ class TestWebBuild(unittest.TestCase):
     def test_embedded_json_equals_shared(self):
         self.assertEqual(embedded_data(), shared.data())
 
+    def test_version_is_literal_html_text(self):
+        from unittest.mock import patch
+        data = dict(shared.data(), version='1.3.11 & laboratorio <educativo> "demo"')
+        read = build_web.read
+        with patch.object(build_web, "read", side_effect=lambda p: json.dumps(data) if p == build_web.DATA else read(p)):
+            html = build_web.build()
+        self.assertIn("<title>Endotrainer AR (web) v1.3.11 &amp; laboratorio &lt;educativo&gt; &quot;demo&quot;</title>", html)
+
+    @unittest.skipIf(NODE is None, "node no instalado")
+    def test_ui_literal_text_regressions(self):
+        r = subprocess.run([NODE, "--test", os.path.join(ROOT, "tests", "js", "ui.test.js"), os.path.join(ROOT, "tests", "js", "content.test.js")], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
     def test_same_modes_and_structures(self):
         web, py = embedded_data(), build_modes({})
         self.assertEqual([(m["id"], m["name"]) for m in web["modes"]], [(k, ov.name) for k, ov in py.items()])

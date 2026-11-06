@@ -58,11 +58,12 @@ if exist "%VENV%\deps_ok.txt" (
 )
 if "!NEEDDEPS!"=="1" (
   echo Instalando dependencias ^(necesita internet, 2-5 minutos la primera vez^) ...
-  "%VPY%" -m pip install --upgrade pip >nul
-  "%VPY%" -m pip install -r requirements-3d.txt
+  REM Eliminar variantes que comparten cv2 ANTES de reinstalar desde los requisitos.
+  "%VPY%" -m pip uninstall -y opencv-python opencv-python-headless >nul 2>&1
+  "%VPY%" -m pip install --force-reinstall -r requirements-3d.txt
   if errorlevel 1 (
     echo Reintentando la instalacion ...
-    "%VPY%" -m pip install -r requirements-3d.txt
+    "%VPY%" -m pip install --force-reinstall -r requirements-3d.txt
   )
   if errorlevel 1 (
     echo [ERROR] Fallo la instalacion de dependencias. Revisa la conexion a internet y vuelve a ejecutar.
@@ -70,8 +71,6 @@ if "!NEEDDEPS!"=="1" (
     pause
     exit /b 1
   )
-  "%VPY%" -m pip uninstall -y opencv-python opencv-python-headless >nul 2>&1
-  "%VPY%" -m pip install --force-reinstall --no-deps "opencv-contrib-python>=4.8" >nul
   copy /y requirements-3d.txt "%VENV%\deps_ok.txt" >nul
 )
 

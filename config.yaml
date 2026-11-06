@@ -35,3 +35,8 @@ mouse:
   hand: izquierda       # arrastrar con el raton simula esta punta
 screenshots_dir: screenshots
 sessions_dir: sessions
+
+# Privacidad: al salir del 2D (tambien tras fallback desde 3D), solo JSON.
+# true autoriza expresamente un PNG automatico. Tecla e: JSON + PNG manual.
+session:
+  save_image_on_exit: false

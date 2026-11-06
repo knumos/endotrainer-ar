@@ -9,7 +9,8 @@ from endotrainer.core.alerts import AlertManager
 from endotrainer.core.suture import SutureMonitor
 from endotrainer.tracking.thread import ThreadDetector
 from endotrainer.core.anatomy import draw_structure
-from endotrainer.core.camera import Camera, synthetic_frame
+from endotrainer.core.camera import Camera, ScoringClock, synthetic_frame
+from endotrainer.core.storage import private_dir, private_png
 from endotrainer.core.drawing import Canvas
 from endotrainer.core.geometry import bevel_transform, REF_W, REF_H, HALF
 from endotrainer.core.hud import draw_hud
@@ -54,6 +55,7 @@ class State:
         self.suture = SutureMonitor(sc, self.modes[1].n_steps() if 1 in self.modes else 8)
         self.thread_cal, self.thread_pts = False, None
         self.session = Session()
+        self.scoring_clock = ScoringClock()
         self.prev_tips, self.tips, self.dets, self.last_out = {}, {}, [], None
         self.hand_names = {k: v.get("label", k) for k, v in self.markers.items()}
 
@@ -218,9 +220,16 @@ def jaw_calibration_step(st):
         st.jaw_cal = None
 
 
-def render(frame, st, fps=0.0, cam_status="", now=None):
-    now = time.time() if now is None else now
-    disp, T = process(frame, st, now)
+def render(frame, st, fps=0.0, cam_status="", now=None, fresh=True):
+    now = st.scoring_clock.advance(time.time() if now is None else now, fresh)
+    if fresh:
+        disp, T = process(frame, st, now)
+    else:
+        # Do not update tracker, tissue, alerts, grasp, paths or session time.
+        st.prev_tips = {}
+        disp = display_frame(frame, st)
+        T = st.transform(*disp.shape[1::-1])
+        cam_status = "IMAGEN CONGELADA / SIN IMAGEN NUEVA - puntuacion en pausa · " + cam_status
     return draw(disp, st, T, now, fps, cam_status)
 
 
@@ -290,7 +299,7 @@ def render_all(outdir, w, h, cfg):
     hit = T.to_px(*nerve.pts[1])
     out = _settle(st, w, h, {"izquierda": (*hit, jaw), "derecha": (*right_park, jaw)}, now, 6)
     cv2.imwrite(os.path.join(outdir, "demo_mode6_dissection.png"), out); print("OK demo_mode6_dissection", st.modes[6].metrics(now))
-    stem, rep = st.session.save(st, st.alerts, out, os.path.join(outdir, "sessions"))
+    stem, rep = st.session.save(st, st.alerts, out, os.path.join(outdir, "sessions"), with_image=True)
     tissue_demo(outdir, w, h, cfg)
     suture_demo(outdir, w, h, cfg)
     return rep
@@ -349,7 +358,7 @@ def run(cfg, camera_index=None, test=False):
                  cc.get("height", 720), cc.get("fps", 30), cc.get("backend", "auto"), test,
                  cc.get("max_failures", 15), cc.get("reopen_interval_s", 2.0))
     st = State(cfg)
-    shots = cfg.get("screenshots_dir", "screenshots"); os.makedirs(shots, exist_ok=True)
+    shots = cfg.get("screenshots_dir", "screenshots"); private_dir(shots)
     sessions = cfg.get("sessions_dir", "sessions")
     fps, last = 0.0, time.time()
     raw_holder = {}
@@ -387,7 +396,7 @@ def run(cfg, camera_index=None, test=False):
                 "izquierda": (*T.to_px(0.15 + 0.35 * math.sin(tt * 0.7), 0.35 * math.sin(tt * 1.1)), 0 if math.sin(tt * 0.5) > 0.6 else int(0.12 * T.u)),
                 "derecha": (*T.to_px(0.6 + 0.2 * math.cos(tt * 0.5), 0.3 * math.cos(tt * 0.9)), int(0.12 * T.u))})
         raw_holder["disp"] = display_frame(frame, st)
-        out = render(frame, st, fps, cam.status, now)
+        out = render(frame, st, fps, cam.status, now, fresh=cam.fresh)
         cv2.imshow(WINDOW, out); k = cv2.waitKey(1) & 0xFF
         if k in (ord('q'), 27):
             break
@@ -409,10 +418,11 @@ def run(cfg, camera_index=None, test=False):
         elif k == ord('j'): jaw_calibration_step(st)
         elif k == ord('v'): st.thread_cal = not st.thread_cal
         elif k == ord('o'): st.msg = f"Hilo: {st.thread.toggle_color()}"
-        elif k == ord('e'): st.session.save(st, st.alerts, out, sessions)
+        elif k == ord('e'): st.session.save(st, st.alerts, out, sessions, with_image=True)
         elif k == ord('s'):
-            p = os.path.join(shots, datetime.now().strftime("capture_%Y%m%d_%H%M%S.png"))
-            cv2.imwrite(p, out); print("Captura guardada:", p)
+            p = os.path.join(shots, datetime.now().strftime("capture_%Y%m%d_%H%M%S_%f.png"))
+            private_png(p, out); print("Captura guardada:", p)
     if st.last_out is not None:
-        st.session.save(st, st.alerts, st.last_out, sessions)
+        st.session.save(st, st.alerts, st.last_out, sessions,
+                        with_image=cfg.get("session", {}).get("save_image_on_exit", False) is True)
     cam.release(); cv2.destroyAllWindows()

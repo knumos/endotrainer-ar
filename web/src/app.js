@@ -551,8 +551,17 @@ window.EndoApp = function () {
   async function listCameras() {
     const sel = $("camsel"), keep = sel.value;
     const devs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "videoinput");
-    sel.innerHTML = '<option value="demo">Demo (sin cámara)</option><option value="environment">Trasera</option><option value="user">Frontal</option>' +
-      devs.map((d, i) => `<option value="${d.deviceId}">${d.label || "Cámara " + (i + 1)}${/usb|uvc|external|extern/i.test(d.label) ? " (USB-C)" : ""}</option>`).join("");
+    fillCameraOptions(sel, devs, keep);
+  }
+  function fillCameraOptions(sel, devs, keep) {
+    // Device labels and IDs are data, never HTML.
+    sel.replaceChildren();
+    const add = (value, text) => {
+      const option = document.createElement("option");
+      option.value = value; option.textContent = text; sel.appendChild(option);
+    };
+    add("demo", "Demo (sin cámara)"); add("environment", "Trasera"); add("user", "Frontal");
+    devs.forEach((d, i) => add(d.deviceId, `${d.label || "Cámara " + (i + 1)}${/usb|uvc|external|extern/i.test(d.label) ? " (USB-C)" : ""}`));
     sel.value = [...sel.options].some((o) => o.value === keep) ? keep : sel.options[0].value;
   }
 
@@ -655,9 +664,22 @@ window.EndoApp = function () {
   }
 
   // ---------------- barra de controles ----------------
+  function fillModeButtons(mb, list) {
+    // Shared/remote mode names and titles must remain literal text.
+    mb.replaceChildren();
+    const off = document.createElement("button");
+    off.dataset.mode = "0"; off.title = "Sin overlay (0)"; off.textContent = "Off"; mb.appendChild(off);
+    for (const m of list) {
+      const button = document.createElement("button"), number = document.createElement("b");
+      button.dataset.mode = String(m.id); button.title = `${m.title} (${m.id})`;
+      number.textContent = String(m.id);
+      button.appendChild(number); button.appendChild(document.createTextNode(` ${m.name}`));
+      mb.appendChild(button);
+    }
+  }
   function buildUi() {
     const mb = $("modes");
-    mb.innerHTML = '<button data-mode="0" title="Sin overlay (0)">Off</button>' + [...DATA.modes, ...(modes[7] ? [modes[7]] : [])].map((m) => `<button data-mode="${m.id}" title="${m.title} (${m.id})"><b>${m.id}</b> ${m.name}</button>`).join("");
+    fillModeButtons(mb, [...DATA.modes, ...(modes[7] ? [modes[7]] : [])]);
     mb.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => setMode(+b.dataset.mode)));
     const on = (id, f) => $(id).addEventListener("click", f);
     on("prev", () => step(-1)); on("next", () => step(1));

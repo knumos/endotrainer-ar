@@ -1,6 +1,7 @@
 """Construye web/index.html (autocontenido) a partir de web/src/* y shared/endotrainer_data.json.
 Uso:  python tools/build_web.py         (escribe web/index.html)
       python tools/build_web.py --check (sale con 1 si web/index.html no esta al dia)"""
+import html as html_lib
 import json, os, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -22,8 +23,9 @@ def embedded_json(data):
 def build():
     data = json.loads(read(DATA))
     html = read(os.path.join(SRC, "template.html"))
-    for key, val in (("VERSION", data["version"]), ("CSS", read(os.path.join(SRC, "style.css"))),
+    for key, val in (("VERSION", html_lib.escape(str(data["version"]), quote=True)), ("CSS", read(os.path.join(SRC, "style.css"))),
                      ("CORE", read(os.path.join(SRC, "core.js"))),
+                     ("CONTENT", read(os.path.join(SRC, "content.js"))),
                      ("THREE", read(os.path.join(ROOT, "web", "vendor", "three.min.js")).replace("</script", "<\\/script")),
                      ("SIM3D", read(os.path.join(SRC, "sim3d.js"))), ("VIEW3D", read(os.path.join(SRC, "view3d.js"))), ("APP", read(os.path.join(SRC, "app.js"))),
                      ("DATA", embedded_json(data))):

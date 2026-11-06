@@ -1,11 +1,12 @@
 /* Capturas headless de web/index.html en modo demo (cada modo + demos de alerta/choque/bisel/diseccion).
    Uso: NODE_PATH=<dir con playwright-core>/node_modules node tools/web_screens.js OUTDIR [CHROME_PATH] */
 const { chromium } = require("playwright-core");
+const { chromiumOptions } = require("./chromium_options.js");
 const fs = require("fs"), path = require("path");
 const out = process.argv[2] || "out/web"; const exe = process.argv[3] || "/usr/bin/google-chrome";
 fs.mkdirSync(out, { recursive: true });
 (async () => {
-  const browser = await chromium.launch({ executablePath: exe, args: ["--no-sandbox", "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"] });
+  const browser = await chromium.launch(chromiumOptions(exe, ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"]));
   const url = "file://" + path.resolve(__dirname, "..", "web", "index.html");
   const page = await browser.newPage({ viewport: { width: 1180, height: 820 }, deviceScaleFactor: 1, hasTouch: true });
   const errors = []; page.on("pageerror", (e) => errors.push(String(e))); page.on("console", (m) => m.type() === "error" && errors.push(m.text()));

@@ -16,7 +16,7 @@
 | Punta simulada | ✅ raton (mano configurable) | ✅ dedo o raton; boton "Dedo: Izq./Der." | |
 | Diseccion (modo 6), metricas | ✅ | ✅ | Mascara en espacio del modelo en ambos; "zona despejada" difiere < 1.5 % |
 | Recorrido por mano | ✅ | ✅ | Unidades normalizadas |
-| Resumen de sesion JSON + PNG | ✅ `sessions/` (e, y al salir) | ✅ descarga (Sesion ⬇ / e) | Mismas claves; web añade `"plataforma": "web"` |
+| Resumen de sesion | ✅ `sessions/`: al salir solo JSON; e = JSON + PNG; PNG automatico opt-in | ✅ descarga (Sesion ⬇ / e) | Mismas claves; web añade `"plataforma": "web"` |
 | Captura de pantalla | ✅ s | ➖ (usar captura del iPad o el PNG de sesion) | |
 | Camara | ✅ USB por indice, backends por SO, reintento | ✅ getUserMedia: trasera, frontal, USB-C/UVC; requiere HTTPS o localhost | Desde Archivos (file://) la camara suele bloquearse |
 | Sin camara | ✅ `--test` imagen sintetica | ✅ modo Demo (mismo marco sintetico) | |

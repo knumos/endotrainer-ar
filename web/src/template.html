@@ -32,6 +32,9 @@
 {{THREE}}
 </script>
 <script>
+{{CONTENT}}
+</script>
+<script>
 {{CORE}}
 </script>
 <script>
@@ -44,17 +47,15 @@
 {{APP}}
 </script>
 <script>
-/* Datos: embebidos al construir (tools/build_web.py). Si la pagina se sirve por http(s) y existe ../shared/endotrainer_data.json
-   (o ?data=URL), se usa esa copia para poder editar el contenido sin reconstruir. */
+/* Content is validated before startup; alternate JSON is same-origin only. */
 (function () {
-  var embedded = JSON.parse(document.getElementById("endotrainer-data").textContent);
-  function start(d) { window.ENDO_DATA = d; window.EndoApp(); }
-  var q = new URLSearchParams(location.search), url = q.get("data") || (q.has("embedded") ? null : "../shared/endotrainer_data.json");
-  if (!/^https?:$/.test(location.protocol) || !url || !window.fetch) return start(embedded);
-  var done = false, timer = setTimeout(function () { if (!done) { done = true; start(embedded); } }, 1500);
-  fetch(url, { cache: "no-store" }).then(function (r) { if (!r.ok) throw 0; return r.json(); })
-    .then(function (d) { if (!done) { done = true; clearTimeout(timer); start(d && d.modes ? d : embedded); } })
-    .catch(function () { if (!done) { done = true; clearTimeout(timer); start(embedded); } });
+  function notice(message) { var t = document.getElementById("toast"); t.textContent = message; t.hidden = false; }
+  try {
+    var embedded = JSON.parse(document.getElementById("endotrainer-data").textContent);
+    window.EndoContent.loadData(embedded, location, window.fetch && window.fetch.bind(window))
+      .then(function (result) { window.ENDO_DATA = result.data; window.EndoApp(); if (result.notice) notice(result.notice); })
+      .catch(function () { notice("No se puede iniciar: contenido embebido no válido."); });
+  } catch (_) { notice("No se puede iniciar: contenido embebido no válido."); }
 })();
 </script>
 </body>

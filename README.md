@@ -40,9 +40,9 @@ Una sola pagina autocontenida (sin dependencias ni internet): mismos modos 1-6, 
 **Importante (camara en iPad):** Safari solo da acceso a la camara (getUserMedia) en paginas servidas por **HTTPS** o desde **localhost**. Si abres `index.html` desde la app Archivos (file://) la pagina funciona, pero lo normal es que la camara quede **bloqueada** y solo veas el modo Demo.
 
 Opciones para usarla con camara:
-1. **GitHub Pages** (recomendado): sube el repositorio a GitHub → Settings → Pages → rama `main`, carpeta `/ (root)`. Abre `https://<usuario>.github.io/<repo>/web/` en Safari del iPad. Opcional: Compartir → "Añadir a pantalla de inicio" para abrirla a pantalla completa.
-2. Cualquier hosting HTTPS (Netlify, servidor del hospital...) con la carpeta del proyecto.
-3. En un ordenador: `python -m http.server 8000` en la carpeta del proyecto y abrir `http://localhost:8000/web/` (localhost cuenta como seguro; desde otro dispositivo de la red NO, porque es http).
+1. **En el mismo ordenador (local):** desde la raiz del proyecto, `python3 -m http.server 8000 --bind 127.0.0.1 --directory web` y abrir `http://localhost:8000/?embedded`. Se sirve solo `web/`, no la raiz del repositorio; `?embedded` usa el contenido incluido en el HTML.
+2. **Desde iPad u otro dispositivo:** publicar por **HTTPS** una carpeta de distribucion minima que contenga `web/index.html` y las licencias necesarias, no el repositorio completo. Usar un despliegue y acceso autorizados; localhost en el iPad no es el PC. GitHub Pages u otro hosting deben desplegar solo esa distribucion, no la raiz del repo.
+3. **Nunca publicar** `.git`, `sessions/`, `screenshots/`, `informes/`, configuracion local (`config.yaml`, copias y calibraciones) ni la carpeta completa del proyecto. `.gitignore` no impide que un servidor HTTP lea esas rutas. HTTPS protege el transporte, no selecciona archivos ni sustituye control de acceso.
 
 Uso en iPad (horizontal):
 - Selector de camara: **Trasera**, **Frontal** o la camara USB-C/UVC conectada (iPadOS 17+ las lista por nombre tras dar permiso). "Demo" usa una imagen sintetica sin camara.
@@ -50,7 +50,7 @@ Uso en iPad (horizontal):
 - Arrastrar el dedo sobre la imagen = punta del instrumento (en el modo 6 retira la grasa).
 - En escritorio funcionan las mismas teclas que en Python (0-6, n, b, h, [, ], r, l, t, k, c, e, +/-).
 
-Datos compartidos: `shared/endotrainer_data.json` (anatomia, modos, pasos, leyendas, colores, umbrales, diseccion) es la **unica fuente** para Python y web. Tras editarlo: `python tools/build_web.py` (lo embebe en `web/index.html`; un test falla si se olvida). Si la web esta alojada por http(s) intenta leer `../shared/endotrainer_data.json` (o `?data=URL`) y, si no puede, usa la copia embebida. `config.yaml` queda para ajustes de cada maquina (camara, HSV, interfaz) y puede sobrescribir `alerts:`, `overlays:` o `colors_rgb:`.
+Datos compartidos: `shared/endotrainer_data.json` (anatomia, modos, pasos, leyendas, colores, umbrales, diseccion) es la **unica fuente** para Python y web. Tras editarlo: `python tools/build_web.py` (lo embebe en `web/index.html`; un test falla si se olvida). La web valida la copia embebida antes de iniciar. Por http(s), sin `?embedded`, puede leer `../shared/endotrainer_data.json` o `?data=RUTA.json`, exclusivamente del mismo origen, sin credenciales en la URL ni redirecciones. No admite URLs remotas arbitrarias. Se validan esquema compatible, tipos, IDs, rangos y limites de recursos; ante datos alternativos invalidos o no disponibles usa la copia embebida y lo indica. Para distribucion habitual, preferir `?embedded`; no ampliar la raiz publicada para acceder a `shared/`. `config.yaml` queda para ajustes de cada maquina (camara, HSV, interfaz) y puede sobrescribir `alerts:`, `overlays:` o `colors_rgb:`.
 
 Limites de la web (honestos):
 - Tracking HSV simple sobre una imagen reducida (320 px de ancho): menos preciso que OpenCV y sensible a la luz; calibrar con buena iluminacion. Sin suavizado morfologico ni desenfoque como en Python.
@@ -110,7 +110,7 @@ Limites de la web (honestos):
 | k | Calibrar colores: clic izquierdo sobre el marcador izq., clic derecho sobre el der. (los valores HSV se imprimen para copiarlos a config.yaml) |
 | arrastrar raton | Simula la punta (mano izquierda por defecto), sin marcadores |
 | c | Reiniciar contadores (invasiones, choques, recorrido, diseccion) |
-| e | Guardar resumen de sesion (JSON + PNG en `sessions/`); tambien se guarda al salir |
+| e | Guardar explicitamente resumen con imagen (JSON + PNG en `sessions/`); al salir solo JSON por defecto |
 | h | Mostrar/ocultar leyenda y ayuda |
 | s | Captura en `screenshots/` |
 | q / ESC | Salir |
@@ -147,6 +147,13 @@ Prototipo original: teclas 0-5, s, q/ESC (sin cambios).
 
 ## Codigo de colores (todos los modos)
 Verde = trayectoria / zona segura · Amarillo = objetivos (puntos, estaciones, margen) · Rojo = peligro / estructura critica · Azul = referencia (plataforma, campo) · Magenta = paso actual · Gris = completado. Editable en `shared/endotrainer_data.json` (`colors_rgb`, en RGB; afecta a Python y web) o por maquina en `config.yaml`.
+
+## Privacidad, captura vigente y herramientas
+- En el modo 2D, incluido el fallback desde 3D, salir guarda solo metricas/JSON. `session.save_image_on_exit: true` en `config.yaml` autoriza explicitamente un PNG automatico; por defecto es `false`. Las teclas `e` (sesion con imagen) y `s` (captura) son acciones manuales. La web conserva su descarga manual JSON + PNG.
+- Sesiones y capturas en vivo Python nuevas: archivos privados (0600 en POSIX) y directorios de salida nuevos 0700. En Windows se heredan ACL: usar una carpeta privada por usuario. No se modifican recursivamente directorios existentes ni se borran resultados anteriores.
+- La camara Python expone `fresh` y `frame_state` (`vigente`, `congelada`, `sin_imagen`, `sintetica`). Sin fotograma nuevo, el 2D/3D pausa actualizaciones de simulacion/puntuacion y muestra el estado; el tiempo de la pausa no se añade al reanudar. `--test` es simulacion sintetica deliberada y sigue puntuando. No detecta una camara que devuelva con exito una imagen repetida.
+- Herramientas `tools/web_3d.js` y `tools/web_screens.js`: Chromium mantiene sandbox por defecto. Solo en CI aislado que realmente lo requiera, `ENDOTRAINER_CHROMIUM_NO_SANDBOX=1` lo desactiva; `ENDOTRAINER_ALLOW_UNSAFE_SWIFTSHADER=1` habilita por separado el fallback SwiftShader inseguro. No usar esas excepciones con contenido no confiable ni credenciales.
+- Dependencias: el instalador Windows reinstala desde `requirements-3d.txt`, sin una segunda instalacion de OpenCV desde un rango independiente. Aun no hay lock multiplataforma verificado: ver `docs/DEPENDENCIAS.md`. No se impone CSP en este parche porque el bundle usa scripts y estilos inline; falta generar y mantener hashes compatibles antes de exigirla.
 
 ## Contenido clinico a revisar
 La anatomia es **esquematica y aproximada** (posiciones, trayectos y grosores elegidos para la practica en box-trainer, no anatomia real ni a escala). Revisar (1.3.0): estaciones JES y JSCCR, variabilidad de la cólica derecha, holgura tráquea/recurrente, trayecto del conducto torácico, nivel de ligadura de la VMI, nervios hipogástricos. Revisar: relaciones de ureter / vasos iliacos / nervio obturador en el modo pelvico y el 6; posiciones de AP, bronquio, recurrente y frenico en VATS; arco no-go de pared anterior en TAMIS; textos de los pasos.
@@ -261,7 +268,7 @@ La anatomia es **esquematica y aproximada** (posiciones, trayectos y grosores el
 - Optica de 30°: bisel por pasos de 15°, bloqueo de horizonte, dial de reloj en el HUD; video, overlay, alertas y mascara usan una sola transformacion.
 - Opacidad con +/-, reinicio de contadores con c.
 - Modo 6 de diseccion linfatica interactiva (grasa virtual, metricas: % zona despejada, ganglios expuestos, tiempo, invasiones, recorrido); usable con raton; demo guionizada en `--render-all`.
-- Resumen de sesion JSON + PNG en `sessions/` (tecla e y al salir).
+- Resumen en `sessions/`: tecla e = JSON + PNG explicito; al salir = solo JSON por defecto (endurecimiento posterior a v1.3.11).
 - Pruebas unitarias en `tests/`. Referencia: simulador HTML del usuario en `docs/reference/`.
 - Se evitaron los fallos del simulador HTML: hit-tests sin el desplazamiento/escala del bisel, video que rota mientras el overlay solo se traslada, umbrales RGB fijos y pixeles fijos.
 ### 0.2.0 (version modular)

@@ -1,8 +1,9 @@
-"""Resumen de sesion: JSON + PNG en sessions/."""
+"""Resumen de sesion: JSON por defecto; PNG solo con autorizacion explicita."""
 import json, os, time
 from datetime import datetime
 import cv2
 import numpy as np
+from .storage import private_dir, private_open, private_png
 
 
 class Session:
@@ -41,15 +42,19 @@ class Session:
             "bisel_deg": st.bevel, "horizonte_bloqueado": st.horizon_lock,
         }
 
-    def save(self, st, alerts, frame, outdir="sessions"):
-        os.makedirs(outdir, exist_ok=True)
+    def save(self, st, alerts, frame=None, outdir="sessions", *, with_image=False):
+        if with_image and frame is None:
+            raise ValueError("A frame is required for an explicitly requested image")
+        private_dir(outdir)
         rep = self.report(st, alerts)
-        stem = os.path.join(outdir, datetime.now().strftime("session_%Y%m%d_%H%M%S"))
-        with open(stem + ".json", "w", encoding="utf-8") as f:
+        stem = os.path.join(outdir, datetime.now().strftime("session_%Y%m%d_%H%M%S_%f"))
+        with private_open(stem + ".json") as f:
             json.dump(rep, f, ensure_ascii=False, indent=2)
-        cv2.imwrite(stem + ".png", summary_image(frame, rep, st))
-        print("Sesion guardada:", stem + ".json /.png")
+        if with_image:
+            private_png(stem + ".png", summary_image(frame, rep, st))
+        print("Sesion guardada:", stem + (".json /.png" if with_image else ".json (sin imagen)"))
         return stem, rep
+
 
 
 def summary_image(frame, rep, st):
