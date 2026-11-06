@@ -159,6 +159,13 @@ Verde = trayectoria / zona segura · Amarillo = objetivos (puntos, estaciones, m
 La anatomia es **esquematica y aproximada** (posiciones, trayectos y grosores elegidos para la practica en box-trainer, no anatomia real ni a escala). Revisar (1.3.0): estaciones JES y JSCCR, variabilidad de la cólica derecha, holgura tráquea/recurrente, trayecto del conducto torácico, nivel de ligadura de la VMI, nervios hipogástricos. Revisar: relaciones de ureter / vasos iliacos / nervio obturador en el modo pelvico y el 6; posiciones de AP, bronquio, recurrente y frenico en VATS; arco no-go de pared anterior en TAMIS; textos de los pasos.
 
 ## Changelog
+### 1.3.12 (seguridad)
+- Web: botones y selector de cámara sin interpolar HTML (XSS); el JSON se valida (esquema + mismo origen) antes de iniciar; preferir `?embedded` y servir solo `web/` en 127.0.0.1.
+- Sesión 2D: al salir solo métricas/JSON (`session.save_image_on_exit: false`); PNG con tecla `e` o si se autoriza en `config.yaml`.
+- Sin fotograma nuevo de cámara, la puntuación se pausa en 2D y 3D (el tiempo de la pausa no se suma).
+- Chromium de las herramientas mantiene sandbox por defecto; `run3d_windows.bat` reinstala desde `requirements-3d.txt` (sin rango abierto de OpenCV aparte).
+- Tests: `tests/test_security.py`, `tests/js/content.test.js`, `tests/js/ui.test.js`. Ver `docs/DEPENDENCIAS.md`.
+
 ### 1.3.11 (anatomía R11)
 - Ganglios que asomaban sobre la grasa antes de disecar (106recR, 222-rt, 231, 232, 241, 3a) quedan enteros bajo la superficie (≥ 0,5 mm); 231/232 se desplazan a lo largo de la a. cólica izquierda sin invadirla. El ganglio 7 de VATS ya no se trunca por el suelo. APROXIMADO.
 - `_mapa` de ejes propio en pelvis, VATS y TAMIS; cita del diámetro del bronquio principal izq. (Hannallah 1995, PMID 7780065) y del frénico anterior a la raíz pulmonar (StatPearls, PMID 30020697), verificadas en PubMed.
