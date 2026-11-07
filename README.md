@@ -159,6 +159,12 @@ Verde = trayectoria / zona segura · Amarillo = objetivos (puntos, estaciones, m
 La anatomia es **esquematica y aproximada** (posiciones, trayectos y grosores elegidos para la practica en box-trainer, no anatomia real ni a escala). Revisar (1.3.0): estaciones JES y JSCCR, variabilidad de la cólica derecha, holgura tráquea/recurrente, trayecto del conducto torácico, nivel de ligadura de la VMI, nervios hipogástricos. Revisar: relaciones de ureter / vasos iliacos / nervio obturador en el modo pelvico y el 6; posiciones de AP, bronquio, recurrente y frenico en VATS; arco no-go de pared anterior en TAMIS; textos de los pasos.
 
 ## Changelog
+### 1.3.13 (anatomía didáctica R12)
+- TAMIS 2D: cierre transversal abierto de ocho marcadores solo en el paso de sutura; margen circular de resección intacto. Evitar estrechar la luz.
+- TAMIS 3D: el aviso de pared anterior aclara que próstata/vagina quedan fuera del campo, sin banda roja inexistente.
+- VATS 2D: estaciones 4L medial y 5 lateral al ligamento arterioso diferenciadas; 10L hiliar y 11 interlobar no modelada.
+- Referencias R12 con PMIDs verificados y cuatro regresiones nuevas; sin cambios geométricos 3D, solver ni flags experimentales.
+
 ### 1.3.12 (seguridad)
 - Web: botones y selector de cámara sin interpolar HTML (XSS); el JSON se valida (esquema + mismo origen) antes de iniciar; preferir `?embedded` y servir solo `web/` en 127.0.0.1.
 - Sesión 2D: al salir solo métricas/JSON (`session.save_image_on_exit: false`); PNG con tecla `e` o si se autoriza en `config.yaml`.
