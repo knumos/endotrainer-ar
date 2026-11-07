@@ -871,9 +871,9 @@
    ],
    "steps": [
     "Identifica AP izquierda, bronquio principal izquierdo, recurrente izquierdo y frénico (halo rojo) antes de disecar.",
-    "Estación 4L/5: ventana aortopulmonar bajo el cayado; cuidado con el laríngeo recurrente izquierdo (rodea el cayado por debajo, donde se inserta el ligamento arterioso).",
+    "Estación 4L: medial al ligamento arterioso; la estación 5 queda lateral (no es el mismo grupo). Cuida el recurrente izquierdo, que rodea el cayado por debajo junto al ligamento arterioso.",
     "Estación 7: subcarinal, posterior e inferior a la carina, en bloque; controla arterias bronquiales.",
-    "Estaciones 10/11: hiliares e interlobares, tracción del pulmón hacia fuera.",
+    "Estación 10L: hiliar, junto al bronquio principal izquierdo; la 11 es interlobar y no se modela aquí.",
     "Hemostasia y control aerostático."
    ],
    "collision": false,
@@ -1140,7 +1140,7 @@
       -60,
       -40
      ],
-     "label": "4L / 5"
+     "label": "4L (5 lateral, no dibujada)"
     },
     {
      "a": [
@@ -1162,7 +1162,7 @@
       120,
       120
      ],
-     "label": "10 / 11"
+     "label": "10L (hiliar)"
     }
    ]
   },
