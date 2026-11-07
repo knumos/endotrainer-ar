@@ -617,7 +617,7 @@
     "Centra la plataforma y la óptica en el canal (azul).",
     "Marca el margen de resección con puntos de coagulación (amarillo).",
     "Reseca siguiendo el margen, espesor completo, sin perder el plano.",
-    "Cierra el defecto con sutura continua siguiendo el anillo verde."
+    "Cierra el defecto en sentido transversal con sutura continua siguiendo la línea verde; evita estrechar la luz."
    ],
    "collision": false,
    "scale": 1.0,

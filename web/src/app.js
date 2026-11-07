@@ -248,8 +248,11 @@ window.EndoApp = function () {
     2: zonesDraw, 4: zonesDraw,
     3(cv, m, step) {
       cv.refEllipse([0, 30], [160, 100], "referencia", step === 0 ? 3 : 2);
-      const pts = []; for (let a = 0; a < 360; a += 15) pts.push(cv.T.pt(70 * Math.cos((a * Math.PI) / 180), 30 + 40 * Math.sin((a * Math.PI) / 180)));
-      const col = step === 3 ? "siguiente" : "trayectoria"; cv.polyline(pts, col, 1, true); pts.forEach((p) => cv.circle(p, 4, col));
+      // Cierre transversal, no bolsa de tabaco alrededor del defecto.
+      if (step === 3) {
+        const pts = []; for (let x = -70; x <= 70; x += 20) pts.push(cv.T.pt(x, 30));
+        cv.polyline(pts, "siguiente", 1, false); pts.forEach((p) => cv.circle(p, 4, "siguiente"));
+      }
     },
     5(cv, m, step) {
       cv.refEllipse([0, 20], [200, 130], "referencia", step === 0 ? 3 : 2);
