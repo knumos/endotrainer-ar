@@ -7,7 +7,7 @@ import cv2
 
 from endotrainer import shared, __version__
 from . import backend
-from .ar import ArucoRegistrar, VirtualScope, intrinsics, pixel_ray, display_to_source, sheet_object_points
+from .ar import ArucoRegistrar, CollarTracker, VirtualScope, intrinsics, pixel_ray, display_to_source, sheet_object_points
 
 WINDOW = "Endotrainer 3D (GPU)"
 OPEN, CLOSED = "ABIERTA", "CERRADA"
@@ -202,6 +202,9 @@ class Sim3D:
         self.depth_cfg = {"enabled": bool(dc.get("enabled", False)), "marker_mm": float(dc.get("marker_mm", 10.0)),
                           "snap_mm": float(dc.get("snap_mm", 4.0))}
         self._areas = {}
+        cc = (local_cfg.get("tracking") or {}).get("collar") or {}
+        self.collar = CollarTracker(self.c, self.K, self.dist, {k: v for k, v in cc.items() if k != "enabled"}) if cc.get("enabled", True) else None
+        self._collar = {}
         self.hud = HUD(); self.show_help = True
         self.frame_ms = []; self.render_ms = []; self.t_start = None; self.last_pose_src = "virtual"
         self._slow = self._fast = 0
@@ -218,6 +221,13 @@ class Sim3D:
         self._last_px = {}
 
     # ---------------------------------------------------------------- pose
+    def collar_seen(self, raw):
+        """Collar ArUco por mano (IDs propios, la hoja 0-3 se ignora). Reutiliza la deteccion de la hoja si la hubo."""
+        if self.collar is None:
+            return {}
+        last = getattr(self.reg, "last", None) if self.mode != "virtual" else None
+        return self.collar.detect(raw) if last is None else self.collar.detect(corners=last[0], ids=last[1])
+
     def pose(self, frame):
         if self.mode != "virtual" and self.reg.update(frame):
             self.last_pose_src = f"AR ArUco ({self.reg.n_seen}/4, {self.reg.reproj or 0:.1f} px)"
@@ -243,6 +253,10 @@ class Sim3D:
             dets = self.tracker.update(raw, shared.data()["grasp"]["max_jaw_distance"] * hu, shared.data()["grasp"]["second_blob_min_ratio"])
             tips = self.tracker.tips(dets)
             self._areas = {dt_.name: dt_.area for dt_ in dets}   # area 0 = posicion retenida (sin tamano fiable)
+            self._collar = self.collar_seen(raw)
+            for k, cs in self._collar.items():
+                if tips.get(k) is None:
+                    tips[k] = cs["px"]                 # marcador de color oculto (giro): posicion del collar
             openings = {k: (None if tips.get(k) is None else self.tracker.opening_units(self.tracker.opening.get(k), hu)) for k in tips}
             self.grasp.update(openings, tips, [], None, now)
             for k, p in tips.items():
@@ -270,7 +284,10 @@ class Sim3D:
                 p = self.tissue.tool_from_ray(hand, o, d)
             else:
                 p = self.tissue.surface_point(o, d)
-                if (self.depth_cfg["enabled"] and not scripted and not (hand == m["hand"] and mouse_overlay_active(m))):
+                mouse_hand = hand == m["hand"] and mouse_overlay_active(m)
+                if not scripted and not mouse_hand and hand in self._collar:
+                    p = depth_point(o, d, self._collar[hand]["dist_m"], p, self.depth_cfg["snap_mm"] / 1000.0)   # pose ArUco del collar
+                elif self.depth_cfg["enabled"] and not scripted and not mouse_hand:
                     z = depth_from_area(self._areas.get(hand), float(self.K[0, 0]), self.depth_cfg["marker_mm"])
                     p = depth_point(o, d, z, p, self.depth_cfg["snap_mm"] / 1000.0)
             if p is None:
@@ -384,7 +401,8 @@ class Sim3D:
         for hand, tl in tools.items():
             rp = getattr(self.tracker, "roll", {}).get(hand) if self.tracker is not None else None   # proxy visual (flag roll_proxy)
             lines.append(f"{hand}: {tl['jaw'] or '?'}{' + ENERGÍA' if tl['cautery'] else ''}" + (" · AGARRANDO" if hand in T.grab else "")
-                         + ("" if rp is None else f" · giro≈{rp:.0f}°"))
+                         + ("" if rp is None else f" · giro≈{rp:.0f}°")
+                         + (f" · {hand[:3]} ArUco {self._collar[hand]['id']}" if hand in self._collar else ""))
         if worst and not hasattr(T, "hud_lines"):
             lines.append(f"{'PELIGRO' if worst[0] == 2 else 'Cerca'}: {worst[1]} a {worst[2] * 1000:.1f} mm")
         if self.c.get("aviso_hud"):                # aviso fijo sin malla 3D (TAMIS: pared anterior fuera del campo, R11.4)

@@ -115,6 +115,8 @@ También puedes lanzar uno directamente, por ejemplo `run3d_windows.bat tamis` o
 
 **Profundidad de las pinzas (APROXIMADO):** con una sola cámara el 3D estima la distancia por el tamaño aparente de la marca de color (`tracking.depth.marker_mm` en `config.yaml`, mide tu cinta en mm). Si la marca se ve más grande, la punta queda delante del tejido y no lo toca; al acercarla a menos de `snap_mm` (o "atravesarlo") se apoya en la superficie y puede agarrar. Si el tamaño no es fiable (marca perdida) vuelve a apoyarse siempre en el tejido. No es visión estéreo.
 
+**Collar ArUco 360° (APROXIMADO, opcional):** imprime `docs/imprimir/collar_pinzas_aruco.pdf` al 100 % en papel mate y comprueba con una regla que cada marcador mide 8 mm. Recorta cada tira, enróllala a un tubo de 14 mm de diámetro (circunferencia 44 mm, línea gris; la solapa va debajo) y pégala. Desliza el tubo por el vástago de 5 mm cerca de la punta y fíjalo con cinta. La pinza izquierda (cian) lleva los IDs 4-7 y la derecha (verde) los 8-11. La hoja del suelo sigue con los IDs 0-3. Cuando el 3D ve un marcador del collar, el HUD muestra p. ej. `izq ArUco 5` y la profundidad sale de su pose. Las marcas de color siguen detectando si la pinza abre o cierra. Si no se ve el collar, vuelve al color con profundidad por tamaño. Para regenerar la tira: `python main3d.py --sheet docs/imprimir`.
+
 - **Sin marcadores** puedes usar el ratón:
   - clic izquierdo: cerrar la pinza;
   - clic derecho: energía;

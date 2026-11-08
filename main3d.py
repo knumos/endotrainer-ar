@@ -56,6 +56,8 @@ if a.sheet:
     from endotrainer.sim3d.ar import make_sheet
     os.makedirs(a.sheet, exist_ok=True)
     make_sheet(app3d.cfg3d(), os.path.join(a.sheet, "aruco_sheet_A4.png"), os.path.join(a.sheet, "aruco_sheet_A4.pdf"))
+    from endotrainer.sim3d.ar import make_collar
+    make_collar(app3d.cfg3d(), os.path.join(a.sheet, "collar_pinzas_aruco.png"), os.path.join(a.sheet, "collar_pinzas_aruco.pdf"))
     print("Hoja en", a.sheet); sys.exit(0)
 if a.check or a.selftest:
     from endotrainer.sim3d import selftest

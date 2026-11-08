@@ -40,6 +40,7 @@ class ArucoRegistrar:
     def update(self, frame):
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         corners, ids, _ = self.det.detectMarkers(gray)
+        self.last = (corners, ids)          # reutilizado por CollarTracker (mismo diccionario, sin 2a deteccion)
         self.n_seen = 0
         if ids is not None:
             O, I = [], []
@@ -133,6 +134,102 @@ def make_sheet(cfg, path_png, path_pdf=None, dpi=300):
                 cv2.FONT_HERSHEY_SIMPLEX, 0.95, 60, 2)
     cv2.putText(img, f"ArUco {a['dict']} lado {m} mm, centros a {sx}x{sy} mm. Comprueba con una regla.", (mm(76), mm(H - 14)),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.95, 60, 2)
+    cv2.imwrite(path_png, img)
+    if path_pdf:
+        from PIL import Image
+        Image.fromarray(img).save(path_pdf, resolution=dpi)
+    return img
+
+
+# ---------------------------------------------------------------------- collar ArUco 360° en las pinzas (APROXIMADO)
+COLLAR_DEFAULT = {"ids": {"izquierda": [4, 5, 6, 7], "derecha": [8, 9, 10, 11]}, "marker_mm": 8.0, "diameter_mm": 14.0,
+                  "gap_mm": None}
+
+
+def collar_cfg(cfg_aruco=None, local=None):
+    """Config del collar; nunca reutiliza los IDs de la hoja (0-3)."""
+    c = {**COLLAR_DEFAULT, **(local or {})}
+    c["ids"] = {k: [int(i) for i in v] for k, v in (c.get("ids") or COLLAR_DEFAULT["ids"]).items()}
+    sheet = set((cfg_aruco or {}).get("ids", [0, 1, 2, 3]))
+    for k, v in c["ids"].items():
+        if sheet & set(v):
+            raise ValueError(f"collar {k}: IDs {sorted(sheet & set(v))} chocan con la hoja del suelo")
+    return c
+
+
+class CollarTracker:
+    """Detecta los marcadores del collar de cada pinza y estima su pose (solvePnP IPPE por marcador).
+    Por mano elige el marcador mas frontal (normal hacia la camara) y, a igualdad, el de menor reproyeccion."""
+
+    def __init__(self, cfg, K, dist, collar=None):
+        a = cfg["aruco"]
+        self.dic = cv2.aruco.getPredefinedDictionary(getattr(cv2.aruco, a["dict"]))
+        params = cv2.aruco.DetectorParameters()
+        params.cornerRefinementMethod = cv2.aruco.CORNER_REFINE_SUBPIX
+        self.det = cv2.aruco.ArucoDetector(self.dic, params)
+        self.c = collar_cfg(a, collar); self.K, self.dist = K, dist
+        self.hand_of = {i: h for h, ids in self.c["ids"].items() for i in ids}
+        s = self.c["marker_mm"] / 2000.0
+        self.obj = np.array([[-s, s, 0], [s, s, 0], [s, -s, 0], [-s, -s, 0]], np.float64)
+        self.seen = {}
+
+    def detect(self, frame=None, corners=None, ids=None):
+        """{mano: {id, px, dist_m, tvec, frontal, reproj}} solo para IDs del collar (la hoja 0-3 se ignora)."""
+        if corners is None:
+            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY) if frame.ndim == 3 else frame
+            corners, ids, _ = self.det.detectMarkers(gray)
+        out = {}
+        if ids is None:
+            self.seen = out; return out
+        for c, i in zip(corners, np.ravel(ids)):
+            h = self.hand_of.get(int(i))
+            if h is None:
+                continue
+            I = c.reshape(4, 2).astype(np.float64)
+            ok, r, t = cv2.solvePnP(self.obj, I, self.K, self.dist, flags=cv2.SOLVEPNP_IPPE_SQUARE)
+            if not ok:
+                continue
+            pr, _ = cv2.projectPoints(self.obj, r, t, self.K, self.dist)
+            rep = float(np.sqrt(((pr.reshape(-1, 2) - I) ** 2).sum(1).mean()))
+            R, _ = cv2.Rodrigues(r); t = t.ravel()
+            frontal = float(-R[:, 2] @ (t / np.linalg.norm(t)))     # 1 = de cara a la optica
+            # centro del tubo: detras del marcador, a un radio en la direccion de su normal
+            centre = t + R[:, 2] * (self.c["diameter_mm"] / 2000.0)
+            cand = {"id": int(i), "px": tuple(I.mean(0)), "dist_m": float(np.linalg.norm(centre)), "tvec": centre,
+                    "frontal": frontal, "reproj": rep}
+            best = out.get(h)
+            if best is None or (round(frontal, 2), -rep) > (round(best["frontal"], 2), -best["reproj"]):
+                out[h] = cand
+        self.seen = out
+        return out
+
+
+def make_collar(cfg, path_png, path_pdf=None, dpi=600, collar=None):
+    """Tira imprimible (A4 apaisada, 100%): un collar por pinza, 4 marcadores a 90° que se enrollan en un tubo."""
+    a = cfg["aruco"]; c = collar_cfg(a, collar); dic = cv2.aruco.getPredefinedDictionary(getattr(cv2.aruco, a["dict"]))
+    mm = lambda v: int(round(v / 25.4 * dpi))
+    W, H = 297, 210; m = c["marker_mm"]; circ = math.pi * c["diameter_mm"]; n = 4
+    gap = c["gap_mm"] if c["gap_mm"] else circ / n - m
+    img = np.full((mm(H), mm(W)), 255, np.uint8)
+    hblock = m + 8
+    for row, (hand, ids) in enumerate(c["ids"].items()):
+        y0 = 40 + row * 60; x0 = 40
+        label = "IZQUIERDA (cian)" if hand == "izquierda" else "DERECHA (verde)"
+        cv2.putText(img, f"Pinza {label}: IDs {ids[0]}-{ids[-1]}", (mm(x0), mm(y0 - 6)), cv2.FONT_HERSHEY_SIMPLEX, 2.4, 0, 5)
+        # contorno de corte: circunferencia + 8 mm de solapa para pegar
+        cv2.rectangle(img, (mm(x0), mm(y0)), (mm(x0 + circ + 8), mm(y0 + hblock)), 120, 3)
+        cv2.line(img, (mm(x0 + circ), mm(y0)), (mm(x0 + circ), mm(y0 + hblock)), 170, 2)
+        cv2.putText(img, "solapa", (mm(x0 + circ + 0.5), mm(y0 + hblock / 2)), cv2.FONT_HERSHEY_SIMPLEX, 0.9, 120, 2)
+        for k, i in enumerate(ids[:n]):
+            mk = cv2.aruco.generateImageMarker(dic, int(i), mm(m))
+            xm, ym = mm(x0 + gap / 2 + k * (m + gap)), mm(y0 + 4)
+            img[ym:ym + mk.shape[0], xm:xm + mk.shape[1]] = mk
+            cv2.putText(img, str(i), (xm, mm(y0 + hblock - 0.8)), cv2.FONT_HERSHEY_SIMPLEX, 1.2, 60, 2)
+    for j, t in enumerate([f"Imprimir al 100% (sin ajustar a pagina), papel mate. Lado del marcador {m:g} mm: comprueba con una regla.",
+                           f"Recorta, enrolla a un tubo de {c['diameter_mm']:g} mm de diametro (circunferencia {circ:.1f} mm, linea gris) y pega la solapa.",
+                           "Desliza el tubo sobre el vastago (5 mm) cerca de la punta y fijalo con cinta. Hoja del suelo: IDs 0-3, no cambian.",
+                           f"ArUco {a['dict']}  -  APROXIMADO: la profundidad sale de la pose del marcador mas frontal."]):
+        cv2.putText(img, t, (mm(20), mm(H - 34 + j * 8)), cv2.FONT_HERSHEY_SIMPLEX, 1.7, 60, 3)
     cv2.imwrite(path_png, img)
     if path_pdf:
         from PIL import Image

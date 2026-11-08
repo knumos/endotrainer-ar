@@ -32,6 +32,11 @@ tracking:
     enabled: true       # false = punta siempre apoyada en el tejido (1.3.13)
     marker_mm: 10       # diametro real (mm) de una marca de color; mas grande en imagen = mas cerca de la optica
     snap_mm: 4          # a menos de esto del tejido (o detras) la punta toca la superficie y puede agarrar
+  collar:               # 3D, APROXIMADO: collar ArUco 360 en cada pinza (docs/imprimir/collar_pinzas_aruco.pdf)
+    enabled: true       # si no se ve ningun ID del collar: color + profundidad por tamano (1.3.14)
+    ids: {izquierda: [4, 5, 6, 7], derecha: [8, 9, 10, 11]}   # nunca 0-3 (hoja del suelo)
+    marker_mm: 8        # lado impreso; comprobar con regla
+    diameter_mm: 14     # diametro del tubo enrollado (circunferencia 44 mm)
   markers:              # HSV OpenCV (H 0-179). Calibra en vivo con k + clic sobre el marcador
     izquierda: {lower: [80, 120, 80], upper: [100, 255, 255], label: "Izq.", color: mano_izq}   # cian
     derecha: {lower: [45, 120, 80], upper: [75, 255, 255], label: "Der.", color: mano_der}     # verde
