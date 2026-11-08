@@ -160,6 +160,11 @@ Verde = trayectoria / zona segura · Amarillo = objetivos (puntos, estaciones, m
 La anatomia es **esquematica y aproximada** (posiciones, trayectos y grosores elegidos para la practica en box-trainer, no anatomia real ni a escala). Revisar (1.3.0): estaciones JES y JSCCR, variabilidad de la cólica derecha, holgura tráquea/recurrente, trayecto del conducto torácico, nivel de ligadura de la VMI, nervios hipogástricos. Revisar: relaciones de ureter / vasos iliacos / nervio obturador en el modo pelvico y el 6; posiciones de AP, bronquio, recurrente y frenico en VATS; arco no-go de pared anterior en TAMIS; textos de los pasos.
 
 ## Changelog
+### 1.3.15 (collar ArUco 360° en las pinzas)
+- 3D: collar imprimible (`docs/imprimir/collar_pinzas_aruco.pdf`, `main3d.py --sheet`). Cuatro ArUco DICT_4X4_50 de 8 mm por pinza, enrollados a un tubo de 14 mm (circunferencia 44 mm). Izquierda IDs 4-7, derecha 8-11; la hoja del suelo sigue con 0-3.
+- Con un ID del collar visible, la profundidad sale de la pose (solvePnP IPPE) del marcador más frontal (APROXIMADO). El color sigue detectando apertura/cierre de mordazas, y el HUD muestra p. ej. `izq ArUco 5`. Sin collar, el camino de 1.3.14 (color + tamaño aparente).
+- Sin estéreo; sin cambios en grasp, hold_frames, 300 ms ni suelo 0.7.
+
 ### 1.3.14 (cursor on/off y profundidad APROXIMADA)
 - 3D: tecla `u` activa/desactiva el cursor. Sin `mouse.enabled` en `config.yaml`: apagado con cámara + pinzas físicas (el ratón ya no le quita una mano al tracker), encendido con `--test`. Al apagarlo se sueltan clic/energía/tracción.
 - 3D: profundidad monocular APROXIMADA por tamaño aparente del marcador (`tracking.depth`: `marker_mm`, `snap_mm`): la pinza puede quedar delante del tejido y solo lo toca/agarra al llegar a la superficie. Sin tamaño fiable o agarrando, igual que 1.3.13. No es estéreo ni ArUco en instrumentos; sin cambios en grasp, hold_frames, 300 ms ni suelo 0.7.
