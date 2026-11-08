@@ -17,6 +17,10 @@ def summarize(rep):
     s.update(fecha=rep.get("fecha", ""), procedimiento=proc, duracion_s=round(float(rep.get("duracion_s", 0)), 1),
              backend=rep.get("backend", ""), preset=d.get("preset", ""),
              fps=round(1000 / rep["frame_ms_medio"], 1) if rep.get("frame_ms_medio") else "")
+    from endotrainer import shared
+    cfg = shared.data()["sim3d_gpu"].get("procedures", {}).get(proc, {})
+    nxt_cfg = cfg.get("next_anastomosis") or {}
+    nxt = f"{nxt_cfg['mode']} (menú {nxt_cfg['menu']})" if nxt_cfg else ""
     pen = 0.0
     if "diseccion_3d" in rep:
         inv, th = d.get("invasiones_zona_critica", 0), d.get("energia_cerca_critica", 0)
@@ -28,17 +32,18 @@ def summarize(rep):
         pen += 12 * inv + 6 * th + 8 * tc + 2 * max(0, tears - tc) + 5 * sb
         expo = list((d.get("exposicion_ganglios") or {}).values())
         prog = 100 * float(np.mean(expo)) if expo else d.get("grasa_retirada_pct", 0)
-        if proc in ("hemicolectomia_der", "hemicolectomia_izq") and "movilizacion_pct" in d:
+        if "movilizacion_pct" in d and (nxt_cfg or d.get("pediculos_total", 0)):
+            gastric = proc == "gastrectomia_distal"
+            s["siguiente_anastomosis"] = nxt
             done, total = len(d.get("vasos_ligados", {})), d.get("pediculos_total", 0)
             s.update(pediculos_ligados=done, pediculos_total=total, movilizacion_pct=d["movilizacion_pct"])
             prog = 35 * done / max(1, total) + 0.4 * prog + 0.25 * d["movilizacion_pct"]
             if done < total:
                 tips.append(f"Control vascular: completa los pedículos ({done}/{total}); energía sostenida 0,3 s lejos de estructuras críticas (APROXIMADO).")
             if expo and min(expo) < 0.6:
-                tips.append("D2: expón los ganglios pericólicos e intermedios; D3/CME no se evalúa.")
+                tips.append("D2 JGCA distal: expón 1, 3, 4sb, 4d, 5, 6, 7, 8a, 9, 11p y 12a; protege páncreas y pedículo hepático." if gastric else "D2 JSCCR: expón los ganglios pericólicos e intermedios; D3/CME no se evalúa.")
             if d["movilizacion_pct"] < 90:
-                tips.append("Movilización: retira la grasa superficial lateral en Toldt sin profundizar hacia uréter ni gonadales.")
-            nxt = "anastomosis_ileocolica (menú J)" if proc.endswith("_der") else "anastomosis_colon (menú 3)"
+                tips.append("Movilización del epiplón mayor / gastrocólico (APROXIMADO): retira grasa superficial, protegiendo páncreas, pedículo hepático y colon/mesocolon." if gastric else "Movilización: retira la grasa superficial lateral en Toldt sin profundizar hacia uréter ni gonadales.")
             tips.append("Reconstrucción en modo separado: " + nxt + ". Sin sección intestinal ni extracción de pieza simuladas.")
         ex = d.get("escision")
         if ex:
@@ -106,7 +111,7 @@ def _lines(s, rep):
             L.append(f"Anillo {s['anillo_marcado_pct']}% · espesor completo {s['espesor_completo_pct']}% · margen mín {s['margen_min_mm'] or '-'} mm · avisos {s['avisos_margen']}")
         elif "pediculos_ligados" in s:
             L.append(f"Pedículos {s['pediculos_ligados']}/{s['pediculos_total']} · ganglios expuestos {s['ganglios_expuestos']} · movilización {s['movilizacion_pct']}% (APROXIMADO)")
-            L.append("Siguiente: " + ("anastomosis_ileocolica (menú J)" if s["procedimiento"].endswith("_der") else "anastomosis_colon (menú 3)"))
+            L.append("Siguiente: " + s["siguiente_anastomosis"])
         else:
             L.append(f"Grasa retirada {s['grasa_retirada_pct']}% · ganglios expuestos {s['ganglios_expuestos']}")
     else:

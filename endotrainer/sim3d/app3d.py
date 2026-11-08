@@ -17,7 +17,7 @@ def cfg3d():
     return shared.data()["sim3d_gpu"]
 
 
-PROCEDURES = ["pelvis", "anastomosis", "anastomosis_colon", "vats", "tamis", "uniportal", "tamis_cierre", "ivor_abdominal", "ivor_toracica", "ivor_anastomosis", "hemicolectomia_der", "hemicolectomia_izq", "anastomosis_ileocolica"]
+PROCEDURES = ["pelvis", "anastomosis", "anastomosis_colon", "vats", "tamis", "uniportal", "tamis_cierre", "ivor_abdominal", "ivor_toracica", "ivor_anastomosis", "hemicolectomia_der", "hemicolectomia_izq", "anastomosis_ileocolica", "gastrectomia_distal", "anastomosis_gastroyeyunal"]
 
 
 def _merge(a, b):
@@ -378,6 +378,14 @@ class Sim3D:
         elif self._fast >= 120 and T.substeps < self.max_sub:
             T.substeps += 1; self._fast = 0
 
+    def _node_hud_lines(self):
+        """Optional wrapping for dense station sets; existing layouts stay unchanged."""
+        entries = [f"{nd['name'].replace('Ganglio ', '')} {100 * self.tissue.node_exposure(i):.0f}%"
+                   for i, nd in enumerate(self.c["nodes"])]
+        width = max(1, int(self.c.get("hud_nodes_per_line", len(entries))))
+        return [("Ganglios: " if i == 0 else "          ") + ", ".join(entries[i:i + width])
+                for i in range(0, len(entries), width)]
+
     def _hud(self, out, tools):
         T = self.tissue
         worst = None
@@ -393,7 +401,7 @@ class Sim3D:
         else:
             lines = head[:1] + [f"{self.title} · lado {side}"] + head[1:] + [
                  f"Grasa retirada {T.cleared_pct():.0f}%  ·  agarres {T.grasps}  ·  desgarros {T.tears}  ·  energía {T.cautery_s:.1f}s",
-                 "Ganglios: " + ", ".join(f"{nd['name'].replace('Ganglio ', '')} {100 * T.node_exposure(i):.0f}%" for i, nd in enumerate(self.c["nodes"])),
+                 *self._node_hud_lines(),
                  f"sim {np.mean(T.sim_ms[-30:]):.1f} ms  ·  render {np.mean(self.render_ms[-30:] or [0]):.1f} ms"]
         hemi = getattr(T, "hemi_status", lambda: None)()
         if hemi:

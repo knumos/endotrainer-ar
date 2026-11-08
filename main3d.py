@@ -12,9 +12,11 @@ ap.add_argument("--camera", type=int)
 ap.add_argument("--test", action="store_true", help="sin camara (fondo sintetico)")
 ap.add_argument("--virtual", action="store_true", help="forzar laparoscopio virtual (sin ArUco)")
 ap.add_argument("--preset", default="auto")
-ap.add_argument("--proc", choices=["pelvis", "anastomosis", "anastomosis_colon", "vats", "tamis", "uniportal", "tamis_cierre", "ivor_abdominal", "ivor_toracica", "ivor_anastomosis", "hemicolectomia_der", "hemicolectomia_izq", "anastomosis_ileocolica"], default="pelvis",
+ap.add_argument("--proc", choices=["pelvis", "anastomosis", "anastomosis_colon", "vats", "tamis", "uniportal", "tamis_cierre", "ivor_abdominal", "ivor_toracica", "ivor_anastomosis", "hemicolectomia_der", "hemicolectomia_izq", "anastomosis_ileocolica", "gastrectomia_distal", "anastomosis_gastroyeyunal"], default="pelvis",
                 help="pelvis = linfadenectomia pelvica + diseccion; anastomosis(_colon) = sutura manual termino-terminal; "
-                     "vats = VATS izquierda (4L/7/10L); tamis = escision de espesor completo; uniportal = sleeve bronquial por puerto unico")
+                     "vats = VATS izquierda (4L/7/10L); tamis = escision de espesor completo; uniportal = sleeve bronquial por puerto unico; "
+                     "gastrectomia_distal = control vascular + D2 JGCA + movilizacion; "
+                     "anastomosis_gastroyeyunal = sustituto manual termino-terminal APROXIMADO")
 ap.add_argument("--backend", choices=["cuda", "vulkan", "metal", "cpu"])
 ap.add_argument("--demo", metavar="DIR"); ap.add_argument("--bench", action="store_true")
 ap.add_argument("--sheet", metavar="DIR", help="genera la hoja de marcadores ArUco (PNG+PDF)")

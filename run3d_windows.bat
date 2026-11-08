@@ -2,7 +2,7 @@
 REM ======================================================================
 REM  Endotrainer 3D - lanzador para Windows + NVIDIA
 REM  Uso: run3d_windows.bat                 (menu)
-REM       run3d_windows.bat pelvis|anastomosis|anastomosis_colon|vats|tamis|uniportal|tamis_cierre|ivor_abdominal|ivor_toracica|ivor_anastomosis|hemicolectomia_der|hemicolectomia_izq|anastomosis_ileocolica [opciones]
+REM       run3d_windows.bat pelvis|anastomosis|anastomosis_colon|vats|tamis|uniportal|tamis_cierre|ivor_abdominal|ivor_toracica|ivor_anastomosis|hemicolectomia_der|hemicolectomia_izq|anastomosis_ileocolica|gastrectomia_distal|anastomosis_gastroyeyunal [opciones]
 REM       run3d_windows.bat --setup         asistente de primer uso (camara, colores, ArUco)
 REM       run3d_windows.bat --check         diagnostico rapido + elige calidad por FPS
 REM       run3d_windows.bat --selftest      autodiagnostico completo -> carpeta informes\
@@ -104,7 +104,7 @@ if not exist ".primer_uso_ok" if "%~1"=="" (
 
 REM ---- 5. Procedimiento ----
 set "PROC="
-for %%P in (pelvis anastomosis anastomosis_colon vats tamis uniportal tamis_cierre ivor_abdominal ivor_toracica ivor_anastomosis hemicolectomia_der hemicolectomia_izq anastomosis_ileocolica) do (
+for %%P in (pelvis anastomosis anastomosis_colon vats tamis uniportal tamis_cierre ivor_abdominal ivor_toracica ivor_anastomosis hemicolectomia_der hemicolectomia_izq anastomosis_ileocolica gastrectomia_distal anastomosis_gastroyeyunal) do (
   if /i "%~1"=="%%P" set "PROC=%%P"
 )
 if defined PROC (
@@ -137,7 +137,9 @@ echo    G Ivor Lewis 3/3: anastomosis esofagogastrica
 echo    H Hemicolectomia derecha: control vascular + D2 + movilizacion
 echo    I Hemicolectomia izquierda: control vascular + D2 + movilizacion
 echo    J Anastomosis ileocolica
-choice /c 123456789CEFGHIJ /n /m "Numero: "
+echo    K Gastrectomia distal: control vascular + D2 + movilizacion
+echo    L Anastomosis gastroyeyunal manual (APROXIMADO)
+choice /c 123456789CEFGHIJKL /n /m "Numero: "
 set "OPT=%errorlevel%"
 if "%OPT%"=="1" set "PROC=pelvis"
 if "%OPT%"=="2" set "PROC=anastomosis"
@@ -154,5 +156,7 @@ if "%OPT%"=="13" set "PROC=ivor_anastomosis"
 if "%OPT%"=="14" set "PROC=hemicolectomia_der"
 if "%OPT%"=="15" set "PROC=hemicolectomia_izq"
 if "%OPT%"=="16" set "PROC=anastomosis_ileocolica"
+if "%OPT%"=="17" set "PROC=gastrectomia_distal"
+if "%OPT%"=="18" set "PROC=anastomosis_gastroyeyunal"
 if "%OPT%"=="9" ( "%VPY%" main3d.py --selftest & start "" "%~dp0informes" & goto :menu )
 exit /b 0

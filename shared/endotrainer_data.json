@@ -4454,6 +4454,469 @@
      "Cierra con nudo 2-1-1 (tecla k) y cierra el defecto mesentérico.",
      "Ejercicio de sutura manual término-terminal. En la práctica suele hacerse latero-lateral mecánica (término-terminal funcional), con menos fugas que la manual (Cochrane, Choy 2011, PMID 21901690)."
     ]
+   },
+   "gastrectomia_distal": {
+    "title": "Gastrectomía distal · control vascular + D2 + movilización (APROXIMADO)",
+    "engine": "tissue",
+    "side": "abdomen superior",
+    "fat_thickness_m": 0.026,
+    "_mapa": "y = craneocaudal (y=0 hiato), x = izquierda (bazo) -> derecha (hígado), z hacia la óptica. Geometría APROXIMADA (esquema de entrenamiento).",
+    "_fuentes": "Japanese Gastric Cancer Association. Japanese Gastric Cancer Treatment Guidelines 2021 (6th edition). Gastric Cancer. 2023;26:1-25. doi:10.1007/s10120-022-01331-8. https://www.jgca.jp/guideline/sixth/002_01.html. Gastrectomía distal: D1 = 1,3,4sb,4d,5,6,7; D2 = D1 + 8a,9,11p,12a. D1+ solo contexto. Geometría, calibres reutilizados del esquema Ivor sin pretensión de medidas anatómicas nuevas, ligadura por energía y movilización/omentectomía: APROXIMADO. No modela clips, grapadora, sección ni extracción de pieza.",
+    "structures": [
+     {
+      "name": "Aorta abdominal",
+      "kind": "arteria",
+      "critical": true,
+      "radius": 0.01,
+      "pts": [
+       [
+        0.05,
+        0.0,
+        -0.006
+       ],
+       [
+        0.05,
+        0.07,
+        -0.006
+       ]
+      ]
+     },
+     {
+      "name": "Tronco celíaco",
+      "kind": "arteria",
+      "critical": true,
+      "radius": 0.003,
+      "pts": [
+       [
+        0.05,
+        0.03,
+        0.0035
+       ],
+       [
+        0.0501,
+        0.03,
+        0.015
+       ]
+      ]
+     },
+     {
+      "name": "A. gástrica derecha (ligar)",
+      "kind": "arteria",
+      "critical": false,
+      "radius": 0.002,
+      "pts": [
+       [
+        0.083,
+        0.028,
+        0.014
+       ],
+       [
+        0.089,
+        0.018,
+        0.016
+       ]
+      ],
+      "ligate": true
+     },
+     {
+      "name": "A. gástrica izquierda (ligar)",
+      "kind": "arteria",
+      "critical": false,
+      "radius": 0.002,
+      "pts": [
+       [
+        0.05,
+        0.03,
+        0.016
+       ],
+       [
+        0.042,
+        0.016,
+        0.016
+       ]
+      ],
+      "ligate": true
+     },
+     {
+      "name": "V. gástrica izquierda (ligar)",
+      "kind": "vena",
+      "critical": false,
+      "radius": 0.0025,
+      "pts": [
+       [
+        0.064,
+        0.038,
+        0.006
+       ],
+       [
+        0.056,
+        0.024,
+        0.011
+       ],
+       [
+        0.044,
+        0.012,
+        0.0185
+       ]
+      ],
+      "ligate": true
+     },
+     {
+      "name": "A. hepática común",
+      "kind": "arteria",
+      "critical": true,
+      "radius": 0.0025,
+      "pts": [
+       [
+        0.05,
+        0.03,
+        0.015
+       ],
+       [
+        0.085,
+        0.036,
+        0.014
+       ]
+      ]
+     },
+     {
+      "name": "A. esplénica",
+      "kind": "arteria",
+      "critical": true,
+      "radius": 0.0025,
+      "pts": [
+       [
+        0.05,
+        0.03,
+        0.015
+       ],
+       [
+        0.015,
+        0.04,
+        0.013
+       ]
+      ]
+     },
+     {
+      "name": "A. gastroepiploica derecha (ligar)",
+      "kind": "arteria",
+      "critical": false,
+      "radius": 0.002,
+      "pts": [
+       [
+        0.06,
+        0.068,
+        0.016
+       ],
+       [
+        0.08,
+        0.064,
+        0.016
+       ],
+       [
+        0.098,
+        0.052,
+        0.016
+       ]
+      ],
+      "ligate": true
+     },
+     {
+      "name": "A. hepática propia (APROXIMADO)",
+      "kind": "arteria",
+      "critical": true,
+      "radius": 0.0025,
+      "pts": [
+       [
+        0.085,
+        0.036,
+        0.014
+       ],
+       [
+        0.096,
+        0.026,
+        0.014
+       ]
+      ]
+     },
+     {
+      "name": "Pedículo hepático: porta / vía biliar (APROXIMADO)",
+      "kind": "nogo",
+      "critical": true,
+      "radius": 0.002,
+      "pts": [
+       [
+        0.099,
+        0.015,
+        0.007
+       ],
+       [
+        0.099,
+        0.035,
+        0.007
+       ]
+      ]
+     },
+     {
+      "name": "Páncreas (APROXIMADO)",
+      "kind": "nogo",
+      "critical": true,
+      "radius": 0.004,
+      "pts": [
+       [
+        0.018,
+        0.052,
+        0.011
+       ],
+       [
+        0.076,
+        0.052,
+        0.011
+       ]
+      ]
+     },
+     {
+      "name": "Colon / mesocolon (APROXIMADO)",
+      "kind": "nogo",
+      "critical": true,
+      "radius": 0.003,
+      "pts": [
+       [
+        0.009,
+        0.069,
+        0.01
+       ],
+       [
+        0.042,
+        0.069,
+        0.01
+       ]
+      ]
+     },
+     {
+      "name": "Epiplón mayor / ligamento gastrocólico (APROXIMADO)",
+      "kind": "ligamento",
+      "critical": false,
+      "radius": 0.0007,
+      "pts": [
+       [
+        0.01,
+        0.059,
+        0.019
+       ],
+       [
+        0.025,
+        0.062,
+        0.019
+       ],
+       [
+        0.038,
+        0.062,
+        0.019
+       ]
+      ]
+     }
+    ],
+    "nodes": [
+     {
+      "name": "Ganglio 1 (paracardial derecho)",
+      "c": [
+       0.061,
+       0.005,
+       0.015
+      ],
+      "r": 0.003
+     },
+     {
+      "name": "Ganglio 3 (curvatura menor)",
+      "c": [
+       0.026,
+       0.012,
+       0.018
+      ],
+      "r": 0.003
+     },
+     {
+      "name": "Ganglio 4sb (gastroepiploica izq.)",
+      "c": [
+       0.011,
+       0.03,
+       0.018
+      ],
+      "r": 0.003
+     },
+     {
+      "name": "Ganglio 4d (gastroepiploica dcha.)",
+      "c": [
+       0.071,
+       0.055,
+       0.018
+      ],
+      "r": 0.003
+     },
+     {
+      "name": "Ganglio 5 (suprapilórico)",
+      "c": [
+       0.077,
+       0.016,
+       0.017
+      ],
+      "r": 0.003
+     },
+     {
+      "name": "Ganglio 6 (infrapilórico)",
+      "c": [
+       0.096,
+       0.043,
+       0.017
+      ],
+      "r": 0.003
+     },
+     {
+      "name": "Ganglio 7 (a. gástrica izq.)",
+      "c": [
+       0.036,
+       0.024,
+       0.017
+      ],
+      "r": 0.003
+     },
+     {
+      "name": "Ganglio 8a (hepática común)",
+      "c": [
+       0.07,
+       0.028,
+       0.019
+      ],
+      "r": 0.003
+     },
+     {
+      "name": "Ganglio 9 (tronco celíaco)",
+      "c": [
+       0.05,
+       0.04,
+       0.018
+      ],
+      "r": 0.003
+     },
+     {
+      "name": "Ganglio 11p (esplénica proximal)",
+      "c": [
+       0.03,
+       0.044,
+       0.016
+      ],
+      "r": 0.003
+     },
+     {
+      "name": "Ganglio 12a (pedículo hepático / a. hepática propia)",
+      "c": [
+       0.089,
+       0.039,
+       0.018
+      ],
+      "r": 0.003
+     }
+    ],
+    "contacts_intended": [
+     [
+      "Tronco celíaco",
+      "Aorta abdominal"
+     ],
+     [
+      "Tronco celíaco",
+      "A. gástrica izquierda (ligar)"
+     ],
+     [
+      "Tronco celíaco",
+      "A. hepática común"
+     ],
+     [
+      "Tronco celíaco",
+      "A. esplénica"
+     ],
+     [
+      "A. hepática común",
+      "A. esplénica"
+     ],
+     [
+      "A. gástrica izquierda (ligar)",
+      "A. hepática común"
+     ],
+     [
+      "A. gástrica izquierda (ligar)",
+      "A. esplénica"
+     ],
+     [
+      "A. hepática común",
+      "A. hepática propia (APROXIMADO)"
+     ]
+    ],
+    "hints": [
+     "Gastrectomía distal por cáncer gástrico: identifica celíaco, hepática común/propia, esplénica y páncreas antes de disecar. Geometría APROXIMADA.",
+     "Liga A. gástrica derecha, A. gastroepiploica derecha, A. y V. gástricas izquierdas: energía sostenida 0,3 s lejos de estructuras críticas (APROXIMADO; sin clips ni sección). A diferencia del Ivor Lewis, aquí NO se preserva la arcada gastroepiploica derecha.",
+     "D2 JGCA distal: 1, 3, 4sb, 4d, 5, 6, 7 + 8a, 9, 11p, 12a. D1+ solo contexto; no se evalúa aparte.",
+     "Protege páncreas especialmente junto a 6, hepática común/propia y pedículo hepático junto a 12a; preserva aorta, celíaco y esplénica.",
+     "Movilización/omentectomía: retira grasa superficial en epiplón mayor / ligamento gastrocólico (APROXIMADO), sin invadir páncreas ni colon/mesocolon.",
+     "Tras pedículos, D2 y movilización, abre anastomosis_gastroyeyunal (menú L). No cambia automáticamente de modo. Sin sección, grapadora ni extracción de pieza."
+    ],
+    "mobilization": {
+     "label": "Epiplón mayor / gastrocólico (APROXIMADO)",
+     "min": [
+      0.008,
+      0.058,
+      0.016
+     ],
+     "max": [
+      0.04,
+      0.065,
+      0.023
+     ]
+    },
+    "next_anastomosis": {
+     "mode": "anastomosis_gastroyeyunal",
+     "menu": "L"
+    },
+    "hud_nodes_per_line": 3
+   },
+   "anastomosis_gastroyeyunal": {
+    "title": "Anastomosis gastroyeyunal tras gastrectomía distal · sutura manual (APROXIMADO)",
+    "engine": "anastomosis",
+    "side": "abdomen superior",
+    "anastomosis": {
+     "segment": "delgado",
+     "air_z": 0.05,
+     "max_edge_m": 0.012,
+     "plan": {
+      "theta_deg": [
+       180,
+       155,
+       130,
+       110,
+       90
+      ],
+      "edge_m": 0.005
+     },
+     "demo_pull_N": [
+      0.6,
+      0.7,
+      0.6,
+      0.8,
+      0.7
+     ],
+     "mesentery": {
+      "enabled": true,
+      "label": "Borde mesentérico",
+      "theta_deg": 180
+     },
+     "_nota": "Dos cabos tubulares del motor existente, sin malla gástrica ni medidas gástricas nuevas. Sustituto pedagógico APROXIMADO."
+    },
+    "hints": [
+     "Ejercicio manual término-terminal APROXIMADO con dos cabos tubulares; no reproduce la geometría del remanente gástrico.",
+     "En clínica, la gastroyeyunostomía Billroth II o en Y de Roux suele ser laterolateral / mecánica; este modo es un sustituto manual término-terminal.",
+     "Comprueba orientación, vascularización y ausencia de tensión; distribuye puntos y cierra con nudo 2-1-1 (k).",
+     "No se simulan grapadora, sección, extracción de pieza ni una segunda yeyunoyeyunostomía. No cambia automáticamente de modo."
+    ]
    }
   },
   "min_proj_tet_vol": 0.3,

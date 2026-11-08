@@ -36,7 +36,7 @@ class TestGangliosBajoLaGrasa(unittest.TestCase):
             from check_anatomy3d import conflicts
         except Exception as e:
             self.skipTest(str(e))
-        for p in ("ivor_toracica", "ivor_abdominal", "hemicolectomia_der", "hemicolectomia_izq"):
+        for p in ("ivor_toracica", "ivor_abdominal", "hemicolectomia_der", "hemicolectomia_izq", "gastrectomia_distal"):
             self.assertEqual(conflicts(p), [], p)
 
 
