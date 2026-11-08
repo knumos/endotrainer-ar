@@ -28,6 +28,10 @@ tracking:
   # grasp_norm: {close_threshold: 1.4, open_threshold: 2.0}   # solo con jaw_scale_norm; j los recalcula
   roll_proxy: false     # opcional, solo visual: angulo de la linea entre mordazas (aprox. del giro del vastago)
   trail_len: 40
+  depth:                # 3D, APROXIMADO: profundidad monocular por tamano aparente del marcador (no estereo)
+    enabled: true       # false = punta siempre apoyada en el tejido (1.3.13)
+    marker_mm: 10       # diametro real (mm) de una marca de color; mas grande en imagen = mas cerca de la optica
+    snap_mm: 4          # a menos de esto del tejido (o detras) la punta toca la superficie y puede agarrar
   markers:              # HSV OpenCV (H 0-179). Calibra en vivo con k + clic sobre el marcador
     izquierda: {lower: [80, 120, 80], upper: [100, 255, 255], label: "Izq.", color: mano_izq}   # cian
     derecha: {lower: [45, 120, 80], upper: [75, 255, 255], label: "Der.", color: mano_der}     # verde

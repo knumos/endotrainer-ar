@@ -198,6 +198,10 @@ class Sim3D:
         self.opacity = 0.97
         self.mirror = bool(self.c.get("mirror", False))
         self.tracker = None; self.grasp = None
+        dc = (local_cfg.get("tracking") or {}).get("depth") or {}
+        self.depth_cfg = {"enabled": bool(dc.get("enabled", False)), "marker_mm": float(dc.get("marker_mm", 10.0)),
+                          "snap_mm": float(dc.get("snap_mm", 4.0))}
+        self._areas = {}
         self.hud = HUD(); self.show_help = True
         self.frame_ms = []; self.render_ms = []; self.t_start = None; self.last_pose_src = "virtual"
         self._slow = self._fast = 0
@@ -238,6 +242,7 @@ class Sim3D:
             hu = self.h / 2
             dets = self.tracker.update(raw, shared.data()["grasp"]["max_jaw_distance"] * hu, shared.data()["grasp"]["second_blob_min_ratio"])
             tips = self.tracker.tips(dets)
+            self._areas = {dt_.name: dt_.area for dt_ in dets}   # area 0 = posicion retenida (sin tamano fiable)
             openings = {k: (None if tips.get(k) is None else self.tracker.opening_units(self.tracker.opening.get(k), hu)) for k in tips}
             self.grasp.update(openings, tips, [], None, now)
             for k, p in tips.items():
@@ -265,6 +270,9 @@ class Sim3D:
                 p = self.tissue.tool_from_ray(hand, o, d)
             else:
                 p = self.tissue.surface_point(o, d)
+                if (self.depth_cfg["enabled"] and not scripted and not (hand == m["hand"] and mouse_overlay_active(m))):
+                    z = depth_from_area(self._areas.get(hand), float(self.K[0, 0]), self.depth_cfg["marker_mm"])
+                    p = depth_point(o, d, z, p, self.depth_cfg["snap_mm"] / 1000.0)
             if p is None:
                 continue
             if hand == m["hand"] and m["px"] is not None:
@@ -650,6 +658,27 @@ def toggle_mouse(m):
 
 def mouse_overlay_active(m):
     return bool(m.get("enabled", True)) and m.get("px") is not None
+
+
+# ---------------------------------------------------------------------- profundidad monocular (APROXIMADO)
+def depth_from_area(area_px, f_px, marker_mm):
+    """Distancia (m) a lo largo del rayo por tamano aparente del marcador: d = f * D / diametro_px. None si no fiable."""
+    if not area_px or area_px <= 0 or not marker_mm or f_px <= 0:
+        return None
+    diam = math.sqrt(4.0 * float(area_px) / math.pi)
+    return f_px * (marker_mm / 1000.0) / diam
+
+
+def depth_point(o, d, dist, surf, snap_m=0.004):
+    """Punta en o + dist*d; si queda detras del tejido o a < snap_m de la superficie -> superficie (contacto).
+    Sin distancia fiable -> superficie (comportamiento de 1.3.13)."""
+    if dist is None:
+        return surf
+    p = np.asarray(o, float) + dist * np.asarray(d, float)
+    if surf is None:
+        return p
+    ds = float(np.dot(np.asarray(surf, float) - np.asarray(o, float), d))
+    return surf if dist >= ds - snap_m else p
 
 
 # ---------------------------------------------------------------------- bucle en vivo

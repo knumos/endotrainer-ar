@@ -113,6 +113,8 @@ También puedes lanzar uno directamente, por ejemplo `run3d_windows.bat tamis` o
   | `h` | ayuda |
   | `q` | salir |
 
+**Profundidad de las pinzas (APROXIMADO):** con una sola cámara el 3D estima la distancia por el tamaño aparente de la marca de color (`tracking.depth.marker_mm` en `config.yaml`, mide tu cinta en mm). Si la marca se ve más grande, la punta queda delante del tejido y no lo toca; al acercarla a menos de `snap_mm` (o "atravesarlo") se apoya en la superficie y puede agarrar. Si el tamaño no es fiable (marca perdida) vuelve a apoyarse siempre en el tejido. No es visión estéreo.
+
 - **Sin marcadores** puedes usar el ratón:
   - clic izquierdo: cerrar la pinza;
   - clic derecho: energía;
