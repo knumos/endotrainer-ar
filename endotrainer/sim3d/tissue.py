@@ -48,6 +48,7 @@ class Tissue3D:
         self.alert_levels, self.invasions, self._inside, self._last_alert = {}, 0, set(), {}
         self._last_clear = {}; self.t = 0.0; self.sim_ms = []
         self.exposed_at = {}
+        self.vasos_ligados = {}; self._ligation_hold = {}
         ex = self.cfg.get("excision")
         self.ex = None if not ex else {"marked": set(), "full": set(), "margin_min": None, "close": 0, "deep": 0, "freed_t": None, "_last": -9.0}
 
@@ -146,11 +147,15 @@ class Tissue3D:
                     tips[h] = p + np.array([0, 0, gc["lift_m"] * a]) - g["anchor"] + g["center"]
                 else:
                     tips[h] = p; tr[h] = 0.0012   # la punta empuja el tejido (radio de mordaza)
+                self._ligate(hand, p, bool(tl.get("cautery")), now, dt)
                 self._clear_and_energy(hand, p, jaw, bool(tl.get("cautery")), now, dt)
                 self._alerts(hand, p, now)
             elif hand in self.grab:
                 self._release(hand)
             self.jaw[hand] = jaw
+        for hand in list(self._ligation_hold):
+            if hand not in tools or tools[hand].get("pos") is None:
+                self._ligation_hold.pop(hand, None)
         t0 = time.perf_counter()
         self.solver.step(dt, self.substeps, tips, tr)
         self.sim_ms.append((time.perf_counter() - t0) * 1000)
@@ -229,6 +234,31 @@ class Tissue3D:
                 self._event("desgarro", now, estiramiento=round(m, 2), estructura_cercana=name,
                             dist_estructura_mm=round(dist * 1000, 1), cerca_estructura_critica=crit)
                 self._banner("DESGARRO" + (f" JUNTO A {name.upper()}" if crit else "") + " · SANGRADO", now, 2.5)
+
+    def _ligate(self, hand, p, cautery, now, dt):
+        """APROXIMADO: contacto sostenido de energía, no clips ni sección real.
+        Independiente del intervalo de retirada de grasa; nunca suma dos manos.
+        Una pérdida de contacto/energía o hueco >120 ms reinicia el tiempo.
+        """
+        target = None
+        if cautery and hand not in self.grab and self.nearest_critical(p)[1] >= self.cfg["clear"]["thermal_spread_m"]:
+            distances = self.structure_distances(p)
+            candidates = [s for s in self.scene.structures if s.get("ligate") and not s.get("critical")
+                          and s["name"] not in self.vasos_ligados and distances[s["name"]] <= 0.0015]
+            if candidates:
+                target = min(candidates, key=lambda s: abs(distances[s["name"]]))["name"]
+        prev = self._ligation_hold.pop(hand, None)
+        if target is None:
+            return
+        held = min(max(float(dt), 0.0), 1 / 30)  # un frame largo nunca completa la ligadura
+        if prev and prev[0] == target and 0 < now - prev[2] <= 0.12:
+            held += prev[1]
+        if held >= 0.3 - 1e-9:
+            self.vasos_ligados[target] = round(now, 2)
+            self._event("vaso_ligado", now, estructura=target)
+            self._banner(f"PEDÍCULO LIGADO (APROXIMADO): {target}", now)
+        else:
+            self._ligation_hold[hand] = (target, held, now)
 
     def _clear_and_energy(self, hand, p, jaw, cautery, now, dt):
         cc = self.cfg["clear"]
@@ -361,6 +391,8 @@ class Tissue3D:
                 "estiramiento_max": round(float(self.max_stretch), 3), "grasa_retirada_pct": round(float(self.cleared_pct()), 1),
                 "tiempo_energia_s": round(self.cautery_s, 1),
                 "sangrados": len(self.bleeds), "sangrados_coagulados": sum(b["coag"] is not None for b in self.bleeds),
+                "vasos_ligados": dict(self.vasos_ligados),
+                "pediculos_total": sum(bool(s.get("ligate")) and not s.get("critical") for s in self.scene.structures),
                 "ganglios_expuestos": dict(self.exposed_at),
                 "exposicion_ganglios": {nd["name"]: round(self.node_exposure(i), 2) for i, nd in enumerate(self.cfg["nodes"])},
                 "sim_ms_medio": round(float(ms.mean()), 2), "sim_ms_p95": round(float(np.percentile(ms, 95)), 2),

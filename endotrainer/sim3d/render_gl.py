@@ -185,11 +185,14 @@ class LapRenderer:
         self.fbo = ctx.framebuffer([self.col_tex], self.dep_tex)
         self.out_rb = ctx.renderbuffer((w, h), 3); self.out = ctx.framebuffer([self.out_rb])
         # estructuras estaticas
-        self.static = []
+        self.static = []; self.static_done = {}
         for s in tissue.scene.structures:
             V, N, F = tube_mesh(s["pts"], s["radius"])
             c = np.array(colors.get(s["kind"], (0.8, 0.8, 0.8)), np.float32)
             self.static.append(self._mesh_vao(V, N, np.tile(c, (len(V), 1)), np.zeros(len(V), np.float32), F)[0])
+            if s.get("ligate"):
+                gray = np.array(colors.get("hecho", (0.45, 0.45, 0.45)), np.float32)
+                self.static_done[s["name"]] = self._mesh_vao(V, N, np.tile(gray, (len(V), 1)), np.zeros(len(V), np.float32), F)[0]
         # tejido dinamico
         n = len(tissue.scene.X)
         self.fat_col = np.array(colors["grasa"], np.float32); self.node_col = np.array(colors["ganglio"], np.float32)
@@ -257,8 +260,8 @@ class LapRenderer:
         pm = self.p_mesh
         _u(pm, "mvp", mvp); _u(pm, "eye", eye); _u(pm, "power", self.rc["light_power"])
         _u(pm, "rough", 0.42); _u(pm, "wet", 0.7); _u(pm, "alpha", 1.0); _u(pm, "procedural", 0.0)
-        for vao in self.static:
-            vao.render()
+        for s, vao in zip(t.scene.structures, self.static):
+            self.static_done.get(s["name"], vao).render() if s["name"] in getattr(t, "vasos_ligados", {}) else vao.render()
         # tejido
         x = t.positions().astype(np.float32); F = t.surface()
         if self._topo != t.topo:

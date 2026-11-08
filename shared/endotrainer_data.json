@@ -3807,7 +3807,8 @@
         0.064,
         0.012
        ]
-      ]
+      ],
+      "ligate": true
      },
      {
       "name": "V. ileocólica (ligar)",
@@ -3825,7 +3826,8 @@
         0.069,
         0.009
        ]
-      ]
+      ],
+      "ligate": true
      },
      {
       "name": "A. cólica derecha (si existe)",
@@ -3853,7 +3855,8 @@
         0.03,
         0.014
        ]
-      ]
+      ],
+      "ligate": true
      },
      {
       "name": "Rama dcha. de la a. cólica media",
@@ -3881,7 +3884,8 @@
         0.004,
         0.015
        ]
-      ]
+      ],
+      "ligate": true
      },
      {
       "name": "Duodeno",
@@ -4096,7 +4100,8 @@
         0.008,
         0.012
        ]
-      ]
+      ],
+      "ligate": true
      },
      {
       "name": "A. sigmoidea (ligar)",
@@ -4119,7 +4124,8 @@
         0.06,
         0.012
        ]
-      ]
+      ],
+      "ligate": true
      },
      {
       "name": "A. rectal superior (preservar)",
@@ -4155,7 +4161,8 @@
         0.035,
         0.007
        ]
-      ]
+      ],
+      "ligate": true
      },
      {
       "name": "Uréter izq.",
