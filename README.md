@@ -160,6 +160,12 @@ Verde = trayectoria / zona segura · Amarillo = objetivos (puntos, estaciones, m
 La anatomia es **esquematica y aproximada** (posiciones, trayectos y grosores elegidos para la practica en box-trainer, no anatomia real ni a escala). Revisar (1.3.0): estaciones JES y JSCCR, variabilidad de la cólica derecha, holgura tráquea/recurrente, trayecto del conducto torácico, nivel de ligadura de la VMI, nervios hipogástricos. Revisar: relaciones de ureter / vasos iliacos / nervio obturador en el modo pelvico y el 6; posiciones de AP, bronquio, recurrente y frenico en VATS; arco no-go de pared anterior en TAMIS; textos de los pasos.
 
 ## Changelog
+### 1.3.17 (gastrectomía distal por cáncer gástrico)
+- **K / `gastrectomia_distal`:** nuevo procedimiento independiente del Ivor Lewis: cuatro pedículos (A. gástrica derecha, gastroepiploica derecha, gástrica izquierda y V. gástrica izquierda), D2 distal JGCA (1, 3, 4sb, 4d, 5, 6, 7, 8a, 9, 11p, 12a) y movilización superficial del epiplón mayor / gastrocólico. Energía sostenida 0,3 s, ligadura gris y geometría **APROXIMADAS**; protege páncreas, pedículo hepático, celíaco, hepática común/propia, esplénica y colon/mesocolon.
+- Misma progresión 35/40/25 y umbrales 60% por ganglio / 90% movilización que las hemi. HUD y resumen indican manualmente **L / `anastomosis_gastroyeyunal`**, sin cambio automático.
+- **L:** ejercicio manual término-terminal con dos cabos tubulares reutilizados (**APROXIMADO**); Billroth II / Y de Roux suelen usar gastroyeyunostomía laterolateral / mecánica. Sin malla gástrica ni yeyunoyeyunostomía.
+- Ivor Lewis conserva su arcada gastroepiploica derecha; aquí se liga. Sin gastrectomía total, clips, grapadora, sección ni extracción de pieza. Sin nuevos modos 2D ni cambios experimentales de agarre.
+
 ### 1.3.16 (hemicolectomías: control vascular + D2 + movilización)
 - Los modos H/I conservan su anatomía y ganglios D2 JSCCR, ahora con tres fases evaluadas: control vascular, exposición D2 y movilización lateral. D3/CME sigue sólo como contexto.
 - Ligadura APROXIMADA por energía sostenida durante 0,3 s sobre pedículos señalados (4 derecha / 3 izquierda), con debounce y estilo gris al completar. No cuenta junto a estructuras críticas; se mantienen avisos térmicos e invasiones.

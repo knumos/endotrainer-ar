@@ -80,8 +80,12 @@ Después se ejecuta solo un **diagnóstico** (`--check`), que mide los FPS y **e
 | H | Hemicolectomía derecha: control vascular + D2 + movilización |
 | I | Hemicolectomía izquierda: control vascular + D2 + movilización |
 | J | Anastomosis ileocólica (nuevo en 1.3.0) |
+| K | Gastrectomía distal: control vascular + D2 JGCA + movilización |
+| L | Anastomosis gastroyeyunal: sustituto manual término-terminal (APROXIMADO) |
 
 También puedes lanzar uno directamente, por ejemplo `run3d_windows.bat tamis` o `run3d_windows.bat tamis_cierre`.
+
+**Gastrectomía distal 1.3.17 (K, APROXIMADO):** completa cuatro ligaduras (A. gástrica derecha, gastroepiploica derecha, gástrica izquierda y V. gástrica izquierda), D2 JGCA distal (1, 3, 4sb, 4d, 5, 6, 7, 8a, 9, 11p, 12a) y movilización superficial del epiplón mayor / gastrocólico. La energía sostenida 0,3 s vuelve gris el pedículo; interrupciones o pausas >120 ms reinician la ligadura. No equivale a sellado clínico. Protege páncreas (en especial junto a 6), pedículo hepático (12a), celíaco, hepáticas, esplénica y colon/mesocolon. Misma ponderación 35/40/25 y umbrales ≥60% por ganglio / ≥90% movilización que H/I. Al terminar, abre **L / anastomosis_gastroyeyunal** manualmente: dos cabos tubulares como sustituto término-terminal **APROXIMADO**. Billroth II o Y de Roux suelen ser laterolaterales / mecánicas; no hay malla gástrica ni segunda yeyunoyeyunostomía. A diferencia de este modo, Ivor Lewis conserva la gastroepiploica derecha. Sin gastrectomía total, clips, grapadora, sección ni extracción de pieza.
 
 **Hemicolectomías 1.3.16 (APROXIMADO):** en H/I completa control vascular → D2 → movilización lateral. Expón los pedículos y mantén energía 0,3 s sobre cada uno, lejos de estructuras críticas: se vuelven grises al contar como ligados (4 a la derecha, 3 a la izquierda). Una interrupción reinicia la ligadura. No equivale a una técnica clínica de sellado ni usa clips. Retira grasa superficial junto a la línea de Toldt y la flexura, protegiendo uréter/gonadales y el bazo a la izquierda. El HUD avanza de fase al completar pedículos, exponer cada ganglio ≥60% y movilizar ≥90% de la zona. El progreso pondera 35% pedículos, 40% exposición ganglionar media y 25% grasa retirada en la zona lateral. Después abre **J** (ileocólica derecha) o **3** (colocólica izquierda); no cambia automáticamente de modo. Sección intestinal, extracción de pieza y grapadora no se simulan.
 

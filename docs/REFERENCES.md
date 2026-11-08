@@ -111,3 +111,12 @@ La puntuación 0-100 (`endotrainer/sim3d/scoring.py`) combina seguridad (60 %) y
 - Ligadura por energía: sustituto pedagógico APROXIMADO, contacto a ≤1,5 mm de la pared del pedículo durante 0,3 s; se rechaza dentro de la difusión térmica de estructuras críticas. No representa tiempo de sellado clínico, clips ni sección vascular real.
 - Zona de movilización y línea Toldt/flexura: geometría esquemática APROXIMADA; caja lateral x=90–99, y=14–62, z=18–24 mm en ambos campos de 100×70 mm. Sólo grasa superficial, no mide libertad real del colon ni tracción de la flexura. Se conserva la profundidad del uréter/gonadales y el no-go esplénico. Sin nuevos órganos volumétricos ni contactos intencionados.
 - La reconstrucción se practica aparte: ileocólica (J) / colocólica (3). No hay sección intestinal, grapado ni extracción de pieza en estas fases.
+
+## Gastrectomía distal (1.3.17) — JGCA y límites del esquema
+
+Japanese Gastric Cancer Association. *Japanese Gastric Cancer Treatment Guidelines 2021 (6th edition).* Gastric Cancer. 2023;26:1–25. doi:[10.1007/s10120-022-01331-8](https://doi.org/10.1007/s10120-022-01331-8).
+La [página oficial JGCA, 6.ª edición](https://www.jgca.jp/guideline/sixth/002_01.html) enumera para gastrectomía distal: D1 = 1, 3, 4sb, 4d, 5, 6, 7; D2 = D1 + 8a, 9, 11p, 12a. D1+ es solo contexto, no otro modo evaluado.
+
+Las cuatro ligaduras por energía sostenida, la zona de movilización/omentectomía gastrocólica y las polilíneas de páncreas / colon / pedículo hepático son **APROXIMADO**, no una técnica clínica validada ni medidas anatómicas nuevas. Se reutiliza el esquema espacial y los calibres de vasos compartidos de Ivor; no se modifica Ivor, que preserva la gastroepiploica derecha para la plastia. Gastrectomía distal la liga. El motor puntúa 35% pedículos, 40% exposición media de ganglios, 25% movilización; no valida radicalidad oncológica.
+
+La reconstrucción separada es un ejercicio manual término-terminal de dos cabos tubulares reutilizados (**APROXIMADO**, sin remanente gástrico volumétrico ni dimensiones gástricas nuevas). En clínica la gastroyeyunostomía Billroth II / Y de Roux suele ser laterolateral / mecánica. Sin clips, grapadora, sección, extracción de pieza ni yeyunoyeyunostomía.
