@@ -160,6 +160,13 @@ Verde = trayectoria / zona segura · Amarillo = objetivos (puntos, estaciones, m
 La anatomia es **esquematica y aproximada** (posiciones, trayectos y grosores elegidos para la practica en box-trainer, no anatomia real ni a escala). Revisar (1.3.0): estaciones JES y JSCCR, variabilidad de la cólica derecha, holgura tráquea/recurrente, trayecto del conducto torácico, nivel de ligadura de la VMI, nervios hipogástricos. Revisar: relaciones de ureter / vasos iliacos / nervio obturador en el modo pelvico y el 6; posiciones de AP, bronquio, recurrente y frenico en VATS; arco no-go de pared anterior en TAMIS; textos de los pasos.
 
 ## Changelog
+### 1.3.16 (hemicolectomías: control vascular + D2 + movilización)
+- Los modos H/I conservan su anatomía y ganglios D2 JSCCR, ahora con tres fases evaluadas: control vascular, exposición D2 y movilización lateral. D3/CME sigue sólo como contexto.
+- Ligadura APROXIMADA por energía sostenida durante 0,3 s sobre pedículos señalados (4 derecha / 3 izquierda), con debounce y estilo gris al completar. No cuenta junto a estructuras críticas; se mantienen avisos térmicos e invasiones.
+- Zona lateral superficial y línea Toldt/flexura APROXIMADAS; progreso 35% pedículos + 40% exposición media de ganglios + 25% grasa retirada de esa zona. HUD por fases, resumen y pistas hasta reconstrucción.
+- Reconstrucción en modos existentes: derecha → ileocólica (J), izquierda → colocólica (3), sin cambio automático. No incorpora clips, grapadora, sección intestinal ni extracción de pieza; gastrectomía fuera de este alcance.
+- Demo con ligadura y aviso por energía cerca de crítica; pruebas de continuidad, seguridad, movilización, anatomía, D2 y compatibilidad. Sin cambios en seguridad EndoSec ni flags experimentales.
+
 ### 1.3.15 (collar ArUco 360° en las pinzas)
 - 3D: collar imprimible (`docs/imprimir/collar_pinzas_aruco.pdf`, `main3d.py --sheet`). Cuatro ArUco DICT_4X4_50 de 8 mm por pinza, enrollados a un tubo de 14 mm (circunferencia 44 mm). Izquierda IDs 4-7, derecha 8-11; la hoja del suelo sigue con 0-3.
 - Con un ID del collar visible, la profundidad sale de la pose (solvePnP IPPE) del marcador más frontal (APROXIMADO). El color sigue detectando apertura/cierre de mordazas, y el HUD muestra p. ej. `izq ArUco 5`. Sin collar, el camino de 1.3.14 (color + tamaño aparente).
