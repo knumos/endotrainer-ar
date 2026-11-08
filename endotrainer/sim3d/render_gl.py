@@ -261,7 +261,9 @@ class LapRenderer:
         _u(pm, "mvp", mvp); _u(pm, "eye", eye); _u(pm, "power", self.rc["light_power"])
         _u(pm, "rough", 0.42); _u(pm, "wet", 0.7); _u(pm, "alpha", 1.0); _u(pm, "procedural", 0.0)
         for s, vao in zip(t.scene.structures, self.static):
-            self.static_done.get(s["name"], vao).render() if s["name"] in getattr(t, "vasos_ligados", {}) else vao.render()
+            if s["name"] in getattr(t, "vasos_ligados", {}):
+                vao = self.static_done.get(s["name"], vao)
+            vao.render()
         # tejido
         x = t.positions().astype(np.float32); F = t.surface()
         if self._topo != t.topo:

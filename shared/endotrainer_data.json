@@ -2509,7 +2509,7 @@
     ]
    },
    "anastomosis_colon": {
-    "title": "Anastomosis termino-terminal (colon)",
+    "title": "Anastomosis colocólica · tras hemicolectomía izquierda (sutura manual)",
     "engine": "anastomosis",
     "anastomosis": {
      "segment": "colon",
@@ -3743,12 +3743,12 @@
     ]
    },
    "hemicolectomia_der": {
-    "title": "Hemicolectomía derecha D2 · abordaje medial a lateral (ileocólica, cólica dcha., rama dcha. de la cólica media)",
+    "title": "Hemicolectomía derecha · control vascular + D2 + movilización (APROXIMADO)",
     "engine": "tissue",
     "side": "derecha",
     "fat_thickness_m": 0.024,
     "_mapa": "x = medial (AMS/VMS) -> lateral (colon), y = craneal -> caudal (íleon terminal), z hacia la óptica. APROXIMADO.",
-    "_fuentes": "D2 = ganglios pericólicos (2x1) + intermedios (2x2) según JSCCR (Japanese Classification of Colorectal, Appendiceal and Anal Carcinoma, 3.ª ed. inglesa, J Anus Rectum Colon 2019; guías JSCCR 2019, Int J Clin Oncol 2020;25:1-42). D3 (principales 2x3, raíz en VMS/AMS) y CME (Hohenberger 2009) solo como contexto. Cólica derecha presente en ~60-73 % (metaanálisis: 72,6 %, IC95 61-83 %; nace directamente de la AMS solo en ~37 %); cruza por DELANTE de la VMS en ~87 %. La ileocólica cruza por DETRÁS de la VMS en ~55 % y por delante en ~45 % (Cirocchi et al., Colorectal Dis 2021, doi:10.1111/codi.15861; Negoi 2018, Sci Rep 8:4184, doi:10.1038/s41598-018-22641-x; Haywood 2017, Tech Coloproctol 21:937-943, doi:10.1007/s10151-017-1717-6, PMC5719130). Tronco de Henle (confluencia gastro-pancreato-cólica; el 'gastrocólico' es un subtipo): presente en el 89,7 %, Ø medio 3,9 mm, longitud 14,2 mm; drena en la cara anterior derecha de la VMS entre el borde inferior del páncreas y 20 mm por debajo (Negoi 2018, Sci Rep 8:4184, doi:10.1038/s41598-018-22641-x). Stefura et al., Clin Anat 2018;31:1109-21 (doi:10.1002/ca.23228): 86,9 %, Ø 4,2 mm.",
+    "_fuentes": "D2 = ganglios pericólicos (2x1) + intermedios (2x2) según JSCCR (Japanese Classification of Colorectal, Appendiceal and Anal Carcinoma, 3.ª ed. inglesa, J Anus Rectum Colon 2019; guías JSCCR 2019, Int J Clin Oncol 2020;25:1-42). D3 (principales 2x3, raíz en VMS/AMS) y CME (Hohenberger 2009) solo como contexto. Cólica derecha presente en ~60-73 % (metaanálisis: 72,6 %, IC95 61-83 %; nace directamente de la AMS solo en ~37 %); cruza por DELANTE de la VMS en ~87 %. La ileocólica cruza por DETRÁS de la VMS en ~55 % y por delante en ~45 % (Cirocchi et al., Colorectal Dis 2021, doi:10.1111/codi.15861; Negoi 2018, Sci Rep 8:4184, doi:10.1038/s41598-018-22641-x; Haywood 2017, Tech Coloproctol 21:937-943, doi:10.1007/s10151-017-1717-6, PMC5719130). Tronco de Henle (confluencia gastro-pancreato-cólica; el 'gastrocólico' es un subtipo): presente en el 89,7 %, Ø medio 3,9 mm, longitud 14,2 mm; drena en la cara anterior derecha de la VMS entre el borde inferior del páncreas y 20 mm por debajo (Negoi 2018, Sci Rep 8:4184, doi:10.1038/s41598-018-22641-x). Stefura et al., Clin Anat 2018;31:1109-21 (doi:10.1002/ca.23228): 86,9 %, Ø 4,2 mm. Ligadura por energía sostenida y zona superficial de movilización/Toldt/flexura: APROXIMADO, esquema pedagógico sobre las fuentes de hemicolectomía/JSCCR ya citadas; no modela clips, sección intestinal ni extracción de pieza.",
     "structures": [
      {
       "name": "V. mesentérica superior",
@@ -3963,6 +3963,29 @@
         0.0175
        ]
       ]
+     },
+     {
+      "name": "Toldt lateral y ángulo hepático (APROXIMADO)",
+      "kind": "ligamento",
+      "critical": false,
+      "radius": 0.0007,
+      "pts": [
+       [
+        0.09,
+        0.014,
+        0.021
+       ],
+       [
+        0.096,
+        0.022,
+        0.021
+       ],
+       [
+        0.096,
+        0.06,
+        0.021
+       ]
+      ]
      }
     ],
     "nodes": [
@@ -4026,22 +4049,38 @@
      ]
     ],
     "hints": [
-     "Tracciona el pedículo ileocólico y abre el peritoneo por debajo, medial a lateral.",
-     "Identifica VMS y AMS (rojo) y el duodeno antes de profundizar; el tronco de Henle llega a la cara anterior derecha de la VMS bajo el páncreas: no lo desgarres al traccionar del colon.",
-     "D2: ganglios pericólicos e intermedios (201, 202) a lo largo de la ileocólica; liga los vasos ileocólicos (la arteria pasa por DETRÁS de la VMS en este modelo, variante más frecuente).",
-     "Cólica derecha (si existe) y rama derecha de la cólica media con sus ganglios intermedios (212, 222-rt).",
-     "Plano de Toldt lateral: protege uréter y vasos gonadales derechos.",
-     "D3/CME (ganglios principales en la raíz, VMS) solo si está indicado: no se evalúa en este modo.",
-     "Anastomosis ileocólica: modo anastomosis_ileocolica."
-    ]
+     "Identifica VMS, AMS, duodeno y tronco de Henle; abre el plano medial sin invadirlos.",
+     "Control vascular: expón y aplica energía sostenida 0,3 s a A./V. ileocólicas lejos de VMS/AMS (ligadura APROXIMADA; sin clips ni sección real).",
+     "Completa los cuatro pedículos: cólica derecha presente en este esquema y rama derecha de cólica media; protege el tronco de Henle.",
+     "D2 JSCCR: expón 201, 202, 212 y 222-rt (pericólicos + intermedios). D3/CME sólo contexto, no evaluado.",
+     "Moviliza lateralmente en Toldt y hacia el ángulo hepático: retira la grasa superficial de la línea esquemática (APROXIMADO), sin profundizar sobre uréter ni gonadales.",
+     "Tras pedículos, D2 y movilización, abre anastomosis_ileocolica (menú J) para la reconstrucción manual. No se simulan sección intestinal ni extracción de pieza."
+    ],
+    "mobilization": {
+     "label": "Toldt lateral y ángulo hepático (APROXIMADO)",
+     "min": [
+      0.09,
+      0.014,
+      0.018
+     ],
+     "max": [
+      0.099,
+      0.062,
+      0.024
+     ]
+    },
+    "next_anastomosis": {
+     "mode": "anastomosis_ileocolica",
+     "menu": "J"
+    }
    },
    "hemicolectomia_izq": {
-    "title": "Hemicolectomía izquierda D2 · VMI, cólica izquierda y sigmoideas; ángulo esplénico",
+    "title": "Hemicolectomía izquierda · control vascular + D2 + movilización (APROXIMADO)",
     "engine": "tissue",
     "side": "izquierda",
     "fat_thickness_m": 0.024,
     "_mapa": "x = medial (aorta/AMI) -> lateral (colon descendente), y = craneal (ángulo esplénico) -> caudal (sigma), z hacia la óptica. APROXIMADO.",
-    "_fuentes": "D2 JSCCR = pericólicos (231, 241) + intermedios (232, 242; el 252 del tronco de la AMI también es intermedio y no se modela, simplificación); principales 253 en la raíz de la AMI = D3 (contexto). Nervios hipogástricos por debajo de la bifurcación aórtica (Gray's Anatomy). APROXIMADO. D2 JSCCR = pericólicos + intermedios (232, 242, 252); D3 = además los principales (253, de la raíz de la AMI al origen de la cólica izquierda) (J Anus Rectum Colon 2019, PMC6845287).",
+    "_fuentes": "D2 JSCCR = pericólicos (231, 241) + intermedios (232, 242; el 252 del tronco de la AMI también es intermedio y no se modela, simplificación); principales 253 en la raíz de la AMI = D3 (contexto). Nervios hipogástricos por debajo de la bifurcación aórtica (Gray's Anatomy). APROXIMADO. D2 JSCCR = pericólicos + intermedios (232, 242, 252); D3 = además los principales (253, de la raíz de la AMI al origen de la cólica izquierda) (J Anus Rectum Colon 2019, PMC6845287). Ligadura por energía sostenida y zona superficial de movilización/Toldt/flexura: APROXIMADO, esquema pedagógico sobre las fuentes de hemicolectomía/JSCCR ya citadas; no modela clips, sección intestinal ni extracción de pieza.",
     "structures": [
      {
       "name": "Aorta",
@@ -4258,6 +4297,29 @@
         0.012
        ]
       ]
+     },
+     {
+      "name": "Toldt lateral y ángulo esplénico (APROXIMADO)",
+      "kind": "ligamento",
+      "critical": false,
+      "radius": 0.0007,
+      "pts": [
+       [
+        0.09,
+        0.014,
+        0.021
+       ],
+       [
+        0.096,
+        0.022,
+        0.021
+       ],
+       [
+        0.096,
+        0.06,
+        0.021
+       ]
+      ]
      }
     ],
     "nodes": [
@@ -4329,13 +4391,30 @@
      ]
     ],
     "hints": [
-     "Abre el peritoneo medial bajo la AMI; identifica uréter izquierdo, gonadales y nervios hipogástricos (rojo).",
-     "Diseca la VMI lateral a la flexura duodenoyeyunal (Treitz): en D2 lígala a la altura de la cólica izquierda; si se moviliza el ángulo esplénico, en el borde inferior del páncreas.",
-     "D2: liga cólica izquierda y sigmoideas con sus ganglios pericólicos e intermedios (231, 232, 241, 242), preservando el tronco de la AMI y la rectal superior.",
-     "Plano de Toldt lateral sin lesionar uréter ni gonadales.",
-     "Ángulo esplénico: tracción suave, lejos del polo inferior del bazo.",
-     "D3 (253, raíz de la AMI) solo como contexto. Anastomosis colocólica: modo anastomosis_colon."
-    ]
+     "Identifica aorta, tronco de AMI, rectal superior a preservar, uréter, gonadales e hipogástricos antes de abrir el plano medial.",
+     "Control vascular: expón la VMI junto a Treitz y lígala lejos del páncreas con energía sostenida 0,3 s (APROXIMADO; sin clips ni sección real).",
+     "Liga cólica izquierda y sigmoidea con energía sostenida 0,3 s; preserva tronco de AMI y rectal superior.",
+     "D2 JSCCR: expón 231, 232, 241 y 242 (pericólicos + intermedios). D3 (253) sólo contexto, no evaluado.",
+     "Moviliza Toldt y el ángulo esplénico sobre la zona lateral superficial (APROXIMADO); protege uréter y gonadales, tracción suave lejos del polo inferior del bazo.",
+     "Tras pedículos, D2 y movilización, abre anastomosis_colon (menú 3), colocólica tras hemicolectomía izquierda. No se simulan sección intestinal ni extracción de pieza."
+    ],
+    "mobilization": {
+     "label": "Toldt lateral y ángulo esplénico (APROXIMADO)",
+     "min": [
+      0.09,
+      0.014,
+      0.018
+     ],
+     "max": [
+      0.099,
+      0.062,
+      0.024
+     ]
+    },
+    "next_anastomosis": {
+     "mode": "anastomosis_colon",
+     "menu": "3"
+    }
    },
    "anastomosis_ileocolica": {
     "title": "Anastomosis ileocólica término-terminal (tras hemicolectomía derecha)",

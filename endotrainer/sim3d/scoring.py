@@ -28,6 +28,18 @@ def summarize(rep):
         pen += 12 * inv + 6 * th + 8 * tc + 2 * max(0, tears - tc) + 5 * sb
         expo = list((d.get("exposicion_ganglios") or {}).values())
         prog = 100 * float(np.mean(expo)) if expo else d.get("grasa_retirada_pct", 0)
+        if proc in ("hemicolectomia_der", "hemicolectomia_izq") and "movilizacion_pct" in d:
+            done, total = len(d.get("vasos_ligados", {})), d.get("pediculos_total", 0)
+            s.update(pediculos_ligados=done, pediculos_total=total, movilizacion_pct=d["movilizacion_pct"])
+            prog = 35 * done / max(1, total) + 0.4 * prog + 0.25 * d["movilizacion_pct"]
+            if done < total:
+                tips.append(f"Control vascular: completa los pedículos ({done}/{total}); energía sostenida 0,3 s lejos de estructuras críticas (APROXIMADO).")
+            if expo and min(expo) < 0.6:
+                tips.append("D2: expón los ganglios pericólicos e intermedios; D3/CME no se evalúa.")
+            if d["movilizacion_pct"] < 90:
+                tips.append("Movilización: retira la grasa superficial lateral en Toldt sin profundizar hacia uréter ni gonadales.")
+            nxt = "anastomosis_ileocolica (menú J)" if proc.endswith("_der") else "anastomosis_colon (menú 3)"
+            tips.append("Reconstrucción en modo separado: " + nxt + ". Sin sección intestinal ni extracción de pieza simuladas.")
         ex = d.get("escision")
         if ex:
             s.update(anillo_marcado_pct=ex["anillo_marcado_pct"], espesor_completo_pct=ex["espesor_completo_pct"],
@@ -92,6 +104,9 @@ def _lines(s, rep):
         L.append(f"Alertas críticas {s['alertas_criticas']} · energía cerca {s['energia_cerca_critica']} · desgarros {s['desgarros']} · sangrados sin coagular {s['sangrados_sin_coagular']}")
         if s["anillo_marcado_pct"] != "":
             L.append(f"Anillo {s['anillo_marcado_pct']}% · espesor completo {s['espesor_completo_pct']}% · margen mín {s['margen_min_mm'] or '-'} mm · avisos {s['avisos_margen']}")
+        elif "pediculos_ligados" in s:
+            L.append(f"Pedículos {s['pediculos_ligados']}/{s['pediculos_total']} · ganglios expuestos {s['ganglios_expuestos']} · movilización {s['movilizacion_pct']}% (APROXIMADO)")
+            L.append("Siguiente: " + ("anastomosis_ileocolica (menú J)" if s["procedimiento"].endswith("_der") else "anastomosis_colon (menú 3)"))
         else:
             L.append(f"Grasa retirada {s['grasa_retirada_pct']}% · ganglios expuestos {s['ganglios_expuestos']}")
     else:

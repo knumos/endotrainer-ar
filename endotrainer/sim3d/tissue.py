@@ -16,6 +16,7 @@ class Tissue3D:
         t0 = time.perf_counter()
         self.scene = Scene(cfg, preset)
         self.solver = XPBDSolver(self.scene, cfg)
+        self.ligatable = [s for s in self.scene.structures if s.get("ligate") and not s.get("critical")]
         self.build_s = time.perf_counter() - t0
         self.substeps = int(substeps or cfg["presets"][preset]["substeps"])
         sc = self.scene
@@ -33,6 +34,11 @@ class Tissue3D:
                 cand = np.nonzero(self.fat & (self.cent0[:, 2] > c[2] - r))[0]
                 col = np.zeros(len(self.fat), bool); col[cand[np.argsort(np.linalg.norm(self.cent0[cand] - c, axis=1))[:3]]] = True
             self.node_cols.append(np.nonzero(col)[0])
+        zone = cfg.get("mobilization")
+        self.mobilization_tets = np.zeros(len(self.fat), bool)
+        if zone:
+            lo, hi = np.asarray(zone["min"]), np.asarray(zone["max"])
+            self.mobilization_tets = self.fat & np.all((self.cent0 >= lo) & (self.cent0 <= hi), axis=1)
         self.reset()
 
     # ------------------------------------------------------------------ estado
@@ -240,11 +246,13 @@ class Tissue3D:
         Independiente del intervalo de retirada de grasa; nunca suma dos manos.
         Una pérdida de contacto/energía o hueco >120 ms reinicia el tiempo.
         """
+        if not self.ligatable:
+            return
         target = None
         if cautery and hand not in self.grab and self.nearest_critical(p)[1] >= self.cfg["clear"]["thermal_spread_m"]:
             distances = self.structure_distances(p)
-            candidates = [s for s in self.scene.structures if s.get("ligate") and not s.get("critical")
-                          and s["name"] not in self.vasos_ligados and distances[s["name"]] <= 0.0015]
+            candidates = [s for s in self.ligatable
+                          if s["name"] not in self.vasos_ligados and distances[s["name"]] <= 0.0015]
             if candidates:
                 target = min(candidates, key=lambda s: abs(distances[s["name"]]))["name"]
         prev = self._ligation_hold.pop(hand, None)
@@ -382,6 +390,23 @@ class Tissue3D:
     def cleared_pct(self):
         return 100.0 * (~self.active & self.fat).sum() / max(1, self.fat.sum())
 
+    def mobilization_pct(self):
+        zone = self.mobilization_tets
+        return 100.0 * (~self.active & zone).sum() / max(1, zone.sum())
+
+    def hemi_status(self):
+        """Fases orientativas, no bloqueo de la interacción; sólo con zona definida."""
+        if not self.cfg.get("mobilization"):
+            return None
+        total = sum(bool(s.get("ligate")) and not s.get("critical") for s in self.scene.structures)
+        nodes_done = all(self.node_exposure(i) >= self.cfg["node_exposed_fraction"] for i in range(len(self.cfg["nodes"])))
+        mob = self.mobilization_pct()
+        phase = ("control vascular" if len(self.vasos_ligados) < total else "D2" if not nodes_done
+                 else "movilización" if mob < 90 else "anastomosis (modo siguiente)")
+        return {"fase": phase, "completo": len(self.vasos_ligados) == total and nodes_done and mob >= 90,
+                "pediculos": len(self.vasos_ligados), "total": total, "movilizacion_pct": round(float(mob), 1),
+                "siguiente": self.cfg["next_anastomosis"]}
+
     def report(self):
         ms = np.array(self.sim_ms[-600:]) if self.sim_ms else np.zeros(1)
         return {"preset": self.scene.preset, "tets": int(self.scene.n_tets), "vertices": int(len(self.scene.X)),
@@ -396,5 +421,6 @@ class Tissue3D:
                 "ganglios_expuestos": dict(self.exposed_at),
                 "exposicion_ganglios": {nd["name"]: round(self.node_exposure(i), 2) for i, nd in enumerate(self.cfg["nodes"])},
                 "sim_ms_medio": round(float(ms.mean()), 2), "sim_ms_p95": round(float(np.percentile(ms, 95)), 2),
+                **({"movilizacion_pct": round(float(self.mobilization_pct()), 1), "fases_hemicolectomia": self.hemi_status()} if self.cfg.get("mobilization") else {}),
                 **({"escision": self.excision_report()} if self.ex is not None else {}),
                 "eventos": self.events[-50:]}

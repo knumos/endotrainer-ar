@@ -67,3 +67,98 @@ class TestLigation(unittest.TestCase):
                     for i in range(12):
                         t._ligate("izquierda", np.asarray(s["pts"][0]), True, i / 30, 1 / 30)
             self.assertFalse(t.vasos_ligados)
+
+
+@unittest.skipUnless(HAVE, "taichi no disponible")
+class TestHemiPhases(unittest.TestCase):
+    def test_zones_clear_and_ureter_invasion(self):
+        for proc in HEMIS:
+            t = Tissue3D(app3d.proc_cfg(proc), "baja")
+            zone = np.nonzero(t.mobilization_tets)[0]
+            self.assertGreater(len(zone), 0)
+            self.assertEqual(t.mobilization_pct(), 0)
+            # Actual clearing interaction, not an artificial counter increment.
+            q = t.cent0[zone[np.argmax(t.cent0[zone, 2])]]
+            t._clear_and_energy("izquierda", q, OPEN, False, 1, 1 / 30)
+            self.assertGreater(t.report()["movilizacion_pct"], 0)
+            u = next(s for s in t.scene.structures if s["kind"] == "ureter")
+            t._alerts("izquierda", np.asarray(u["pts"][0]), 2)
+            self.assertGreater(t.invasions, 0)
+
+    def test_weighted_progress_and_phases(self):
+        from endotrainer.sim3d.scoring import summarize
+        for proc in HEMIS:
+            t = Tissue3D(app3d.proc_cfg(proc), "baja")
+            def summary():
+                return summarize({"procedimiento": proc, "diseccion_3d": t.report()})
+            self.assertEqual(summary()["progreso"], 0)
+            self.assertEqual(t.hemi_status()["fase"], "control vascular")
+            # All pedicles via sustained energy, using safe sampled surface points.
+            for s in t.scene.structures:
+                if not s.get("ligate"):
+                    continue
+                pts = np.asarray(s["pts"])
+                candidates = [(a * (1-f) + b*f) + [0, 0, s["radius"]] for a,b in zip(pts[:-1],pts[1:]) for f in np.linspace(.15,.85,8)]
+                q = max(candidates, key=lambda p: t.nearest_critical(p)[1])
+                for i in range(10):
+                    t._ligate("izquierda", q, True, t.t + (i+1)/30, 1/30)
+                t.t += 1
+            self.assertEqual(len(t.vasos_ligados), t.report()["pediculos_total"])
+            self.assertEqual(summary()["progreso"], 35)
+            self.assertEqual(t.hemi_status()["fase"], "D2")
+            for col in t.node_cols:
+                t._deactivate(col)
+            self.assertEqual(t.hemi_status()["fase"], "movilización")
+            t._deactivate(np.nonzero(t.mobilization_tets)[0])
+            self.assertEqual(summary()["progreso"], 100)
+            self.assertTrue(t.hemi_status()["completo"])
+            self.assertIn(t.cfg["next_anastomosis"]["mode"], " ".join(summary()["lineas"]))
+
+    def test_anatomy_and_unchanged_nodes(self):
+        import sys
+        from pathlib import Path
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+        from check_anatomy3d import conflicts
+        expected = ({"201", "202", "212", "222-rt"}, {"231", "232", "241", "242"})
+        for proc, nodes in zip(HEMIS, expected):
+            self.assertEqual(conflicts(proc), [])
+            c = app3d.proc_cfg(proc)
+            self.assertEqual({n["name"].split()[1] for n in c["nodes"]}, nodes)
+            self.assertIn("APROXIMADO", c["mobilization"]["label"])
+
+    def test_other_procedures_unchanged(self):
+        from endotrainer.sim3d.scoring import summarize
+        for proc in ("pelvis", "ivor_abdominal"):
+            t = Tissue3D(app3d.proc_cfg(proc), "baja")
+            self.assertIsNone(t.hemi_status())
+            for i in range(12):
+                t._ligate("izquierda", np.asarray(t.cfg["nodes"][0]["c"]), True, i/30, 1/30)
+            r = t.report()
+            self.assertFalse(r["vasos_ligados"])
+            self.assertNotIn("movilizacion_pct", r)
+            t._deactivate(t.node_cols[0])
+            r = t.report()
+            s = summarize({"procedimiento":proc, "diseccion_3d":r})
+            self.assertEqual(s["progreso"], round(100*np.mean(list(r["exposicion_ganglios"].values()))))
+            self.assertNotIn("pediculos_ligados", s)
+
+
+@unittest.skipUnless(HAVE, "taichi no disponible")
+class TestHemiDemo(unittest.TestCase):
+    def test_demo_ligates_and_warns(self):
+        from types import SimpleNamespace
+        for proc in HEMIS:
+            c = app3d.proc_cfg(proc)
+            t = Tissue3D(c, "baja")
+            now = 0.0
+            def run(n, hand_px, jaw, caut=False, tag=None, move=None, hand="izquierda", world=None):
+                nonlocal now
+                # Exercise the depth-scripted segments through the real tissue engine.
+                if world is None:
+                    return
+                for i in range(n):
+                    now += 1/60
+                    t.step(1/60, {hand: {"pos": world, "jaw": jaw, "cautery": caut}}, now)
+            app3d._demo_generic(SimpleNamespace(c=c, tissue=t), run, lambda q: q[:2])
+            self.assertGreaterEqual(len(t.vasos_ligados), 1, proc)
+            self.assertGreater(t.thermal, 0, proc)

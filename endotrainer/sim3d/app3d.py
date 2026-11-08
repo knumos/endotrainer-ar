@@ -240,13 +240,15 @@ class Sim3D:
         return tro - p
 
     # ---------------------------------------------------------------- frame
-    def frame(self, raw, now, tips_px=None, jaws=None, cautery=None):
-        """tips_px/jaws/cautery: {mano: ...} opcionales (guion de demo); si None se usan tracker + raton."""
+    def frame(self, raw, now, tips_px=None, jaws=None, cautery=None, tips_3d=None):
+        """tips_px/jaws/cautery: guion opcional; tips_3d fija profundidad en demos.
+        Sin guion se usan tracker + ratón, sin cambios en el control clínico.
+        """
         t0 = time.perf_counter()
         if self.t_start is None:
             self.t_start = now
         R, tv = self.pose(raw)
-        scripted = bool(tips_px)
+        scripted = bool(tips_px or tips_3d)
         tips_px = dict(tips_px or {}); jaws = dict(jaws or {}); cautery = dict(cautery or {})
         if self.tracker is not None and not tips_px:
             hu = self.h / 2
@@ -276,7 +278,9 @@ class Sim3D:
         for hand, px in tips_px.items():
             o, d = pixel_ray(px, self.K, R, tv)
             g = self.tissue.grab.get(hand)
-            if g is not None and abs(d[2]) > 1e-6:
+            if tips_3d and hand in tips_3d:
+                p = np.asarray(tips_3d[hand], float)
+            elif g is not None and abs(d[2]) > 1e-6:
                 # agarrando: el rayo se corta con el plano del agarre (evita realimentacion con el tejido levantado)
                 s_ = (g["anchor"][2] - o[2]) / d[2]
                 p = o + s_ * d if s_ > 0 else g["anchor"].copy()
@@ -391,6 +395,11 @@ class Sim3D:
                  f"Grasa retirada {T.cleared_pct():.0f}%  ·  agarres {T.grasps}  ·  desgarros {T.tears}  ·  energía {T.cautery_s:.1f}s",
                  "Ganglios: " + ", ".join(f"{nd['name'].replace('Ganglio ', '')} {100 * T.node_exposure(i):.0f}%" for i, nd in enumerate(self.c["nodes"])),
                  f"sim {np.mean(T.sim_ms[-30:]):.1f} ms  ·  render {np.mean(self.render_ms[-30:] or [0]):.1f} ms"]
+        hemi = getattr(T, "hemi_status", lambda: None)()
+        if hemi:
+            lines.insert(3, f"Fase: {hemi['fase']} · pedículos {hemi['pediculos']}/{hemi['total']} · movilización {hemi['movilizacion_pct']:.0f}% (APROXIMADO)")
+            if hemi["completo"] or self.hint_i == len(self.hints) - 1:
+                lines.append("Siguiente: " + hemi["siguiente"]["mode"] + " (menú " + hemi["siguiente"]["menu"] + ")")
         ex = getattr(T, "excision_report", lambda: None)()
         if ex:   # TAMIS: sin lineas de pelvis (grasa/ganglios)
             lines[3:5] = [f"agarres {T.grasps}  ·  desgarros {T.tears}  ·  energía {T.cautery_s:.1f}s"]
@@ -466,14 +475,14 @@ def run_demo(outdir, w=1280, h=720, preset="auto", backend_name=None, save=True,
     proj = lambda p: (sim.K @ (R0 @ np.asarray(p) + t0))[:2] / (sim.K @ (R0 @ np.asarray(p) + t0))[2]
     shots = {}
     now = 0.0; dt = 1 / 60
-    def run(n, hand_px, jaw, caut=False, tag=None, move=None, hand="izquierda"):
+    def run(n, hand_px, jaw, caut=False, tag=None, move=None, hand="izquierda", world=None):
         nonlocal now
         img = None
         for i in range(n):
             px = hand_px if move is None else move(i)
             hd = hand(px) if callable(hand) else hand
             raw = synthetic_box_frame(sim, R0, t0, w, h, sheet)
-            img = sim.frame(raw, now, {hd: px}, {hd: jaw}, {hd: caut})
+            img = sim.frame(raw, now, {hd: px}, {hd: jaw}, {hd: caut}, tips_3d={hd: world} if world is not None else None)
             now += dt
         if tag:
             shots[tag] = img
@@ -548,9 +557,20 @@ def _demo_generic(sim, run, proj):
     if sim.tissue.bleeds:
         bp = proj(sim.tissue.bleeds[0]["p"])
         run(40, None, OPEN, caut=True, move=lambda i: (bp[0] + 6 * math.sin(i * 0.5), bp[1] + 4 * math.cos(i * 0.4)))
+    pedicles = [st for st in c["structures"] if st.get("ligate") and not st.get("critical")]
+    if pedicles:
+        # Profundidad 3D explícita en el guion: el rayo 2D puede quedar ocluido por ganglios.
+        st = pedicles[0]; q = np.asarray(st["pts"][-1]) + [0, 0, st["radius"]]
+        run(45, proj(q), OPEN, caut=True, tag="4b_ligadura", world=q)
     crit = [st for st in c["structures"] if st.get("critical")][0]
     q = np.asarray(crit["pts"]); q = (q[0] + q[-1]) / 2
-    run(60, proj([q[0], q[1], q[2] + crit["radius"] + 0.002]), OPEN, caut=True, tag="5_energia")
+    if pedicles:
+        from .scene import poly_dist
+        x = sim.tissue.positions()[np.unique(sim.tissue.surface())]
+        q = x[np.argmin(np.abs(poly_dist(x, np.asarray(crit["pts"])) - crit["radius"]))]
+        run(60, proj(q), OPEN, caut=True, tag="5_energia", world=q)
+    else:
+        run(60, proj([q[0], q[1], q[2] + crit["radius"] + 0.002]), OPEN, caut=True, tag="5_energia")
 
 
 def _demo_tamis(sim, run, proj):
