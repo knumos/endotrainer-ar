@@ -192,7 +192,8 @@ class Sim3D:
         self.reg = ArucoRegistrar(self.c, self.K, self.dist)
         self.scope = VirtualScope(self.c)
         self.mode = "auto"                  # auto (AR si hay marcadores) | virtual
-        self.mouse = {"hand": local_cfg.get("mouse_hand", "izquierda"), "px": None, "closed": False, "cautery": False, "lift": 0.0}
+        mc = local_cfg.get("mouse") or {}
+        self.mouse = {"hand": mc.get("hand", local_cfg.get("mouse_hand", "izquierda")), "enabled": mouse_default_enabled(local_cfg, True), "px": None, "closed": False, "cautery": False, "lift": 0.0}
         self.pedal_until = -1.0
         self.opacity = 0.97
         self.mirror = bool(self.c.get("mirror", False))
@@ -247,7 +248,7 @@ class Sim3D:
                     tips_px[k] = p; jaws[k] = self.grasp.state.get(k)
                     cautery[k] = now < self.pedal_until and k == self.mouse["hand"]
         m = self.mouse
-        if m["px"] is not None:
+        if mouse_overlay_active(m):
             mpx = (self.w - 1 - m["px"][0], m["px"][1]) if self.mirror else m["px"]
             tips_px[m["hand"]] = display_to_source(mpx, self.w, self.h, self.c["render"]["fisheye_k"])
             jaws[m["hand"]] = CLOSED if m["closed"] else OPEN
@@ -380,12 +381,14 @@ class Sim3D:
             lines.append(f"{'PELIGRO' if worst[0] == 2 else 'Cerca'}: {worst[1]} a {worst[2] * 1000:.1f} mm")
         if self.c.get("aviso_hud"):                # aviso fijo sin malla 3D (TAMIS: pared anterior fuera del campo, R11.4)
             lines.append(self.c["aviso_hud"])
+        if not self.mouse.get("enabled", True):
+            lines.append("Cursor: off (u)")
         if self.show_help:
             if hasattr(T, "hud_lines"):
                 lines.append("Porta (mano izq.): mantener clic sobre el punto = clavar · soltar = sacar · t = cambiar a pinza dcha. (clic = tirar del hilo) · k = nudo 2-1-1 (K = lazo simple)")
             else:
-                lines.append("Ratón: izq.=cerrar pinza · der.=energía · rueda=tracción · espacio=pedal")
-            lines.append("v AR/virtual · [ ] óptica 30° · , . horizonte · +/- avance · o opacidad · m espejo · r reiniciar intento · j informe · p/b pasos · h ayuda · q salir y resumen")
+                lines.append("Ratón (si cursor on): izq.=cerrar pinza · der.=energía · rueda=tracción · espacio=pedal")
+            lines.append("u cursor on/off · v AR/virtual · [ ] óptica 30° · , . horizonte · +/- avance · o opacidad · m espejo · r reiniciar intento · j informe · p/b pasos · h ayuda · q salir y resumen")
         hint = f"Paso {self.hint_i + 1}/{len(self.hints)}: {self.hints[self.hint_i]}   (p = siguiente · b = anterior)" if self.hints and self.show_help else None
         self.hud.draw(out, lines, T.banner, worst, hint)
 
@@ -628,6 +631,27 @@ def bench(preset="auto", backend_name=None, frames=180, w=1280, h=720, procedure
             "frame_ms": r["frame_ms_medio"], "gl": r["gl"], "build_s": round(sim.tissue.build_s, 1)}
 
 
+# ---------------------------------------------------------------------- cursor (raton) on/off
+def mouse_default_enabled(local_cfg, test=False, tracking=True):
+    """mouse.enabled explicito en config.yaml manda; si falta: encendido con --test, apagado con camara + tracking."""
+    v = (local_cfg or {}).get("mouse", {}).get("enabled")
+    if v is not None:
+        return bool(v)
+    return bool(test or not tracking)
+
+
+def toggle_mouse(m):
+    """Tecla u. Al apagar suelta la mano para que el tracker de color la recupere al instante."""
+    m["enabled"] = not m.get("enabled", True)
+    if not m["enabled"]:
+        m["px"] = None; m["closed"] = False; m["cautery"] = False; m["lift"] = 0.0
+    return m["enabled"]
+
+
+def mouse_overlay_active(m):
+    return bool(m.get("enabled", True)) and m.get("px") is not None
+
+
 # ---------------------------------------------------------------------- bucle en vivo
 def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_name=None, calib_path=None, virtual=False, procedure="pelvis"):
     from endotrainer.core.camera import Camera, ScoringClock, live_frame
@@ -643,12 +667,16 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
     markers = {k: {**DEFAULT_MARKERS.get(k, {}), **v} for k, v in (t.get("markers") or DEFAULT_MARKERS).items()}
     if t.get("enabled", True):
         sim.setup_tracking(markers, t, local_cfg.get("grasp"))
+    sim.mouse["enabled"] = mouse_default_enabled(local_cfg, test, bool(t.get("enabled", True)) and sim.tracker is not None)
+    print(f"    Cursor: {'on' if sim.mouse['enabled'] else 'off'} (u = activar/desactivar)")
     nv = backend.nvidia_info()
     print(f"=== Endotrainer 3D v{__version__} · backend {sim.active} · preset {sim.preset} ({sim.tissue.scene.n_tets} tets) · GL {sim.renderer.info}")
     print(f"    GPU NVIDIA: {nv or 'no detectada (nvidia-smi)'}")
     m = sim.mouse
 
     def on_mouse(ev, x, y, flags, _):
+        if not m.get("enabled", True):
+            return
         if ev in (cv2.EVENT_LBUTTONDOWN, cv2.EVENT_RBUTTONDOWN, cv2.EVENT_MOUSEMOVE):
             m["px"] = (x, y)
         if ev == cv2.EVENT_LBUTTONDOWN: m["closed"] = True
@@ -687,6 +715,7 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
         elif kc in (ord('k'), ord('K')) and hasattr(sim.tissue, "tie_knot"):
             sim.tissue.tie_knot(sim.tissue.t, [2, 1, 1] if kc == ord('k') else [1, 1, 1])
         elif kc == ord('t'): m["hand"] = "derecha" if m["hand"] == "izquierda" else "izquierda"   # porta <-> pinza del hilo
+        elif kc == ord('u'): toggle_mouse(m)
         elif kc == ord('h'): sim.show_help = not sim.show_help
         elif kc == ord('p'): sim.step_hint(+1)
         elif kc == ord('b'): sim.step_hint(-1)

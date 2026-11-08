@@ -98,6 +98,7 @@ También puedes lanzar uno directamente, por ejemplo `run3d_windows.bat tamis` o
   | Tecla | Acción |
   |---|---|
   | `v` | AR / virtual |
+  | `u` | Cursor (ratón) on/off. Con cámara y pinzas físicas arranca **apagado** para no quitarle una mano al tracker; con `--test` arranca encendido. Solo con el cursor encendido: clic izq. = cerrar, der. = energía, rueda = tracción |
   | `[` `]` | bisel 30° |
   | `,` `.` | horizonte |
   | `+` `-` | avance |

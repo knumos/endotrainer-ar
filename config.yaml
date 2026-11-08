@@ -33,6 +33,7 @@ tracking:
     derecha: {lower: [45, 120, 80], upper: [75, 255, 255], label: "Der.", color: mano_der}     # verde
 mouse:
   hand: izquierda       # arrastrar con el raton simula esta punta
+  # enabled: sin definir = auto (3D): apagado con camara + pinzas fisicas, encendido con --test. Tecla u lo cambia.
 screenshots_dir: screenshots
 sessions_dir: sessions
 
