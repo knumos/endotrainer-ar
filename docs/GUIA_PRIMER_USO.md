@@ -66,7 +66,7 @@ Después se ejecuta solo un **diagnóstico** (`--check`), que mide los FPS y **e
 |---|---|
 | 1 | Linfadenectomía pélvica y disección |
 | 2 | Anastomosis de intestino delgado |
-| 3 | Anastomosis de colon |
+| 3 | Anastomosis colocólica (tras hemicolectomía izquierda) |
 | 4 | VATS izquierda (4L / 7 / 10L) |
 | 5 | TAMIS (espesor completo, margen de 1 cm) |
 | 6 | Uniportal (sleeve bronquial) |
@@ -77,11 +77,13 @@ Después se ejecuta solo un **diagnóstico** (`--check`), que mide los FPS y **e
 | E | Ivor Lewis 1/3: fase abdominal laparoscópica (nuevo en 1.3.0) |
 | F | Ivor Lewis 2/3: fase torácica (VATS derecha) (nuevo en 1.3.0) |
 | G | Ivor Lewis 3/3: anastomosis esofagogástrica (nuevo en 1.3.0) |
-| H | Hemicolectomía derecha D2 (nuevo en 1.3.0) |
-| I | Hemicolectomía izquierda D2 (nuevo en 1.3.0) |
+| H | Hemicolectomía derecha: control vascular + D2 + movilización |
+| I | Hemicolectomía izquierda: control vascular + D2 + movilización |
 | J | Anastomosis ileocólica (nuevo en 1.3.0) |
 
 También puedes lanzar uno directamente, por ejemplo `run3d_windows.bat tamis` o `run3d_windows.bat tamis_cierre`.
+
+**Hemicolectomías 1.3.16 (APROXIMADO):** en H/I completa control vascular → D2 → movilización lateral. Expón los pedículos y mantén energía 0,3 s sobre cada uno, lejos de estructuras críticas: se vuelven grises al contar como ligados (4 a la derecha, 3 a la izquierda). Una interrupción reinicia la ligadura. No equivale a una técnica clínica de sellado ni usa clips. Retira grasa superficial junto a la línea de Toldt y la flexura, protegiendo uréter/gonadales y el bazo a la izquierda. El HUD avanza de fase al completar pedículos, exponer cada ganglio ≥60% y movilizar ≥90% de la zona. El progreso pondera 35% pedículos, 40% exposición ganglionar media y 25% grasa retirada en la zona lateral. Después abre **J** (ileocólica derecha) o **3** (colocólica izquierda); no cambia automáticamente de modo. Sección intestinal, extracción de pieza y grapadora no se simulan.
 
 **Modos 1.3.0:** haz Ivor Lewis en orden E → F → G. En H e I, el objetivo D2 son los ganglios pericólicos e intermedios: no hace falta llegar a los principales. Si la pinza o la energía se acercan a la VMS, el duodeno, el uréter o el recurrente, el aviso rojo es lo esperado. Anota lo que no se parezca a la realidad para EndoAnat.
 

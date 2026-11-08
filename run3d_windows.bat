@@ -123,7 +123,7 @@ echo.
 echo  Endotrainer 3D - elige procedimiento:
 echo    1 Linfadenectomia pelvica + diseccion
 echo    2 Anastomosis intestino delgado
-echo    3 Anastomosis colon
+echo    3 Anastomosis colocolica (tras hemi izquierda)
 echo    4 VATS izquierda (4L / 7 / 10L)
 echo    5 TAMIS (escision de espesor completo)
 echo    6 Uniportal (sleeve bronquial)
@@ -134,8 +134,8 @@ echo    C TAMIS: cierre del defecto (sutura)
 echo    E Ivor Lewis 1/3: fase abdominal
 echo    F Ivor Lewis 2/3: fase toracica (VATS dcha.)
 echo    G Ivor Lewis 3/3: anastomosis esofagogastrica
-echo    H Hemicolectomia derecha D2
-echo    I Hemicolectomia izquierda D2
+echo    H Hemicolectomia derecha: control vascular + D2 + movilizacion
+echo    I Hemicolectomia izquierda: control vascular + D2 + movilizacion
 echo    J Anastomosis ileocolica
 choice /c 123456789CEFGHIJ /n /m "Numero: "
 set "OPT=%errorlevel%"
