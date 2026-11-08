@@ -1,8 +1,10 @@
-import os, tempfile, unittest
+import math, os, tempfile, unittest
+from pathlib import Path
+import yaml
 import numpy as np
 try:
     import cv2
-    from endotrainer.sim3d.ar import CollarTracker, collar_cfg, make_collar, intrinsics
+    from endotrainer.sim3d.ar import COLLAR_DEFAULT, CollarTracker, collar_cfg, make_collar, intrinsics
     from endotrainer.sim3d import app3d
     OK = hasattr(cv2, "aruco")
 except Exception:
@@ -10,7 +12,6 @@ except Exception:
 
 
 def scene(ids_pos, w=640, h=480, side=60):
-    from endotrainer.sim3d.ar import COLLAR_DEFAULT
     img = np.full((h, w), 255, np.uint8)
     dic = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50)
     for i, (x, y) in ids_pos.items():
@@ -41,6 +42,51 @@ class Collar(unittest.TestCase):
         self.assertEqual(ids, [4, 5, 6, 7, 8, 9, 10, 11])
         with self.assertRaises(ValueError):
             collar_cfg(self.cfg["aruco"], {"ids": {"izquierda": [3, 4]}})
+
+    def test_direct_shaft_defaults(self):
+        config = yaml.safe_load((Path(__file__).resolve().parents[1] / "config.yaml").read_text())
+        local = config["tracking"]["collar"]
+        for c in (COLLAR_DEFAULT, collar_cfg(), local, collar_cfg(self.cfg["aruco"], local)):
+            self.assertEqual(c["marker_mm"], 3)
+            self.assertEqual(c["diameter_mm"], 5)
+        self.assertEqual(config["tracking"]["depth"]["marker_mm"], 10)
+        np.testing.assert_allclose(np.ptp(self.t.obj, axis=0), [0.003, 0.003, 0])
+
+    def test_pose_surface_to_axis(self):
+        # Tilted marker avoids the exactly frontal IPPE degeneracy; axis offset is 2.5 mm.
+        r = np.array([2.9, 0.2, 0.])
+        t = np.array([0., 0., 0.1])
+        points, _ = cv2.projectPoints(self.t.obj, r, t, self.t.K, self.t.dist)
+        seen = self.t.detect(corners=[points.reshape(1, 4, 2)], ids=np.array([[4]]))
+        R, _ = cv2.Rodrigues(r)
+        np.testing.assert_allclose(seen["izquierda"]["tvec"], t + R[:, 2] * 0.0025, atol=1e-6)
+
+    def test_layout_physical_size_and_gap(self):
+        c = collar_cfg()
+        m, circ = c["marker_mm"], math.pi * c["diameter_mm"]
+        gap = circ / 4 - m
+        self.assertGreater(gap, 0)
+        self.assertAlmostEqual(gap, 0.9269908169872414)
+        self.assertAlmostEqual(circ + 8, 23.707963267948966)  # wrap + glue flap
+        with tempfile.TemporaryDirectory() as d:
+            dpi = 600
+            mm = lambda v: int(round(v / 25.4 * dpi))
+            img = make_collar(self.cfg, os.path.join(d, "c.png"), dpi=dpi)
+            dic = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50)
+            for row, ids in enumerate(c["ids"].values()):
+                previous_end = None
+                for k, i in enumerate(ids):
+                    x = mm(40 + gap / 2 + k * (m + gap))
+                    y = mm(40 + row * 60 + 4)
+                    side = mm(m)
+                    self.assertLessEqual(abs(side * 25.4 / dpi - 3), 25.4 / dpi / 2)
+                    np.testing.assert_array_equal(img[y:y + side, x:x + side],
+                                                  cv2.aruco.generateImageMarker(dic, i, side))
+                    if previous_end is not None:
+                        self.assertGreater(x, previous_end)
+                        self.assertTrue(np.all(img[y:y + side, previous_end:x] == 255))
+                    previous_end = x + side
+                    self.assertLess(previous_end, mm(40 + circ))
 
     def test_generator_ids(self):
         d = tempfile.mkdtemp(); p = os.path.join(d, "c.png")

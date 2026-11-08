@@ -142,7 +142,7 @@ def make_sheet(cfg, path_png, path_pdf=None, dpi=300):
 
 
 # ---------------------------------------------------------------------- collar ArUco 360° en las pinzas (APROXIMADO)
-COLLAR_DEFAULT = {"ids": {"izquierda": [4, 5, 6, 7], "derecha": [8, 9, 10, 11]}, "marker_mm": 8.0, "diameter_mm": 14.0,
+COLLAR_DEFAULT = {"ids": {"izquierda": [4, 5, 6, 7], "derecha": [8, 9, 10, 11]}, "marker_mm": 3.0, "diameter_mm": 5.0,
                   "gap_mm": None}
 
 
@@ -193,7 +193,7 @@ class CollarTracker:
             rep = float(np.sqrt(((pr.reshape(-1, 2) - I) ** 2).sum(1).mean()))
             R, _ = cv2.Rodrigues(r); t = t.ravel()
             frontal = float(-R[:, 2] @ (t / np.linalg.norm(t)))     # 1 = de cara a la optica
-            # centro del tubo: detras del marcador, a un radio en la direccion de su normal
+            # eje del vastago: detras del marcador, a un radio en la direccion de su normal
             centre = t + R[:, 2] * (self.c["diameter_mm"] / 2000.0)
             cand = {"id": int(i), "px": tuple(I.mean(0)), "dist_m": float(np.linalg.norm(centre)), "tvec": centre,
                     "frontal": frontal, "reproj": rep}
@@ -205,7 +205,7 @@ class CollarTracker:
 
 
 def make_collar(cfg, path_png, path_pdf=None, dpi=600, collar=None):
-    """Tira imprimible (A4 apaisada, 100%): un collar por pinza, 4 marcadores a 90° que se enrollan en un tubo."""
+    """Tira imprimible (A4 apaisada, 100%): un collar por pinza, 4 marcadores a 90° directamente sobre el vastago de 5 mm."""
     a = cfg["aruco"]; c = collar_cfg(a, collar); dic = cv2.aruco.getPredefinedDictionary(getattr(cv2.aruco, a["dict"]))
     mm = lambda v: int(round(v / 25.4 * dpi))
     W, H = 297, 210; m = c["marker_mm"]; circ = math.pi * c["diameter_mm"]; n = 4
@@ -226,10 +226,11 @@ def make_collar(cfg, path_png, path_pdf=None, dpi=600, collar=None):
             img[ym:ym + mk.shape[0], xm:xm + mk.shape[1]] = mk
             cv2.putText(img, str(i), (xm, mm(y0 + hblock - 0.8)), cv2.FONT_HERSHEY_SIMPLEX, 1.2, 60, 2)
     for j, t in enumerate([f"Imprimir al 100% (sin ajustar a pagina), papel mate. Lado del marcador {m:g} mm: comprueba con una regla.",
-                           f"Recorta, enrolla a un tubo de {c['diameter_mm']:g} mm de diametro (circunferencia {circ:.1f} mm, linea gris) y pega la solapa.",
-                           "Desliza el tubo sobre el vastago (5 mm) cerca de la punta y fijalo con cinta. Hoja del suelo: IDs 0-3, no cambian.",
-                           f"ArUco {a['dict']}  -  APROXIMADO: la profundidad sale de la pose del marcador mas frontal."]):
-        cv2.putText(img, t, (mm(20), mm(H - 34 + j * 8)), cv2.FONT_HERSHEY_SIMPLEX, 1.7, 60, 3)
+                           f"Recorta cada tira y enrollala DIRECTAMENTE sobre el vastago de {c['diameter_mm']:g} mm, cerca de la punta (sin cilindro aparte).",
+                           f"Circunferencia {circ:.1f} mm (linea gris); pega la solapa por debajo y fijala con cinta. Suelo: IDs 0-3, sin cambios.",
+                           "Las marcas de color siguen indicando apertura/cierre; sin ID del collar, vuelve a color y profundidad por tamano.",
+                           f"ArUco {a['dict']} - APROXIMADO, sin offset a la punta. Marcadores pequenos: buena luz y enfoque."]):
+        cv2.putText(img, t, (mm(20), mm(H - 42 + j * 8)), cv2.FONT_HERSHEY_SIMPLEX, 1.7, 60, 3)
     cv2.imwrite(path_png, img)
     if path_pdf:
         from PIL import Image
