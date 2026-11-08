@@ -159,6 +159,10 @@ Verde = trayectoria / zona segura · Amarillo = objetivos (puntos, estaciones, m
 La anatomia es **esquematica y aproximada** (posiciones, trayectos y grosores elegidos para la practica en box-trainer, no anatomia real ni a escala). Revisar (1.3.0): estaciones JES y JSCCR, variabilidad de la cólica derecha, holgura tráquea/recurrente, trayecto del conducto torácico, nivel de ligadura de la VMI, nervios hipogástricos. Revisar: relaciones de ureter / vasos iliacos / nervio obturador en el modo pelvico y el 6; posiciones de AP, bronquio, recurrente y frenico en VATS; arco no-go de pared anterior en TAMIS; textos de los pasos.
 
 ## Changelog
+### 1.3.14 (cursor on/off y profundidad APROXIMADA)
+- 3D: tecla `u` activa/desactiva el cursor. Sin `mouse.enabled` en `config.yaml`: apagado con cámara + pinzas físicas (el ratón ya no le quita una mano al tracker), encendido con `--test`. Al apagarlo se sueltan clic/energía/tracción.
+- 3D: profundidad monocular APROXIMADA por tamaño aparente del marcador (`tracking.depth`: `marker_mm`, `snap_mm`): la pinza puede quedar delante del tejido y solo lo toca/agarra al llegar a la superficie. Sin tamaño fiable o agarrando, igual que 1.3.13. No es estéreo ni ArUco en instrumentos; sin cambios en grasp, hold_frames, 300 ms ni suelo 0.7.
+
 ### 1.3.13 (anatomía didáctica R12)
 - TAMIS 2D: cierre transversal abierto de ocho marcadores solo en el paso de sutura; margen circular de resección intacto. Evitar estrechar la luz.
 - TAMIS 3D: el aviso de pared anterior aclara que próstata/vagina quedan fuera del campo, sin banda roja inexistente.
