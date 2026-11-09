@@ -239,7 +239,7 @@ class Sim3D:
         self.hud = HUD(); self.show_help = True
         self.frame_ms = []; self.render_ms = []; self.t_start = None; self.last_pose_src = "virtual"
         self._slow = self._fast = 0
-        self.frame_size = None; self._track_frames = 0; self._track_hits = {}
+        self.frame_size = None; self._track_frames = 0; self._track_hits = {}; self._mouse_frames = 0
         self.stage_ms = {}; self._mark = None          # tiempos por etapa (ms) del frame 3D, para el informe
 
     def setup_tracking(self, markers, tracking_cfg=None, grasp_cfg=None):
@@ -405,6 +405,7 @@ class Sim3D:
                     cautery[k] = now < self.pedal_until and k == self.mouse["hand"]
         m = self.mouse
         if mouse_overlay_active(m):
+            self._mouse_frames += 1
             mpx = (self.w - 1 - m["px"][0], m["px"][1]) if self.mirror else m["px"]
             tips_px[m["hand"]] = display_to_source(mpx, self.w, self.h, self.c["render"]["fisheye_k"])
             jaws[m["hand"]] = CLOSED if m["closed"] else OPEN
@@ -573,6 +574,8 @@ class Sim3D:
             lines.append(self.c["aviso_hud"])
         if not self.mouse.get("enabled", True):
             lines.append("Cursor: off (u)")
+        elif self.tracker is not None:
+            lines.append(f"AVISO: el RATÓN controla la pinza {self.mouse['hand'].upper()} (no la cámara) · u = apagar")
         if self.show_help:
             if hasattr(T, "hud_lines"):
                 lines.append("Porta (mano izq.): mantener clic sobre el punto = clavar · soltar = sacar · t = cambiar a pinza dcha. (clic = tirar del hilo) · k = nudo 2-1-1 (K = lazo simple)")
@@ -612,7 +615,8 @@ class Sim3D:
                               "reproyeccion_rechazada_px": r1(getattr(reg, "last_rejected_reproj", None))},
                "profundidad": dict(self.depth_cfg),
                "collar": {"activado": self.collar is not None, "estado": {k: dict(v) for k, v in self.collar_status.items()}},
-               "raton": {"activado": bool(self.mouse.get("enabled", True)), "mano": self.mouse.get("hand")},
+               "raton": {"activado": bool(self.mouse.get("enabled", True)), "mano": self.mouse.get("hand"),
+                         "frames_controlando": self._mouse_frames},
                "tiempos_ms": self.stage_report(),
                "bucle_ms": {k: {"medio": round(float(np.mean(v)), 2), "p95": round(float(np.percentile(v, 95)), 2)}
                             for k, v in getattr(self, "loop_ms", {}).items() if len(v)}}
@@ -866,8 +870,12 @@ def bench(preset="auto", backend_name=None, frames=180, w=1280, h=720, procedure
 
 # ---------------------------------------------------------------------- cursor (raton) on/off
 def mouse_default_enabled(local_cfg, test=False, tracking=True):
-    """mouse.enabled explicito en config.yaml manda; si falta: encendido con --test, apagado con camara + tracking."""
+    """Camara real + tracking de color: SIEMPRE arranca apagado (1.3.21; tecla u lo enciende). Caso real 9 nov 2026:
+    el cursor encendido controlaba la pinza IZQUIERDA y el tracker de color nunca la mostraba. mouse.enabled de
+    config.yaml solo se respeta con --test o sin tracking; sin definir: encendido con --test o sin tracking."""
     v = (local_cfg or {}).get("mouse", {}).get("enabled")
+    if tracking and not test:
+        return False
     if v is not None:
         return bool(v)
     return bool(test or not tracking)
@@ -926,6 +934,8 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
     if t.get("enabled", True):
         sim.setup_tracking(markers, t, local_cfg.get("grasp"))
     sim.mouse["enabled"] = mouse_default_enabled(local_cfg, test, bool(t.get("enabled", True)) and sim.tracker is not None)
+    if (local_cfg.get("mouse") or {}).get("enabled") and not sim.mouse["enabled"]:
+        print("    mouse.enabled de config.yaml ignorado con cámara y pinzas físicas (u lo enciende si lo necesitas)")
     print(f"    Cursor: {'on' if sim.mouse['enabled'] else 'off'} (u = activar/desactivar)")
     nv = backend.nvidia_info()
     print(f"=== Endotrainer 3D v{__version__} · backend {sim.active} · preset {sim.preset} ({sim.tissue.scene.n_tets} tets) · GL {sim.renderer.info}")
@@ -987,7 +997,7 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
             if getattr(sim.tissue, "t", 0) > 10: save_report(sim)      # cada intento queda en progreso.csv
             sim.tissue.reset(); sim.t_start = None; sim.hint_i = 0
             sim.port_hits = 0; sim.port_conflict_s = 0.0; sim._port_in = False; sim._port_last_hit = -1e9; sim.port_min_mm = None
-            sim.frame_ms.clear(); sim.render_ms.clear(); sim._track_frames = 0; sim._track_hits = {}; sim.stage_ms.clear()
+            sim.frame_ms.clear(); sim.render_ms.clear(); sim._track_frames = 0; sim._track_hits = {}; sim.stage_ms.clear(); sim._mouse_frames = 0
             if sim.grasp is not None: sim.grasp.reset()
         elif kc == ord('s'):
             p = os.path.join("screenshots", datetime.now().strftime("py3d_%Y%m%d_%H%M%S_%f.png")); private_png(p, out); print("Captura:", p)
