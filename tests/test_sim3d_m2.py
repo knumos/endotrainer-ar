@@ -1,4 +1,5 @@
 """Hito 2 (v1.0.0): VATS, TAMIS, uniportal, colon, nudo y colision en el puerto. Anatomia sin taichi; el resto con .venv_gpu."""
+import gc
 import os
 import sys
 import unittest
@@ -238,6 +239,8 @@ class TestReposoTodos(unittest.TestCase):
                         J = np.linalg.det(np.stack([P[:, k] - P[:, 0] for k in (1, 2, 3)], -1)) / 6 / sc.vol
                         bad = max(bad, int((J <= 0).sum()))
                     self.assertEqual(bad, 0)
+                    del s, sc
+                    gc.collect()
 
 
 if __name__ == "__main__":

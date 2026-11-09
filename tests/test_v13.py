@@ -1,4 +1,5 @@
 """v1.3.0: Ivor Lewis (abdominal, toracica, anastomosis) y hemicolectomias D2 (dcha., izq., anastomosis ileocolica)."""
+import gc
 import os
 import sys
 import unittest
@@ -43,6 +44,8 @@ class TestV13(unittest.TestCase):
                 T.step(1 / 30, {"izquierda": {"pos": q + [0, 0, s["radius"] + 0.001], "jaw": 1.0, "cautery": False}}, i / 30)
             self.assertTrue(np.isfinite(T.positions()).all(), p)
             self.assertGreaterEqual(T.invasions, 1, p)
+            del T
+            gc.collect()
 
     def test_suturas_con_nudo(self):
         from endotrainer.sim3d.bowel import Anastomosis3D
@@ -50,3 +53,5 @@ class TestV13(unittest.TestCase):
             c = app3d.proc_cfg(p); A = Anastomosis3D(c, "baja")
             self.assertEqual(A.scene.segment, c["anastomosis"]["segment"])
             self.assertTrue(np.isfinite(A.positions()).all())
+            del A
+            gc.collect()
