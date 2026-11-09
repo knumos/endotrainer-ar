@@ -76,6 +76,15 @@ class Tissue3D:
             self._pos = self.solver.positions()
         return self._pos
 
+    def _centroids(self):
+        """Centroides de todos los tets con las posiciones de este paso; cache por identidad de positions()
+        (antes se recalculaban por mano en _check_tear y en _clear_and_energy: ~10 ms cada vez en ultra, CPU)."""
+        x = self.positions(); c = getattr(self, "_cent", None)
+        if c is not None and c[0] is x:
+            return c[1]
+        cent = x[self.scene.T].mean(1); self._cent = (x, cent)
+        return cent
+
     def surface(self):
         """(caras Fx3, vertices vivos) de la frontera de los tets activos; cache por version de topologia."""
         if self._surf is None:
@@ -237,7 +246,7 @@ class Tissue3D:
         x = self.positions()
         for hand, g in list(self.grab.items()):
             c = x[g["idx"]].mean(0)
-            cent = x[self.scene.T].mean(1)
+            cent = self._centroids()
             near = np.linalg.norm(cent - c, axis=1) < 4 * tc["radius"]
             m = float(st[near].max()) if near.any() else 1.0
             self.max_stretch = max(self.max_stretch, m)
@@ -298,7 +307,7 @@ class Tissue3D:
             return                                  # la punta no toca el tejido
         self._last_clear[hand] = now
         r = max(cc["radius_cautery"] if cautery else cc["radius_open"], 0.55 * self.scene.spacing)
-        cent = x[self.scene.T].mean(1)
+        cent = self._centroids()
         sel = np.nonzero(self.active & self.fat & (np.linalg.norm(cent - p, axis=1) < r))[0]
         n = self._deactivate(sel); self.cleared_fat += n
         if self.ex is not None and n:
