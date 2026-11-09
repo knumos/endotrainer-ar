@@ -94,6 +94,10 @@ class ColorMarkerTracker(InstrumentTracker):
         self.blobs = {k: [] for k in self.markers}        # [(area, (x, y), (x, y, w, h))] de los 3 mayores (depuracion d)
         self.roll = {k: None for k in self.markers}      # grados (proxy visual) o None
         self._ang = None
+        # 1.3.22, solo diagnostico (no cambia la deteccion): 2 = se emparejaron dos blobs (mordazas separadas),
+        # 1 = un solo blob; motivo del blob unico: sin_segundo | segundo_pequeno | segundo_lejos. None = no detectado
+        self.jaw_blobs = {k: None for k in self.markers}; self.pair_reason = {k: None for k in self.markers}
+        self._pair = None
 
     def reset_metrics(self):
         self.path_length = {k: 0.0 for k in self.markers}   # px de pantalla
@@ -125,15 +129,20 @@ class ColorMarkerTracker(InstrumentTracker):
         m = cv2.moments(c)
         x, y = m["m10"] / m["m00"], m["m01"] / m["m00"]
         opening = 0.0; self._ang = None; self._total = a
+        self._pair = "sin_segundo" if len(blobs) < 2 else None
         for a2, c2 in blobs[1:3]:
             if a2 < max(self.min_area * 0.5, second_ratio * a) or a2 <= 0:
+                self._pair = self._pair or "segundo_pequeno"
                 break
             if self.scale_norm and a2 < self.area_ratio_min * a:
+                self._pair = self._pair or "segundo_pequeno"
                 break                                   # 2o blob de area muy distinta: no es la otra mordaza
             m2 = cv2.moments(c2)
             x2, y2 = m2["m10"] / m2["m00"], m2["m01"] / m2["m00"]
             d = float(np.hypot(x2 - x, y2 - y))
+            self._pair = self._pair or "segundo_lejos"
             if max_jaw_px is None or d <= max_jaw_px:
+                self._pair = "dos"
                 self._ang = math.degrees(math.atan2(y2 - y, x2 - x)) % 180.0   # linea sin sentido: [0, 180)
                 if self.scale_norm:
                     d = d / math.sqrt((a + a2) / 2)
@@ -157,6 +166,7 @@ class ColorMarkerTracker(InstrumentTracker):
             if d is None:
                 self.lost[name] += 1
                 self.area_total[name] = None
+                self.jaw_blobs[name] = None; self.pair_reason[name] = None
                 if prev is not None and self.lost[name] <= self.hold:
                     dets.append(TipDetection(name, int(prev[0]), int(prev[1]), 0.5, 0))
                 else:
@@ -167,6 +177,8 @@ class ColorMarkerTracker(InstrumentTracker):
             self.lost[name] = 0
             x, y, a, op = d
             self.area_total[name] = self._total
+            self.pair_reason[name] = self._pair or "sin_segundo"
+            self.jaw_blobs[name] = 2 if self._pair == "dos" else 1
             if self.one_euro is not None:
                 import time as _t
                 x, y, op = self._filt(name, x, y, op, _t.perf_counter() if now is None else now)

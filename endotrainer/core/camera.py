@@ -1,4 +1,5 @@
 """Fuente de video multiplataforma con reintento y fallback sintetico.
+1.3.22: FOURCC pedido otra vez tras el tamano/fps (DirectShow lo reinicia) y resultado en el informe.
 1.3.21: FOURCC (MJPG por defecto en el 3D: en USB 2.0 el YUY2 a 1280x720 suele dar 5-10 fps; sesion real del 9 nov
 2026: lectura de camara 136 ms/frame) y captura en hilo con semantica de "ultimo frame": read() espera un frame NUEVO
 (o devuelve el anterior con fresh=False tras un tiempo), asi la lectura se solapa con el render y nunca se puntua dos
@@ -96,6 +97,13 @@ def fourcc_str(v):
     return s if v and s.isprintable() else None
 
 
+def _get(cap, prop):
+    try:
+        return cap.get(prop)
+    except Exception:
+        return 0
+
+
 class Camera:
     def __init__(self, index=0, width=1280, height=720, fps=30, backend="auto", test=False,
                  max_failures=15, reopen_interval=2.0, fourcc=None, threaded=False, buffersize=None):
@@ -107,7 +115,7 @@ class Camera:
         self.test = test
         self.fresh = False
         self.frame_state = "sintetica" if test else "sin_imagen"
-        self.backend_used = None; self.fourcc_real = None; self.fps_reported = None
+        self.backend_used = None; self.fourcc_real = None; self.fps_reported = None; self.fourcc_check = None
         self._pending = None; self._times = deque(maxlen=90)
         self.threaded = bool(threaded) and not test
         self._cond = threading.Condition(); self._seq = 0; self._read_seq = 0; self._latest = None
@@ -121,10 +129,23 @@ class Camera:
                 self._thread = threading.Thread(target=self._loop, name="camara", daemon=True); self._thread.start()
 
     def _configure(self, cap, fourcc):
+        """1.3.22: el FOURCC se pide ANTES y otra vez DESPUES del tamano y los fps. Muchos drivers DirectShow vuelven al
+        formato por defecto al cambiar el tamano (sesiones reales 1.3.21: se pedia MJPG y llegaba YUY2 a 4,5 fps).
+        fourcc_check registra si el segundo intento quedo aplicado (informe tracking.camara)."""
+        code = cv2.VideoWriter_fourcc(*fourcc) if fourcc else None
         if fourcc:
-            cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*fourcc))     # antes que el tamano (DirectShow)
+            cap.set(cv2.CAP_PROP_FOURCC, code)
+            first = fourcc_str(_get(cap, cv2.CAP_PROP_FOURCC))
         cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.w); cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.h)
-        cap.set(cv2.CAP_PROP_FPS, self.fps)
+        if self.fps:
+            cap.set(cv2.CAP_PROP_FPS, self.fps)
+        if fourcc:
+            ok2 = cap.set(cv2.CAP_PROP_FOURCC, code)
+            got = fourcc_str(_get(cap, cv2.CAP_PROP_FOURCC))
+            self.fourcc_check = {"pedido": fourcc, "antes_del_tamano": first, "tras_tamano": got,
+                                 "set_aceptado": bool(ok2), "aplicado": got == fourcc}
+            if got != fourcc:
+                print(f"[camara] {self.index}: el driver no aplica {fourcc} tras fijar {self.w}x{self.h} (formato {got or '?'})")
         if self.buffersize:
             cap.set(cv2.CAP_PROP_BUFFERSIZE, int(self.buffersize))
 
@@ -142,6 +163,8 @@ class Camera:
                         if not cap.isOpened():
                             cap.release(); continue
                         self._configure(cap, None)
+                        if self.fourcc_check is not None:
+                            self.fourcc_check = {**self.fourcc_check, "aplicado": False, "sin_imagen_con_formato": True}
                     else:
                         self._pending = f
                 self.cap, self.fail, self.status = cap, 0, ""
@@ -193,7 +216,8 @@ class Camera:
 
     def info(self):
         return {"backend": self.backend_used, "formato": self.fourcc_real, "formato_pedido": self.fourcc,
-                "fps_driver": self.fps_reported, "fps_captura": self.capture_fps(), "hilo": self.threaded}
+                "fps_driver": self.fps_reported, "fps_captura": self.capture_fps(), "hilo": self.threaded,
+                "fourcc_tras_tamano": None if self.fourcc_check is None else dict(self.fourcc_check)}
 
     def read(self):
         self.fresh = False

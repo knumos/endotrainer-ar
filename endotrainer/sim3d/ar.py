@@ -27,7 +27,11 @@ def sheet_object_points(cfg):
 
 MAX_REPROJ_PX = 20.0         # APROXIMADO: hoja bien colocada 0.5-7 px (sesion real 9 nov 2026: 6.5 px sin calibrar); IDs cambiados >100 px
 DETECT_HALF_FROM_PX = 960    # desde este ancho la hoja se detecta a media resolucion (rendimiento; collar off)
-ROTATION_WARN_DEG = 45.0     # el eje x del campo (trocar izq. -> der.) debe verse de izquierda a derecha en la imagen
+ROTATION_WARN_DEG = 45.0
+# 1.3.22: minimo de marcadores para ACTUALIZAR la pose (aruco.min_markers). Sesion real 1.3.21: faltaba el ID 0 y las
+# mordazas tapaban el ID 1; con 2 (o 1) marcadores la pose se recalculaba y bailaba. Con menos se conserva la ultima
+# pose buena (se sigue informando "n/4"). 2 = comportamiento de 1.3.21 con 2 marcadores; 1 = exactamente 1.3.21.
+MIN_MARKERS = 3     # el eje x del campo (trocar izq. -> der.) debe verse de izquierda a derecha en la imagen
 
 
 def sheet_rotation_deg(rvec, tvec, K, centre):
@@ -50,6 +54,8 @@ class ArucoRegistrar:
         self.K, self.dist = K, dist
         self.k, self.hold = smoothing, hold_frames
         self.max_reproj = float(a.get("max_reproj_px", MAX_REPROJ_PX))
+        self.min_markers = max(1, min(4, int(a.get("min_markers", MIN_MARKERS))))
+        self.held = False; self.held_frames = 0      # frames con 1..min_markers-1 marcadores (pose anterior conservada)
         self.full_res = False       # True si el collar (marcadores de 3 mm) necesita la deteccion a resolucion completa
         self.detect_min_w = int(a.get("detect_half_from_px", DETECT_HALF_FROM_PX))
         W, H = cfg["field_m"]; self._centre = np.array([W / 2, H / 2, 0.0])
@@ -80,6 +86,15 @@ class ArucoRegistrar:
             for c, i in zip(corners, ids.ravel()):
                 if int(i) in self.obj:
                     O.append(self.obj[int(i)]); I.append(c.reshape(4, 2)); self.n_seen += 1
+            self.held = False
+            if O and self.n_seen < self.min_markers:
+                # pocos marcadores: no se recalcula la pose (2 marcadores casi alineados la giraban); se conserva la ultima
+                self.held_frames += 1
+                if self.ok():                    # solo una pose vigente (nunca se revive una pose caducada)
+                    self.held = True; self.lost = 0
+                    return True
+                self.lost += 1
+                return False
             if O:
                 O = np.concatenate(O).astype(np.float64); I = np.concatenate(I).astype(np.float64)
                 flag = cv2.SOLVEPNP_ITERATIVE if self.n_seen >= 2 else cv2.SOLVEPNP_IPPE
@@ -105,6 +120,7 @@ class ArucoRegistrar:
                         self.rvec = cv2.Rodrigues(U @ Vt)[0]; self.tvec = self.k * self.tvec + (1 - self.k) * t
                     self.lost = 0
                     return True
+        self.held = False
         self.lost += 1
         if self.n_seen == 0:
             self.warning = None          # sin marcadores de la hoja no hay nada que avisar sobre su colocacion

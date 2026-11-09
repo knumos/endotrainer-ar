@@ -232,7 +232,8 @@ class LapRenderer:
             p, axis, jaw = np.asarray(tl["pos"], float), np.asarray(tl["axis"], float), tl.get("jaw")
             axis = axis / np.linalg.norm(axis)
             col = np.array((0.55, 0.56, 0.58), np.float32)
-            V, N, F = tube_mesh([p + axis * 0.009, p + axis * 0.12], 0.0025, 12, 2)
+            L = float(np.clip(tl.get("len", 0.12), 0.12, 0.40))   # 1.3.22: hasta el borde si el eje viene de la imagen
+            V, N, F = tube_mesh([p + axis * 0.009, p + axis * L], 0.0025, 12, 2)
             out.append((V, N, np.tile(col, (len(V), 1)), F))
             side = np.cross(axis, [0, 0, 1.0]); side /= max(np.linalg.norm(side), 1e-9)
             op = 0.004 if jaw == "ABIERTA" else 0.0006
@@ -288,8 +289,21 @@ class LapRenderer:
         ctx.disable(self.mgl.BLEND)
         _u(pm, "procedural", 0.0); _u(pm, "alpha", 1.0); _u(pm, "rough", 0.25); _u(pm, "wet", 1.6)
         extra = t.extra_meshes() if hasattr(t, "extra_meshes") else []
-        for V_, N_, C_, F_ in list(self._tool_meshes(tools)) + list(extra):
-            vao, bufs = self._mesh_vao(V_, N_, C_, np.zeros(len(V_), np.float32), F_); vao.render(); vao.release()
+        front = bool(self.rc.get("tools_in_front", True))
+        tool_meshes = list(self._tool_meshes(tools))
+        for i, (V_, N_, C_, F_) in enumerate(tool_meshes + list(extra)):
+            vao, bufs = self._mesh_vao(V_, N_, C_, np.zeros(len(V_), np.float32), F_)
+            if front and i < len(tool_meshes):
+                # 1.3.22: el instrumento virtual se dibuja DELANTE del tejido (antes quedaba oculto si la punta caia en la
+                # superficie o bajo ella y la pinza "iba por detras"). Pasada 1 sin prueba de profundidad (siempre pasa y
+                # escribe su profundidad), pasada 2 normal: el instrumento se ocluye a si mismo bien y su profundidad
+                # sigue siendo la real para la profundidad de campo del postproceso.
+                ctx.depth_func = "1"; vao.render()
+                ctx.depth_func = "<="; vao.render()
+                ctx.depth_func = "<"
+            else:
+                vao.render()
+            vao.release()
             for b in bufs:
                 b.release()
         # humo

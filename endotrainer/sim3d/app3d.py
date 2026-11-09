@@ -220,6 +220,9 @@ class Sim3D:
         self.renderer = LapRenderer(self.tissue, w, h, self.c, self.c["colors"])
         self.K, self.dist = intrinsics(w, h, self.c["camera"]["hfov_deg"], calib)
         self.reg = ArucoRegistrar(self.c, self.K, self.dist)
+        mm = (local_cfg.get("aruco") or {}).get("min_markers")     # config.yaml (aruco.min_markers); por defecto 3
+        if mm is not None:
+            self.reg.min_markers = max(1, min(4, int(mm)))
         self.scope = VirtualScope(self.c)
         self.mode = "auto"                  # auto (AR si hay marcadores) | virtual
         self._mode_prev = None; self.mode_changes = 0; self._virt_i = 0; self.sheet_visible_virtual = False
@@ -243,6 +246,11 @@ class Sim3D:
         self.frame_ms = []; self.render_ms = []; self.t_start = None; self.last_pose_src = "virtual"
         self._slow = self._fast = 0
         self.frame_size = None; self._track_frames = 0; self._track_hits = {}; self._mouse_frames = 0
+        from endotrainer.tracking.shaft import ShaftEstimator
+        # 1.3.22: eje del vastago virtual desde la entrada del instrumento REAL en la imagen (solo visual)
+        self.shaft = ShaftEstimator((local_cfg.get("tracking") or {}).get("shaft"))
+        self._entry_px = {}; self.axis_src = {}
+        self._jaw_diag = {}      # diagnostico de mordazas por mano (solo informe; no cambia umbrales)
         self.stage_ms = {}; self._mark = None          # tiempos por etapa (ms) del frame 3D, para el informe
 
     def setup_tracking(self, markers, tracking_cfg=None, grasp_cfg=None):
@@ -278,7 +286,10 @@ class Sim3D:
                 print("[modo]", "VIRTUAL: la superposicion NO sigue la camara (v = volver a AR)" if self.mode == "virtual" else "AR (hoja ArUco)")
             self._mode_prev = self.mode
         if self.mode != "virtual" and self.reg.update(frame):
-            self.last_pose_src = f"AR ArUco ({self.reg.n_seen}/4, {self.reg.reproj or 0:.1f} px)" + (" · AVISO hoja" if self.reg.warning else "")
+            held = getattr(self.reg, "held", False)
+            self.last_pose_src = (f"AR ArUco ({self.reg.n_seen}/4, {self.reg.reproj or 0:.1f} px)"
+                                  + (f" · pose retenida (< {self.reg.min_markers} marcadores)" if held else "")
+                                  + (" · AVISO hoja" if self.reg.warning else ""))
             self._warn_sheet()
             self.pose_frames["ar"] += 1
             return self.reg.pose()
@@ -289,7 +300,7 @@ class Sim3D:
             if self._virt_i % 15 == 1:            # en virtual se comprueba de vez en cuando si la hoja esta a la vista
                 corners, ids = self.reg.detect(frame)
                 ids = set() if ids is None else set(int(i) for i in np.ravel(ids)) & set(self.reg.obj)
-                self.sheet_visible_virtual = len(ids) >= 3
+                self.sheet_visible_virtual = len(ids) >= getattr(self.reg, "min_markers", 3)
         else:
             self.pose_frames["sin_hoja"] += 1
         self.last_pose_src = "Laparoscopio virtual 30°" + (" (tecla v)" if self.mode == "virtual" else " (hoja ArUco no vista)")
@@ -331,6 +342,51 @@ class Sim3D:
             self.collar_status[hand] = {"deteccion_pct": round(100 * rate), "lado_px": round(side, 1), "fiable": usable, "nota": note}
             if usable and cs is not None:
                 out[hand] = cs
+        return out
+
+    def _axis_hud(self, hand):
+        """Origen del vastago virtual: imagen (borde por el que entra la pinza real) o trocar fijo."""
+        if self.tracker is None:
+            return ""
+        from endotrainer.tracking.shaft import edge_name
+        e = self._entry_px.get(hand)
+        if e is not None and self.axis_src.get(hand) == "imagen":
+            return f" · eje: imagen (borde {edge_name(e, self.w, self.h)})"
+        last = self.shaft.last.get(hand) or {}
+        return " · eje: trocar fijo" + (f" ({last['reason']})" if last.get("reason") else "")
+
+    def _jaw_stats(self, openings):
+        """Solo informe (1.3.22): por mano, frames con 2 blobs (mordazas separadas) frente a 1, motivo del blob unico y
+        apertura (unidades de GraspMonitor) cuando hay 2 blobs. Distingue "no se ve la 2a cinta" de "apertura < 0,06"."""
+        tr = self.tracker; blobs = getattr(tr, "jaw_blobs", None) or {}     # trackers sin diagnostico: nada
+        for k in list(blobs):
+            nb = blobs.get(k)
+            if nb is None:
+                continue
+            d = self._jaw_diag.setdefault(k, {"n": 0, "dos": 0, "uno": 0, "motivos": {}, "ap": deque(maxlen=5000)})
+            d["n"] += 1
+            if nb == 2:
+                d["dos"] += 1
+                if openings.get(k) is not None:
+                    d["ap"].append(float(openings[k]))
+            else:
+                d["uno"] += 1; why = (getattr(tr, "pair_reason", None) or {}).get(k) or "sin_segundo"
+                d["motivos"][why] = d["motivos"].get(why, 0) + 1
+
+    def jaw_report(self):
+        out = {}
+        for k, d in self._jaw_diag.items():
+            n = max(1, d["n"]); ap = np.asarray(d["ap"], float)
+            lo, hi = self.grasp.thresholds(k) if self.grasp is not None else (None, None)
+            pct = lambda v: round(100.0 * v / n, 1)
+            q = (lambda x: round(float(np.percentile(ap, x)), 4)) if len(ap) else (lambda x: None)
+            out[k] = {"frames_detectada": d["n"], "dos_blobs": d["dos"], "un_blob": d["uno"],
+                      "dos_blobs_pct": pct(d["dos"]), "un_blob_pct": pct(d["uno"]),
+                      "un_blob_motivo": dict(d["motivos"]),
+                      "apertura_dos_blobs": {"n": int(len(ap)), "p10": q(10), "p50": q(50), "p90": q(90)},
+                      "dos_blobs_bajo_cierre_pct": None if not len(ap) or lo is None else round(100.0 * float((ap < lo).mean()), 1),
+                      "dos_blobs_entre_umbrales_pct": None if not len(ap) or lo is None else round(100.0 * float(((ap >= lo) & (ap <= hi)).mean()), 1),
+                      "dos_blobs_sobre_apertura_pct": None if not len(ap) or hi is None else round(100.0 * float((ap > hi).mean()), 1)}
         return out
 
     def _collar_hud(self, hand):
@@ -378,9 +434,33 @@ class Sim3D:
             if w:
                 print("[aviso]", w)
 
-    def tool_axis(self, hand, p):
-        tro = np.asarray(self.c["virtual_scope"]["trocars_tools"].get(hand, [0.05, -0.06, 0.11]))
-        return tro - p
+    def tool_axis(self, hand, p, R=None, tv=None):
+        """Direccion punta -> trocar del vastago VIRTUAL (solo dibujo). 1.3.22: si hay entrada fiable del instrumento
+        real en la imagen (ShaftEstimator) y pose de camara, el "trocar" es un punto del rayo de ese pixel de entrada a
+        la altura del trocar fijo: el vastago proyectado va de la punta al borde por el que entra la pinza real.
+        Sin estimacion fiable (o en puerto unico, donde los ejes se usan para colisiones): trocares fijos de 1.3.21."""
+        return self._tool_geom(hand, p, R, tv)[0]
+
+    def _tool_geom(self, hand, p, R=None, tv=None):
+        tro = np.asarray(self.c["virtual_scope"]["trocars_tools"].get(hand, [0.05, -0.06, 0.11]), float)
+        p = np.asarray(p, float); e = self._entry_px.get(hand)
+        if e is None or R is None or self.port:
+            self.axis_src[hand] = "trocar"
+            return tro - p, 0.12
+        o, d = pixel_ray(e, self.K, R, tv)
+        dist_tip = float(np.linalg.norm(p - o)); q = None
+        if abs(d[2]) > 1e-6:
+            s_ = (tro[2] - o[2]) / d[2]
+            if 0.02 < s_ < 1.5 * dist_tip:
+                q = o + s_ * d
+        if q is None or np.linalg.norm(q - p) < 0.02:
+            q = o + d * (0.5 * dist_tip)          # delante de la camara y en el rayo de entrada
+        ax = q - p; n = float(np.linalg.norm(ax))
+        if n < 1e-6:
+            self.axis_src[hand] = "trocar"
+            return tro - p, 0.12
+        self.axis_src[hand] = "imagen"
+        return ax, min(0.40, max(0.12, n + 0.02))
 
     # ---------------------------------------------------------------- frame
     def frame(self, raw, now, tips_px=None, jaws=None, cautery=None, tips_3d=None):
@@ -421,6 +501,7 @@ class Sim3D:
             self._color_sanity()
             openings = {k: (None if tips.get(k) is None else self.tracker.opening_units(self.tracker.opening.get(k), hu)) for k in tips}
             self.grasp.update(openings, tips, [], None, now)
+            self._jaw_stats(openings)
             for k, p in tips.items():
                 if p is None and self.grasp.holding.get(k) and k in self._last_px:
                     p = self._last_px[k]               # oclusion breve con pinza cerrada: ultima posicion conocida
@@ -437,6 +518,12 @@ class Sim3D:
             cautery[m["hand"]] = m["cautery"] or now < self.pedal_until
         for k in [k for k in self._depth_frozen if k not in tips_px]:
             self._depth_frozen.pop(k)                  # mano perdida: no reutilizar una profundidad vieja
+        if self.tracker is not None and not scripted:
+            real = {k: v for k, v in tips_px.items() if not (k == m["hand"] and mouse_overlay_active(m))}
+            self._entry_px = self.shaft.update(raw, real)
+        else:
+            self._entry_px = {}
+        self._stage("eje_vastago")
         tools = {}
         for hand, px in tips_px.items():
             o, d = pixel_ray(px, self.K, R, tv)
@@ -471,8 +558,11 @@ class Sim3D:
         self._adapt()
         self._stage("tejido_paso")
         r0 = time.perf_counter()
-        draw_tools = [{"pos": tl["pos"] + (np.array([0, 0, self.c["grasp"]["lift_m"]]) if hand in self.tissue.grab else 0),
-                       "axis": self.tool_axis(hand, tl["pos"]), "jaw": tl["jaw"], "cautery": tl["cautery"]} for hand, tl in tools.items()]
+        draw_tools = []
+        for hand, tl in tools.items():
+            pos = tl["pos"] + (np.array([0, 0, self.c["grasp"]["lift_m"]]) if hand in self.tissue.grab else 0)
+            ax, L = self._tool_geom(hand, pos, R, tv)
+            draw_tools.append({"pos": pos, "axis": ax, "len": L, "jaw": tl["jaw"], "cautery": tl["cautery"]})
         out = self.renderer.render(raw, self.K, R, tv, now, draw_tools, self.opacity)
         if self.mirror:   # espejo: practicar el lado contralateral (la anatomia del JSON es la pared DERECHA)
             out = np.ascontiguousarray(out[:, ::-1])
@@ -585,6 +675,7 @@ class Sim3D:
             rp = getattr(self.tracker, "roll", {}).get(hand) if self.tracker is not None else None   # proxy visual (flag roll_proxy)
             lines.append(f"{hand}: {tl['jaw'] or '?'}{' + ENERGÍA' if tl['cautery'] else ''}" + (" · AGARRANDO" if hand in T.grab else "")
                          + ("" if rp is None else f" · giro≈{rp:.0f}°")
+                         + self._axis_hud(hand)
                          + self._collar_hud(hand))
         if worst and not hasattr(T, "hud_lines"):
             lines.append(f"{'PELIGRO' if worst[0] == 2 else 'Cerca'}: {worst[1]} a {worst[2] * 1000:.1f} mm")
@@ -689,7 +780,10 @@ class Sim3D:
                "hoja_aruco": {"reproyeccion_px": r1(reg.reproj), "max_reproyeccion_px": r1(getattr(reg, "max_reproj", None)),
                               "giro_deg": r1(getattr(reg, "rotation_deg", None)), "aviso": getattr(reg, "warning", None),
                               "poses_aceptadas": getattr(reg, "accepted", 0), "poses_rechazadas": getattr(reg, "rejected", 0),
-                              "reproyeccion_rechazada_px": r1(getattr(reg, "last_rejected_reproj", None))},
+                              "reproyeccion_rechazada_px": r1(getattr(reg, "last_rejected_reproj", None)),
+                              "min_marcadores": getattr(reg, "min_markers", None),
+                              "frames_pose_retenida": getattr(reg, "held_frames", 0)},
+               "eje_vastago": self.shaft.report(),
                "profundidad": dict(self.depth_cfg),
                "collar": {"activado": self.collar is not None, "estado": {k: dict(v) for k, v in self.collar_status.items()}},
                "raton": {"activado": bool(self.mouse.get("enabled", True)), "mano": self.mouse.get("hand"),
@@ -707,7 +801,8 @@ class Sim3D:
             out["frames_tracking"] = self._track_frames
         if self.grasp is not None:
             out["pinzas"] = {**self.grasp.report(), "umbrales": {k: [round(a, 4), round(b, 4)] for k, (a, b) in
-                                                                   ((h, self.grasp.thresholds(h)) for h in (self.tracker.markers if self.tracker else {}))}}
+                                                                   ((h, self.grasp.thresholds(h)) for h in (self.tracker.markers if self.tracker else {}))},
+                             "mordazas_diag": self.jaw_report()}
         return out
 
 
@@ -1077,7 +1172,7 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
             if getattr(sim.tissue, "t", 0) > 10: save_report(sim)      # cada intento queda en progreso.csv
             sim.tissue.reset(); sim.t_start = None; sim.hint_i = 0
             sim.port_hits = 0; sim.port_conflict_s = 0.0; sim._port_in = False; sim._port_last_hit = -1e9; sim.port_min_mm = None
-            sim.frame_ms.clear(); sim.render_ms.clear(); sim._track_frames = 0; sim._track_hits = {}; sim.stage_ms.clear(); sim._mouse_frames = 0
+            sim.frame_ms.clear(); sim.render_ms.clear(); sim._track_frames = 0; sim._track_hits = {}; sim.stage_ms.clear(); sim._mouse_frames = 0; sim._jaw_diag = {}
             if sim.grasp is not None: sim.grasp.reset()
         elif kc == ord('s'):
             p = os.path.join("screenshots", datetime.now().strftime("py3d_%Y%m%d_%H%M%S_%f.png")); private_png(p, out); print("Captura:", p)

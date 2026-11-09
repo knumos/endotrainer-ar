@@ -9,6 +9,7 @@ camera:
   backend: auto         # auto (Windows: dshow->msmf, macOS: avfoundation, Linux: v4l2) | dshow | msmf | v4l2 | avfoundation | any
   max_failures: 15
   fourcc: MJPG          # 1.3.21: MJPG da 30 fps a 1280x720 en USB 2.0 (YUY2 suele dar 5-10); "" = formato del driver
+                        # 1.3.22: se pide otra vez tras fijar el tamano (DirectShow lo reinicia); el informe dice si quedo aplicado
   threaded: true        # 3D: captura en un hilo (la lectura se solapa con el render); false = como antes
   buffersize: 1         # cola minima del driver: siempre el frame mas reciente
   reopen_interval_s: 2.0
@@ -43,9 +44,14 @@ tracking:
     ids: {izquierda: [4, 5, 6, 7], derecha: [8, 9, 10, 11]}   # nunca 0-3 (hoja del suelo)
     marker_mm: 3        # lado impreso; comprobar con regla al 100 %
     diameter_mm: 5      # directamente sobre el vastago de 5 mm (circunferencia 15.7 mm)
+  shaft:                # 3D, 1.3.22, SOLO VISUAL: el vastago virtual sigue a la pinza real (borde por el que entra en la imagen)
+    enabled: true       # false = vastagos hacia los trocares virtuales fijos, como 1.3.21
+    polarity: auto      # dark (vastago negro) | bright (metalico) | auto
   markers:              # HSV OpenCV (H 0-179). Calibra en vivo con k + clic sobre el marcador
     izquierda: {lower: [80, 120, 80], upper: [100, 255, 255], label: "Izq.", color: mano_izq}   # cian
     derecha: {lower: [45, 120, 80], upper: [75, 255, 255], label: "Der.", color: mano_der}     # verde
+aruco:                  # 3D, hoja del suelo (IDs 0-3)
+  min_markers: 3        # 1.3.22: con menos marcadores vistos se conserva la ultima pose buena (2 = como 1.3.21)
 mouse:
   hand: izquierda       # arrastrar con el raton simula esta punta
   # 3D: con camara + pinzas fisicas SIEMPRE arranca apagado (u lo enciende; en el HUD aparece AVISO: el RATON controla la pinza...). enabled solo cuenta con --test o sin tracking.

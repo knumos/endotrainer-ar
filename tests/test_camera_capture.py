@@ -76,6 +76,52 @@ class CameraCapture(unittest.TestCase):
         self.assertEqual(st["props"].get(cv2.CAP_PROP_BUFFERSIZE), 1)
         self.assertEqual(fourcc_str(cv2.VideoWriter_fourcc(*"MJPG")), "MJPG"); self.assertIsNone(fourcc_str(0))
 
+    def test_fourcc_set_again_after_size_and_fps(self):
+        """1.3.22: DirectShow reinicia el FOURCC al cambiar el tamano (se pedia MJPG y llegaba YUY2 a 4,5 fps)."""
+        import cv2
+        cap, st = fake_capture()
+        with patch("endotrainer.core.camera.cv2.VideoCapture", return_value=cap):
+            cam = Camera(width=32, height=24, fps=30, backend="any", fourcc="MJPG"); cam.release()
+        props = [c.args[0] for c in cap.set.call_args_list]
+        fourcc_at = [i for i, p in enumerate(props) if p == cv2.CAP_PROP_FOURCC]
+        self.assertEqual(len(fourcc_at), 2)
+        self.assertLess(fourcc_at[0], props.index(cv2.CAP_PROP_FRAME_WIDTH))          # antes del tamano (como 1.3.21)
+        for p in (cv2.CAP_PROP_FRAME_WIDTH, cv2.CAP_PROP_FRAME_HEIGHT, cv2.CAP_PROP_FPS):
+            self.assertGreater(fourcc_at[1], props.index(p))                          # y otra vez despues
+        chk = cam.info()["fourcc_tras_tamano"]
+        self.assertEqual(chk["pedido"], "MJPG"); self.assertTrue(chk["aplicado"]); self.assertEqual(chk["tras_tamano"], "MJPG")
+
+    def test_driver_resets_fourcc_on_size_recorded(self):
+        """Driver que vuelve a YUY2 al fijar el tamano y luego acepta MJPG: queda aplicado gracias al 2o intento;
+        driver que nunca lo acepta: aplicado = False y formato real YUY2 en el informe."""
+        import cv2
+        yuy2 = cv2.VideoWriter_fourcc(*"YUY2")
+        for accept_second, expect in ((True, True), (False, False)):
+            cap, st = fake_capture(); st["props"][cv2.CAP_PROP_FOURCC] = yuy2; n = {"fourcc": 0}
+            def setp(p, v, st=st, n=n, accept_second=accept_second):
+                if p == cv2.CAP_PROP_FOURCC:
+                    n["fourcc"] += 1
+                    if n["fourcc"] >= 2 and not accept_second:
+                        return False
+                    st["props"][p] = v
+                elif p in (cv2.CAP_PROP_FRAME_WIDTH, cv2.CAP_PROP_FRAME_HEIGHT):
+                    st["props"][p] = v; st["props"][cv2.CAP_PROP_FOURCC] = yuy2      # reinicio DirectShow
+                else:
+                    st["props"][p] = v
+                return True
+            cap.set.side_effect = setp
+            with patch("endotrainer.core.camera.cv2.VideoCapture", return_value=cap):
+                cam = Camera(width=32, height=24, fps=30, backend="any", fourcc="MJPG"); cam.release()
+            chk = cam.info()["fourcc_tras_tamano"]
+            self.assertEqual(chk["aplicado"], expect, chk); self.assertEqual(chk["antes_del_tamano"], "MJPG")
+            self.assertEqual(cam.info()["formato"], "MJPG" if expect else "YUY2")
+
+    def test_no_fourcc_requested_no_check(self):
+        cap, st = fake_capture()
+        with patch("endotrainer.core.camera.cv2.VideoCapture", return_value=cap):
+            cam = Camera(width=32, height=24, backend="any"); cam.release()
+        self.assertIsNone(cam.info()["fourcc_tras_tamano"])
+
 
 if __name__ == "__main__":
     unittest.main()

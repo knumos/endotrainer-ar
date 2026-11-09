@@ -1,5 +1,5 @@
 {
- "version": "1.3.21",
+ "version": "1.3.22",
  "_nota": "Fuente UNICA de contenido compartido (Python + Web). Coordenadas normalizadas: origen centro, 1.0 = media altura (360 px a 1280x720), y hacia abajo. Contenido clinico APROXIMADO, pendiente de revision.",
  "reference": {
   "width": 1280,
@@ -2191,7 +2191,8 @@
     150,
     100
    ],
-   "_nota": "centros de los marcadores en las esquinas de un rectangulo de sheet_mm; el campo quirurgico se centra en la hoja"
+   "min_markers": 3,
+   "_nota": "centros de los marcadores en las esquinas de un rectangulo de sheet_mm; el campo quirurgico se centra en la hoja. min_markers (1.3.22): con menos marcadores vistos se conserva la ultima pose buena (2 = como 1.3.21 con 2 marcadores; config.yaml aruco.min_markers lo cambia)"
   },
   "camera": {
    "hfov_deg": 70,
