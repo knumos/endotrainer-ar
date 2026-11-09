@@ -25,6 +25,19 @@ def sheet_object_points(cfg):
     return out
 
 
+MAX_REPROJ_PX = 8.0          # APROXIMADO: con la hoja bien pegada la reproyeccion es ~0.5-2 px; IDs cambiados de esquina dan >100 px
+ROTATION_WARN_DEG = 45.0     # el eje x del campo (trocar izq. -> der.) debe verse de izquierda a derecha en la imagen
+
+
+def sheet_rotation_deg(rvec, tvec, K, centre):
+    """Angulo (grados, -180..180) con el que se ve en la imagen el eje +x del campo en su centro. 0 = hoja bien orientada
+    (ID 0 arriba-izq. ... 3 abajo-izq. vistos desde la camara del cirujano); +-180 = hoja girada media vuelta."""
+    pts = np.array([centre, centre + (0.02, 0.0, 0.0)], np.float64)
+    pr, _ = cv2.projectPoints(pts, rvec, tvec, K, None)
+    d = pr.reshape(-1, 2)[1] - pr.reshape(-1, 2)[0]
+    return float(math.degrees(math.atan2(-d[1], d[0])))
+
+
 class ArucoRegistrar:
     def __init__(self, cfg, K, dist, smoothing=0.6, hold_frames=10):
         a = cfg["aruco"]
@@ -35,7 +48,10 @@ class ArucoRegistrar:
         self.obj = sheet_object_points(cfg)
         self.K, self.dist = K, dist
         self.k, self.hold = smoothing, hold_frames
+        self.max_reproj = float(a.get("max_reproj_px", MAX_REPROJ_PX))
+        W, H = cfg["field_m"]; self._centre = np.array([W / 2, H / 2, 0.0])
         self.rvec = self.tvec = None; self.lost = 999; self.n_seen = 0; self.reproj = None
+        self.warning = None; self.rotation_deg = None; self.rejected = 0; self.accepted = 0; self.last_rejected_reproj = None
 
     def update(self, frame):
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
@@ -53,7 +69,17 @@ class ArucoRegistrar:
                 ok, r, t = cv2.solvePnP(O, I, self.K, self.dist, flags=flag)
                 if ok:
                     pr, _ = cv2.projectPoints(O, r, t, self.K, self.dist)
-                    self.reproj = float(np.sqrt(((pr.reshape(-1, 2) - I) ** 2).sum(1).mean()))
+                    rep = float(np.sqrt(((pr.reshape(-1, 2) - I) ** 2).sum(1).mean()))
+                    if rep > self.max_reproj:
+                        # IDs en esquinas equivocadas (o hoja doblada): pose incoherente -> se descarta y se conserva la anterior
+                        self.rejected += 1; self.last_rejected_reproj = rep
+                        self.warning = f"Hoja ArUco mal colocada: IDs en esquinas equivocadas ({rep:.0f} px > {self.max_reproj:.0f} px)"
+                        self.lost += 1
+                        return self.rvec is not None
+                    self.reproj = rep; self.accepted += 1
+                    self.rotation_deg = sheet_rotation_deg(r, t, self.K, self._centre)
+                    self.warning = (None if abs(self.rotation_deg) <= ROTATION_WARN_DEG else
+                                    f"Hoja ArUco girada ~{abs(round(self.rotation_deg / 90.0)) * 90:.0f}°: ID 0 arriba-izq., 1 arriba-der., 2 abajo-der., 3 abajo-izq. (vista de la cámara)")
                     if self.rvec is None or self.lost > self.hold:
                         self.rvec, self.tvec = r, t
                     else:
@@ -63,6 +89,8 @@ class ArucoRegistrar:
                     self.lost = 0
                     return True
         self.lost += 1
+        if self.n_seen == 0:
+            self.warning = None          # sin marcadores de la hoja no hay nada que avisar sobre su colocacion
         return self.ok()
 
     def ok(self):

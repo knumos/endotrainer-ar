@@ -230,10 +230,20 @@ class Sim3D:
 
     def pose(self, frame):
         if self.mode != "virtual" and self.reg.update(frame):
-            self.last_pose_src = f"AR ArUco ({self.reg.n_seen}/4, {self.reg.reproj or 0:.1f} px)"
+            self.last_pose_src = f"AR ArUco ({self.reg.n_seen}/4, {self.reg.reproj or 0:.1f} px)" + (" · AVISO hoja" if self.reg.warning else "")
+            self._warn_sheet()
             return self.reg.pose()
+        self._warn_sheet()
         self.last_pose_src = "Laparoscopio virtual 30°"
         return self.scope.pose()
+
+    def _warn_sheet(self):
+        """Aviso de consola una vez por cambio (el HUD lo muestra en cada frame)."""
+        w = getattr(self.reg, "warning", None)
+        if w != getattr(self, "_sheet_warned", None):
+            self._sheet_warned = w
+            if w:
+                print("[aviso]", w)
 
     def tool_axis(self, hand, p):
         tro = np.asarray(self.c["virtual_scope"]["trocars_tools"].get(hand, [0.05, -0.06, 0.11]))
@@ -422,6 +432,8 @@ class Sim3D:
                          + (f" · {hand[:3]} ArUco {self._collar[hand]['id']}" if hand in self._collar else ""))
         if worst and not hasattr(T, "hud_lines"):
             lines.append(f"{'PELIGRO' if worst[0] == 2 else 'Cerca'}: {worst[1]} a {worst[2] * 1000:.1f} mm")
+        if self.mode != "virtual" and getattr(self.reg, "warning", None):
+            lines.append("AVISO: " + self.reg.warning)
         if self.c.get("aviso_hud"):                # aviso fijo sin malla 3D (TAMIS: pared anterior fuera del campo, R11.4)
             lines.append(self.c["aviso_hud"])
         if not self.mouse.get("enabled", True):
