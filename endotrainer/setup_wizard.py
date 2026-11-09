@@ -14,19 +14,43 @@ DONE_FLAG = ".primer_uso_ok"
 TARGETS = [("izquierda", "punta IZQUIERDA (cinta CIAN)"), ("derecha", "punta DERECHA (cinta VERDE)"), ("hilo", "HILO de sutura")]
 
 
-def hsv_range_from_samples(frame, clicks, k=6, dh=8, ds=50, dv=60):
-    """Rango HSV (OpenCV, H 0-179) que cubre todos los clics: mediana de cada parche +- margen."""
+CLICK_MAX_HUE_DEV = 12     # un clic con tono a > 12 unidades de la mediana de los clics no es la misma cinta
+
+
+def sample_hsv(frame, x, y, k=6):
+    """Mediana HSV del parche alrededor del clic EN EL FRAME QUE SE VEIA AL HACER CLIC (o None)."""
     hsv = cv2.cvtColor(frame if frame.ndim == 3 else cv2.cvtColor(frame, cv2.COLOR_GRAY2BGR), cv2.COLOR_BGR2HSV)
-    meds = []
-    for x, y in clicks:
-        p = hsv[max(0, y - k):y + k + 1, max(0, x - k):x + k + 1].reshape(-1, 3)
-        if len(p):
-            meds.append(np.median(p, 0))
-    if not meds:
-        return None
-    m = np.array(meds); lo, hi = m.min(0), m.max(0)
-    return {"lower": [int(max(0, lo[0] - dh)), int(max(30, lo[1] - ds)), int(max(30, lo[2] - dv))],
-            "upper": [int(min(179, hi[0] + dh)), 255, 255]}
+    p = hsv[max(0, y - k):y + k + 1, max(0, x - k):x + k + 1].reshape(-1, 3)
+    return np.median(p, 0) if len(p) else None
+
+
+def range_from_hsv_samples(samples, dh=8, ds=50, dv=60):
+    """(rango, descartados). Se descartan muestras sin color (S < SAT_MIN: blanco/gris/piel palida) y las de tono
+    lejano a la mediana (clic fuera de la cinta). Antes (<= 1.3.20) se unia el min/max de TODOS los clics: un clic en el
+    borde daba H 0-99 y la mano detectaba el fondo (caso real 9 nov 2026: H 0-91, S>=30 en las dos manos)."""
+    from endotrainer.tracking.color_marker import SAT_MIN, HUE_MAX_SPAN
+    m = np.array([s for s in samples if s is not None], float).reshape(-1, 3)
+    if not len(m):
+        return None, 0
+    col = m[m[:, 1] >= SAT_MIN]
+    if not len(col):
+        return None, len(m)
+    D = np.abs(col[:, 0][:, None] - col[:, 0][None, :]); D = np.minimum(D, 180 - D)   # H es circular (rojo 0/179)
+    votes = (D <= CLICK_MAX_HUE_DEV).sum(1)
+    best = max(range(len(col)), key=lambda i: (votes[i], col[i, 1]))     # tono con mas clics cerca; empate: mas saturado
+    hmed = float(col[best, 0])
+    keep = col[D[best] <= CLICK_MAX_HUE_DEV]
+    lo, hi = keep.min(0), keep.max(0)
+    span = hi[0] - lo[0] + 2 * dh
+    if span > HUE_MAX_SPAN:                  # no deberia pasar tras el filtro; por si acaso se recorta a la mediana
+        lo[0] = hi[0] = hmed; dh = HUE_MAX_SPAN // 2
+    return ({"lower": [int(max(0, lo[0] - dh)), int(max(SAT_MIN, lo[1] - ds)), int(max(30, lo[2] - dv))],
+             "upper": [int(min(179, hi[0] + dh)), 255, 255]}, len(m) - len(keep))
+
+
+def hsv_range_from_samples(frame, clicks, k=6, dh=8, ds=50, dv=60):
+    """Rango HSV (OpenCV, H 0-179) de los clics sobre ESTE frame (compatibilidad); ver range_from_hsv_samples."""
+    return range_from_hsv_samples([sample_hsv(frame, x, y, k) for x, y in clicks], dh, ds, dv)[0]
 
 
 def mask_of(frame, rng):
@@ -100,7 +124,7 @@ class Wizard:
         self.cfg = cfg or {}
         self.stage = "camera" if len(self.cams) > 1 else "markers"
         self.camera = self.cams[0][0] if self.cams else None
-        self.ti = 0; self.clicks = []; self.res = {"camera": self.camera, "markers": {}, "thread": None, "aruco_ok": False}
+        self.ti = 0; self.clicks = []; self.samples = []; self.error = None; self.res = {"camera": self.camera, "markers": {}, "thread": None, "aruco_ok": False}
         self.thread_color = (self.cfg.get("suture") or {}).get("color") or shared.data()["suture"].get("color", "violeta")
         self.last = None; self.aruco_n = 0; self.done = False; self.cancel = False
         a = shared.data()["sim3d_gpu"]["aruco"]
@@ -109,11 +133,26 @@ class Wizard:
 
     # ------------------------------------------------------------- entrada
     def click(self, x, y):
-        if self.stage == "markers":
-            self.clicks.append((int(x), int(y)))
+        # la muestra se toma YA, en el frame que se esta viendo (antes se media al pulsar ENTER sobre el frame de ese
+        # momento: si la pinza se habia movido, se calibraba el fondo)
+        if self.stage == "markers" and self.last is not None:
+            self.clicks.append((int(x), int(y))); self.samples.append(sample_hsv(self.last, int(x), int(y)))
 
     def current_range(self):
-        return hsv_range_from_samples(self.last, self.clicks) if self.last is not None and self.clicks else None
+        return range_from_hsv_samples(self.samples)[0] if self.samples else None
+
+    def range_check(self, name, rng, frame=None):
+        """None si el rango vale; si no, motivo (se muestra y ENTER no lo acepta)."""
+        from endotrainer.tracking.color_marker import hsv_problems, MASK_MAX_FRAC
+        others = {k: v for k, v in self.res["markers"].items() if k != name} if name != "hilo" else {}
+        why = hsv_problems({name: rng, **others}).get(name)
+        if why:
+            return "; ".join(why)
+        if frame is not None:
+            frac = float((mask_of(frame, rng) > 0).mean())
+            if frac >= MASK_MAX_FRAC:
+                return f"marca el {100 * frac:.0f} % de la imagen (fondo incluido)"
+        return None
 
     def key(self, k):
         if k in (27, ord('q')):
@@ -126,17 +165,22 @@ class Wizard:
         elif self.stage == "markers":
             name = TARGETS[self.ti][0]
             if k == 8:                                     # retroceso: borra clics
-                self.clicks = []
+                self.clicks = []; self.samples = []; self.error = None
             elif name == "hilo" and k == ord('n'):
                 cols = list(shared.data()["suture"]["colors"]); self.thread_color = cols[(cols.index(self.thread_color) + 1) % len(cols)] if self.thread_color in cols else cols[0]
             elif k in (13, 32):                            # ENTER acepta / ESPACIO salta (mantiene el valor actual)
                 rng = self.current_range() if k == 13 else None
+                if k == 13 and self.samples and rng is None:
+                    self.error = "los clics no tienen color (fondo blanco/gris): haz clic SOBRE la cinta"; return
                 if rng:
+                    bad = self.range_check(name, rng, self.last)
+                    if bad:
+                        self.error = f"Rango no válido: {bad}. RETROCESO y clic solo sobre la cinta"; return
                     if name == "hilo":
                         self.res["thread"] = (self.thread_color, rng)
                     else:
                         self.res["markers"][name] = rng
-                self.clicks = []; self.ti += 1
+                self.clicks = []; self.samples = []; self.error = None; self.ti += 1
                 if self.ti >= len(TARGETS):
                     self.stage = "aruco"
         elif self.stage == "aruco":
@@ -157,7 +201,7 @@ class Wizard:
             rng = self.current_range()
             lines = [f"Paso 2/4 · Colores ({self.ti + 1}/3): {desc}" + (f" · color {self.thread_color.upper()} (n = cambiar)" if name == "hilo" else ""),
                      "Pon la cinta en el centro de la imagen, con la luz del endotrainer encendida.",
-                     "Haz CLIC sobre la cinta (3-5 clics en zonas distintas, también en sombra).",
+                     "Haz CLIC justo en el centro de la cinta, con la pinza QUIETA (2-4 clics; nunca en el borde ni en el fondo).",
                      "ENTER = aceptar · RETROCESO = borrar clics · ESPACIO = saltar (deja el valor actual) · q = salir"]
             if rng:
                 m = mask_of(frame, rng); area, c = largest_blob(m)
@@ -165,9 +209,15 @@ class Wizard:
                 if c:
                     cv2.circle(out, c, 14, (255, 255, 255), 2)
                 frac = float((m > 0).mean())
-                ok = area >= 80 and frac < 0.08
-                lines.append(f"Detectado: {area} px · clics {len(self.clicks)} · " + ("BIEN: solo la cinta se ve en magenta" if ok else
-                             ("Demasiado: el fondo también se marca → menos clics o más luz" if frac >= 0.08 else "Poco: añade clics sobre la cinta")))
+                from endotrainer.tracking.color_marker import MASK_MAX_FRAC
+                ok = area >= 80 and frac < MASK_MAX_FRAC
+                n_out = range_from_hsv_samples(self.samples)[1]
+                lines.append(f"H {rng['lower'][0]}-{rng['upper'][0]} S≥{rng['lower'][1]} · detectado: {area} px · clics {len(self.clicks)}"
+                             + (f" ({n_out} descartados)" if n_out else "") + " · "
+                             + ("BIEN: solo la cinta se ve en magenta" if ok else
+                                ("Demasiado: el fondo también se marca → RETROCESO y clic solo en la cinta" if frac >= MASK_MAX_FRAC else "Poco: añade clics sobre la cinta")))
+            if self.error:
+                lines.append("✗ " + self.error)
             for p in self.clicks:
                 cv2.drawMarker(out, p, (255, 255, 255), cv2.MARKER_CROSS, 14, 2)
             return _text(out, lines)

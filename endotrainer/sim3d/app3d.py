@@ -246,7 +246,14 @@ class Sim3D:
         from endotrainer.tracking.color_marker import ColorMarkerTracker, tracker_kwargs
         from endotrainer.tracking.color_marker import grasp_cfg as norm_grasp_cfg
         from endotrainer.core.grasp import GraspMonitor
+        from endotrainer.tracking.color_marker import sanitize_markers
         t = tracking_cfg or {}
+        self.markers_cfg = {k: {"lower": list(map(int, v["lower"])), "upper": list(map(int, v["upper"]))} for k, v in (markers or {}).items()}
+        # rangos imposibles (H 0-91, S>=30...) -> fabrica + aviso (caso real 9 nov 2026); config.yaml no se toca
+        markers, self.color_warnings = sanitize_markers(markers or {})
+        for w_ in self.color_warnings:
+            print("[aviso color]", w_)
+        self._mask_hist = {}; self.color_live_warn = {}
         self.tracker = ColorMarkerTracker(markers, t.get("min_area", 80), t.get("trail_len", 40), t.get("smoothing", 0.5), t.get("hold_frames", 5),
                                           one_euro=t.get("one_euro"), **tracker_kwargs(t))
         # base compartida -> umbrales adimensionales si jaw_scale_norm -> config local de la maquina (mismo merge que la app 2D)
@@ -269,6 +276,15 @@ class Sim3D:
         self._warn_sheet()
         self.last_pose_src = "Laparoscopio virtual 30°"
         return self.scope.pose()
+
+    def _color_sanity(self):
+        """Fraccion de la imagen que marca cada color (mediana de 30 frames): > MASK_MAX_FRAC = fondo/piel, no cinta."""
+        from endotrainer.tracking.color_marker import MASK_MAX_FRAC
+        for k, f in getattr(self.tracker, "mask_frac", {}).items():
+            h = self._mask_hist.setdefault(k, deque(maxlen=30)); h.append(f)
+            med = float(np.median(h))
+            self.color_live_warn[k] = (f"color {k} marca el {100 * med:.0f} % de la imagen (fondo/piel, no la cinta): recalibra con --setup"
+                                       if len(h) >= 10 and med > MASK_MAX_FRAC else None)
 
     def _collar_reliable(self, seen, tips):
         """Ventana de COLLAR_WINDOW frames por mano con la pinza a la vista: se ignora el collar si su lado medio es
@@ -377,6 +393,7 @@ class Sim3D:
             self._track_frames += 1
             for k, v in tips.items():
                 self._track_hits[k] = self._track_hits.get(k, 0) + (v is not None)
+            self._color_sanity()
             openings = {k: (None if tips.get(k) is None else self.tracker.opening_units(self.tracker.opening.get(k), hu)) for k in tips}
             self.grasp.update(openings, tips, [], None, now)
             for k, p in tips.items():
@@ -547,6 +564,11 @@ class Sim3D:
             lines.append("AVISO: " + self.size_warning)
         if self.mode != "virtual" and getattr(self.reg, "warning", None):
             lines.append("AVISO: " + self.reg.warning)
+        for w_ in getattr(self, "color_warnings", []):
+            lines.append("AVISO: " + w_)
+        for w_ in getattr(self, "color_live_warn", {}).values():
+            if w_:
+                lines.append("AVISO: " + w_)
         if self.c.get("aviso_hud"):                # aviso fijo sin malla 3D (TAMIS: pared anterior fuera del campo, R11.4)
             lines.append(self.c["aviso_hud"])
         if not self.mouse.get("enabled", True):
@@ -596,6 +618,9 @@ class Sim3D:
                             for k, v in getattr(self, "loop_ms", {}).items() if len(v)}}
         if self.tracker is not None:
             out["hsv"] = {k: {"lower": list(map(int, v["lower"])), "upper": list(map(int, v["upper"]))} for k, v in self.tracker.markers.items()}
+            out["hsv_config"] = getattr(self, "markers_cfg", None)
+            out["hsv_avisos"] = list(getattr(self, "color_warnings", [])) + [w for w in getattr(self, "color_live_warn", {}).values() if w]
+            out["mascara_pct"] = {k: round(100.0 * float(np.median(h)), 2) for k, h in getattr(self, "_mask_hist", {}).items() if len(h)}
             n = max(1, self._track_frames)
             out["deteccion_color_pct"] = {k: round(100.0 * self._track_hits.get(k, 0) / n, 1) for k in self.tracker.markers}
             out["frames_tracking"] = self._track_frames

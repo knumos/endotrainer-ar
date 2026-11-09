@@ -49,8 +49,9 @@ Doble clic en `run3d_windows.bat`. La primera vez se abre solo; después puedes 
 1. **Cámara:** si hay varias, verás sus miniaturas. Pulsa el **número** de la cámara del endotrainer.
 2. **Colores** (3 pantallas: punta izquierda **cian**, punta derecha **verde**, **hilo**):
    - Pon la cinta o el hilo en el centro de la imagen.
-   - Haz **3-5 clics** sobre la cinta, en zonas con luz y en zonas con sombra.
-   - Lo detectado se ve en **magenta**. Debe cubrir la cinta y **nada más**. El mensaje te dice si está *BIEN*, si es *Poco* (añade clics) o si es *Demasiado* (borra con RETROCESO y haz menos clics).
+   - Deja la pinza **quieta** y haz **2-4 clics en el centro** de la cinta (nunca en el borde ni en el fondo). Cada clic se mide en el momento.
+   - Arriba ves el rango `H a-b S≥c`: para una cinta la ventana H debe ser estrecha (≤ 40). Si un clic cae fuera de la cinta se descarta y se indica.
+   - Lo detectado se ve en **magenta**. Debe cubrir la cinta y **nada más**. El mensaje te dice si está *BIEN*, si es *Poco* (añade clics) o si es *Demasiado* (borra con RETROCESO y haz clic solo en la cinta). Si el rango no vale (marca el fondo, ventana H > 40, S < 50 o se solapa con la otra pinza), ENTER no lo acepta y explica por qué.
    - **ENTER** acepta y **ESPACIO** salta ese color (se queda el valor de fábrica).
    - En la pantalla del hilo, **n** cambia entre violeta y naranja.
 3. **Hoja ArUco:** debe aparecer **4/4 ✓**. Si no, revisa la luz y los reflejos y que las 4 esquinas estén visibles. Sin hoja el simulador funciona igual con el **laparoscopio virtual**.

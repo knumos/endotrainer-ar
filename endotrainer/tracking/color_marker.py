@@ -16,6 +16,57 @@ from endotrainer import shared
 DEFAULT_MARKERS = {k: dict(v) for k, v in shared.data()["markers_default"].items()}
 
 
+# Sanidad de rangos HSV (v1.3.21). Caso real 9 nov 2026: el asistente guardo izquierda H 0-91 S>=30 y derecha
+# H 0-91 S>=30 (clics fuera de la cinta / muestreados en un frame posterior): las dos manos detectaban fondo/piel el
+# 100 % del tiempo. Una cinta de un color ocupa <= ~25 unidades de H; con margenes, mas de 40 no es una cinta.
+HUE_MAX_SPAN = 40
+SAT_MIN = 50            # S minima por debajo de esto entran blancos, grises y piel
+MASK_MAX_FRAC = 0.05    # si un color marca > 5 % de la imagen no es la cinta de una mordaza
+
+
+def hsv_problems(markers):
+    """{mano: [motivos]} de rangos imposibles para una cinta (ventana H > HUE_MAX_SPAN, S minima < SAT_MIN,
+    lower > upper) y solapes de H entre manos (> 5 unidades: las dos manos verian el mismo blob)."""
+    out = {}
+    for k, r in markers.items():
+        lo, hi = list(r["lower"]), list(r["upper"]); why = []
+        if any(l > u for l, u in zip(lo, hi)):
+            why.append(f"rango invertido {lo}-{hi}")
+        elif hi[0] - lo[0] > HUE_MAX_SPAN:
+            why.append(f"ventana de tono H {lo[0]}-{hi[0]} ({hi[0] - lo[0]} > {HUE_MAX_SPAN})")
+        if lo[1] < SAT_MIN:
+            why.append(f"saturacion minima S>={lo[1]} (< {SAT_MIN}: entra fondo/piel)")
+        if why:
+            out[k] = why
+    ks = list(markers)
+    for i in range(len(ks)):
+        for j in range(i + 1, len(ks)):
+            a, b = markers[ks[i]], markers[ks[j]]
+            ov = min(a["upper"][0], b["upper"][0]) - max(a["lower"][0], b["lower"][0])
+            if ov > 5:
+                for k, o in ((ks[i], ks[j]), (ks[j], ks[i])):
+                    out.setdefault(k, []).append(f"tono solapado con {o} ({ov} unidades de H)")
+    return out
+
+
+def sanitize_markers(markers, defaults=None):
+    """(markers, avisos). Un rango imposible (ventana H, S minima o invertido) se sustituye por el de fabrica de esa
+    mano (config.yaml no se modifica) y se avisa; un solape entre manos solo se avisa."""
+    defaults = DEFAULT_MARKERS if defaults is None else defaults
+    out = {k: dict(v) for k, v in markers.items()}; warns = []
+    for k, why in hsv_problems(out).items():
+        fatal = [w for w in why if not w.startswith("tono solapado")]
+        d = defaults.get(k)
+        if fatal and d is not None:
+            bad = f"H {out[k]['lower'][0]}-{out[k]['upper'][0]} S>={out[k]['lower'][1]}"
+            out[k]["lower"], out[k]["upper"] = list(d["lower"]), list(d["upper"])
+            warns.append(f"Color {k}: rango {bad} no valido ({'; '.join(fatal)}) -> se usa el de fabrica "
+                         f"H {d['lower'][0]}-{d['upper'][0]}. Recalibra con --setup")
+    for k, why in hsv_problems(out).items():
+        warns += [f"Color {k}: {w}. Recalibra con --setup" for w in why]
+    return out, warns
+
+
 def hsv_from_sample(frame, x, y, k=7, dh=10, ds=70, dv=70):
     hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
     patch = hsv[max(0, y - k):y + k + 1, max(0, x - k):x + k + 1].reshape(-1, 3)
@@ -39,6 +90,8 @@ class ColorMarkerTracker(InstrumentTracker):
         self.area_total = {k: None for k in self.markers}  # area (px) de las DOS marcas (o del blob fusionado al cerrar) o None
         self._total = None
         self.lost = {k: 0 for k in self.markers}
+        self.mask_frac = {k: 0.0 for k in self.markers}   # fraccion de la imagen que marca cada color (sanidad)
+        self.blobs = {k: [] for k in self.markers}        # [(area, (x, y), (x, y, w, h))] de los 3 mayores (depuracion d)
         self.roll = {k: None for k in self.markers}      # grados (proxy visual) o None
         self._ang = None
 
@@ -49,15 +102,23 @@ class ColorMarkerTracker(InstrumentTracker):
         self.markers[name].update(hsv_from_sample(frame, x, y))
         return self.markers[name]
 
-    def _detect(self, hsv, r, second_ratio=0.25, max_jaw_px=None):
+    def _detect(self, hsv, r, second_ratio=0.25, max_jaw_px=None, name=None):
         """Blob mayor del color; si hay un segundo blob cercano (otra mordaza) devuelve el punto medio y la apertura (px).
         Un solo blob = mordazas juntas (apertura 0) o marcador unico."""
         mask = cv2.inRange(hsv, np.array(r["lower"]), np.array(r["upper"]))
         mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
-        cnts, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        cnts = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[-2]   # 3.x devolvia 3 valores
+        if name is not None:
+            self.mask_frac[name] = cv2.countNonZero(mask) / float(mask.size)
+            self.blobs[name] = []
         if not cnts:
             return None
         blobs = sorted(((cv2.contourArea(c), c) for c in cnts), key=lambda b: -b[0])
+        if name is not None:
+            for a_, c_ in blobs[:3]:
+                m_ = cv2.moments(c_)
+                if m_["m00"] > 0:
+                    self.blobs[name].append((float(a_), (m_["m10"] / m_["m00"], m_["m01"] / m_["m00"]), cv2.boundingRect(c_)))
         a, c = blobs[0]
         if a < self.min_area:
             return None
@@ -91,7 +152,7 @@ class ColorMarkerTracker(InstrumentTracker):
         hsv = cv2.cvtColor(cv2.GaussianBlur(frame, (5, 5), 0), cv2.COLOR_BGR2HSV)
         dets = []
         for name, r in self.markers.items():
-            d = self._detect(hsv, r, second_ratio, max_jaw_px)
+            d = self._detect(hsv, r, second_ratio, max_jaw_px, name)
             prev = self.state[name]
             if d is None:
                 self.lost[name] += 1

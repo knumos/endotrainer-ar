@@ -18,7 +18,7 @@ from endotrainer.core.grasp import GraspMonitor, CLOSED, OPEN
 from endotrainer.core.session import Session
 from endotrainer.overlays import build_modes
 from endotrainer.tracking import ColorMarkerTracker
-from endotrainer.tracking.color_marker import DEFAULT_MARKERS, grasp_cfg, tracker_kwargs
+from endotrainer.tracking.color_marker import DEFAULT_MARKERS, grasp_cfg, tracker_kwargs, sanitize_markers
 
 WINDOW = "Endotrainer AR - Anastomosis / LND / TAMIS / VATS"
 KEYS_MODE = {ord(str(i)): i for i in range(7)}
@@ -41,6 +41,9 @@ class State:
         self.horizon_lock, self.bevel_offset = bool(o.get("horizon_lock", False)), float(o.get("bevel_offset", shared.data()["optic"]["bevel_offset"]))
         t = cfg.get("tracking", {})
         self.markers = {k: {**DEFAULT_MARKERS.get(k, {}), **v} for k, v in (t.get("markers") or DEFAULT_MARKERS).items()}
+        self.markers, self.color_warnings = sanitize_markers(self.markers)   # 1.3.21: rango imposible -> fabrica + aviso
+        for w_ in self.color_warnings:
+            print("[aviso color]", w_)
         self.make_tracker = lambda: ColorMarkerTracker(self.markers, t.get("min_area", 80), t.get("trail_len", 40),
                                                        t.get("smoothing", 0.5), t.get("hold_frames", 5), **tracker_kwargs(t))
         self.tracker = self.make_tracker() if t.get("enabled", True) else None
@@ -49,7 +52,7 @@ class State:
         self.alerts = AlertManager(cfg.get("alerts", {}))
         self.grasp = GraspMonitor(grasp_cfg({**shared.data()["grasp"], **cfg.get("grasp", {})}, t))
         self.mouse_jaw_closed = False       # tecla g: cierra/abre la pinza simulada con el raton
-        self.jaw_cal, self.jaw_cal_closed, self.msg = None, None, ""
+        self.jaw_cal, self.jaw_cal_closed, self.msg = None, None, ("AVISO: " + self.color_warnings[0]) if self.color_warnings else ""
         sc = {**shared.data()["suture"], **cfg.get("suture", {})}
         self.thread = ThreadDetector(sc)
         self.suture = SutureMonitor(sc, self.modes[1].n_steps() if 1 in self.modes else 8)
