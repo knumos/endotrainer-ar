@@ -218,6 +218,8 @@ def _grab_thumbs(indices, backend_name="auto"):
 
 def run_wizard(config_path="config.yaml", camera=None):
     from endotrainer.core.camera import Camera
+    from endotrainer.localcfg import ensure_config
+    ensure_config(config_path)        # parte de la plantilla completa, no de un config vacio
     cfg = {}
     if os.path.exists(config_path):
         with open(config_path, encoding="utf-8") as f:

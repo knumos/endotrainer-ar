@@ -1,3 +1,6 @@
+# Plantilla de configuracion local (v1.3.20+). La primera ejecucion la copia a config.yaml si no existe;
+# las actualizaciones (zip) ya NO sobrescriben tu config.yaml (colores calibrados, camara, umbrales de pinza).
+config_version: 2      # 2 = esquema 1.3.20: tracking.depth/collar 'enabled' se respetan; sin esta linea se ignoran (off)
 camera:
   index: 0              # cambia a 1, 2... si no detecta tu camara USB
   width: 1280

@@ -61,7 +61,7 @@ class DepthGraspRegression(unittest.TestCase):
         from endotrainer.sim3d.ar import pixel_ray
         from endotrainer.tracking.color_marker import DEFAULT_MARKERS
         root = Path(__file__).resolve().parents[1]
-        cfg = yaml.safe_load(((root / "config.yaml") if (root / "config.yaml").exists() else (root / "config.yaml.example")).read_text(encoding="utf-8"))
+        cfg = yaml.safe_load((root / "config.yaml.example").read_text(encoding="utf-8"))
         cfg = copy.deepcopy(cfg); t = cfg["tracking"]
         if depth_enabled is not None:
             t["depth"]["enabled"] = depth_enabled

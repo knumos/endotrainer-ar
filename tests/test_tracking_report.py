@@ -21,7 +21,7 @@ class TrackingReport(unittest.TestCase):
             sim.frame(img, i / 30)
         rep = json.loads(json.dumps(sim.report(), default=float))
         tr = rep["tracking"]
-        self.assertEqual(tr["camara"], {"configurada": [640, 360], "real": [640, 360], "coincide": True})
+        self.assertEqual(tr["camara"], {"configurada": [640, 360], "real": [640, 360], "coincide": True, "aviso": None})
         self.assertEqual(tr["hsv"]["izquierda"]["lower"], list(DEFAULT_MARKERS["izquierda"]["lower"]))
         self.assertEqual(tr["deteccion_color_pct"]["izquierda"], 100.0)
         self.assertEqual(tr["deteccion_color_pct"]["derecha"], 0.0)
@@ -30,6 +30,16 @@ class TrackingReport(unittest.TestCase):
         for k in ("reproyeccion_px", "giro_deg", "aviso", "poses_rechazadas"):
             self.assertIn(k, tr["hoja_aruco"])
         summarize(rep)    # el resumen pedagogico no se rompe con la seccion nueva
+
+
+    def test_camera_size_mismatch_warns_and_rescales(self):
+        """La camara entrega otra resolucion que config.yaml: aviso en HUD/informe y frame reescalado a w x h."""
+        from endotrainer.sim3d.app3d import Sim3D
+        sim = Sim3D(640, 360, "test", "cpu", {}, procedure="pelvis", verbose=False)
+        out = sim.frame(np.full((480, 640, 3), 90, np.uint8), 0.0)
+        self.assertEqual(out.shape[:2], (360, 640))
+        tr = sim.report()["tracking"]["camara"]
+        self.assertEqual(tr["real"], [640, 480]); self.assertFalse(tr["coincide"]); self.assertIn("640x480", tr["aviso"])
 
 
 if __name__ == "__main__":

@@ -10,11 +10,8 @@ ap.add_argument("--camera", type=int)
 ap.add_argument("--test", action="store_true")
 ap.add_argument("--render-all", metavar="DIR")
 a = ap.parse_args()
-import os
-cfg = {}
-if os.path.exists(a.config):
-    with open(a.config, encoding="utf-8") as f:
-        cfg = yaml.safe_load(f) or {}
+from endotrainer.localcfg import load_config   # crea config.yaml desde la plantilla si falta
+cfg = load_config(a.config)
 
 if a.render_all:
     c = cfg.get("camera", {}); render_all(a.render_all, c.get("width", 1280), c.get("height", 720), cfg); sys.exit(0)

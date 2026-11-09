@@ -44,7 +44,7 @@ class Collar(unittest.TestCase):
             collar_cfg(self.cfg["aruco"], {"ids": {"izquierda": [3, 4]}})
 
     def test_direct_shaft_defaults(self):
-        config = yaml.safe_load((Path(__file__).resolve().parents[1] / "config.yaml").read_text())
+        config = yaml.safe_load((Path(__file__).resolve().parents[1] / "config.yaml.example").read_text(encoding="utf-8"))
         local = config["tracking"]["collar"]
         for c in (COLLAR_DEFAULT, collar_cfg(), local, collar_cfg(self.cfg["aruco"], local)):
             self.assertEqual(c["marker_mm"], 3)
@@ -132,7 +132,7 @@ class CollarReliability(unittest.TestCase):
         self.assertEqual(out["izquierda"]["id"], 5); self.assertTrue(sim.collar_status["izquierda"]["fiable"])
 
     def test_defaults_off(self):
-        config = yaml.safe_load((Path(__file__).resolve().parents[1] / ("config.yaml" if (Path(__file__).resolve().parents[1] / "config.yaml").exists() else "config.yaml.example")).read_text(encoding="utf-8"))
+        config = yaml.safe_load((Path(__file__).resolve().parents[1] / "config.yaml.example").read_text(encoding="utf-8"))
         self.assertFalse(config["tracking"]["collar"]["enabled"])
         self.assertFalse(config["tracking"]["depth"]["enabled"])
 

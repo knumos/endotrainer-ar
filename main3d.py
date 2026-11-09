@@ -26,10 +26,8 @@ ap.add_argument("--selftest", action="store_true", help="autodiagnostico complet
 ap.add_argument("--setup", action="store_true", help="asistente de primer uso: camara, colores, hoja ArUco")
 ap.add_argument("--no-fallback", action="store_true", help="no pasar a la version 2D si el 3D falla")
 a = ap.parse_args()
-cfg = {}
-if os.path.exists(a.config):
-    with open(a.config, encoding="utf-8") as f:
-        cfg = yaml.safe_load(f) or {}
+from endotrainer.localcfg import load_config   # noqa: E402  (crea config.yaml desde la plantilla si falta)
+cfg = load_config(a.config)
 
 
 def fallback_2d(err):

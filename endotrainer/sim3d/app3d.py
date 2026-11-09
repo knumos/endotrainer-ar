@@ -313,6 +313,16 @@ class Sim3D:
         if self.t_start is None:
             self.t_start = now
         self.frame_size = (int(raw.shape[1]), int(raw.shape[0]))     # resolucion REAL de la camara (informe)
+        if self.frame_size != (self.w, self.h):
+            # la camara no entrega la resolucion de config.yaml: K, tracker y ArUco esperan w x h -> se reescala
+            # (antes solo el fondo se reescalaba y el overlay quedaba desplazado/escalado respecto a las pinzas)
+            self.size_warning = (f"Cámara {self.frame_size[0]}x{self.frame_size[1]} ≠ config {self.w}x{self.h}: "
+                                 f"pon camera.width/height = {self.frame_size[0]}/{self.frame_size[1]} en config.yaml")
+            if not getattr(self, "_size_warned", False):
+                self._size_warned = True; print("[aviso]", self.size_warning)
+            raw = cv2.resize(raw, (self.w, self.h), interpolation=cv2.INTER_AREA)
+        else:
+            self.size_warning = None
         R, tv = self.pose(raw)
         scripted = bool(tips_px or tips_3d)
         tips_px = dict(tips_px or {}); jaws = dict(jaws or {}); cautery = dict(cautery or {})
@@ -488,6 +498,8 @@ class Sim3D:
                          + self._collar_hud(hand))
         if worst and not hasattr(T, "hud_lines"):
             lines.append(f"{'PELIGRO' if worst[0] == 2 else 'Cerca'}: {worst[1]} a {worst[2] * 1000:.1f} mm")
+        if getattr(self, "size_warning", None):
+            lines.append("AVISO: " + self.size_warning)
         if self.mode != "virtual" and getattr(self.reg, "warning", None):
             lines.append("AVISO: " + self.reg.warning)
         if self.c.get("aviso_hud"):                # aviso fijo sin malla 3D (TAMIS: pared anterior fuera del campo, R11.4)
@@ -525,7 +537,8 @@ class Sim3D:
         reg = self.reg; r1 = lambda v: None if v is None else round(float(v), 1)
         out = {"modo": self.mode, "espejo": bool(self.mirror),
                "camara": {"configurada": [self.w, self.h], "real": None if self.frame_size is None else list(self.frame_size),
-                          "coincide": None if self.frame_size is None else tuple(self.frame_size) == (self.w, self.h)},
+                          "coincide": None if self.frame_size is None else tuple(self.frame_size) == (self.w, self.h),
+                          "aviso": getattr(self, "size_warning", None)},
                "hoja_aruco": {"reproyeccion_px": r1(reg.reproj), "max_reproyeccion_px": r1(getattr(reg, "max_reproj", None)),
                               "giro_deg": r1(getattr(reg, "rotation_deg", None)), "aviso": getattr(reg, "warning", None),
                               "poses_aceptadas": getattr(reg, "accepted", 0), "poses_rechazadas": getattr(reg, "rejected", 0),

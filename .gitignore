@@ -10,4 +10,5 @@ sessions/
 preset_medido.json
 informes/
 config.yaml.bak*
+config.yaml
 .primer_uso_ok

@@ -23,11 +23,11 @@ def jaws(scale=1.0, sep=40, ang=0.0, r2=None, w=640, h=480):
 
 class TestFlagOff(unittest.TestCase):
     def test_defaults_off_and_identical(self):
-        kw = tracker_kwargs(yaml.safe_load(open("config.yaml")).get("tracking"))
+        kw = tracker_kwargs(yaml.safe_load(open("config.yaml.example", encoding="utf-8")).get("tracking"))
         self.assertEqual(kw["scale_norm"], False); self.assertEqual(kw["roll_proxy"], False)
         base = shared.data()["grasp"]
         self.assertIs(grasp_cfg(base, {}), base)
-        st = State(yaml.safe_load(open("config.yaml")))
+        st = State(yaml.safe_load(open("config.yaml.example", encoding="utf-8")))
         self.assertEqual(st.grasp.thresholds("izquierda"), (base["close_threshold"], base["open_threshold"]))
         self.assertFalse(st.tracker.scale_norm)
 
@@ -63,7 +63,7 @@ class TestFlagOn(unittest.TestCase):
         t.update(jaws(1.5, sep=8)); self.assertLess(t.opening["izquierda"], c)   # blobs fundidos -> 0
 
     def test_jaw_calibration_still_works(self):
-        cfg = yaml.safe_load(open("config.yaml")); cfg["tracking"]["jaw_scale_norm"] = True
+        cfg = yaml.safe_load(open("config.yaml.example", encoding="utf-8")); cfg["tracking"]["jaw_scale_norm"] = True
         st = State(cfg); self.assertTrue(st.tracker.scale_norm)
         jaw_calibration_step(st); st.openings = {"izquierda": 0.0, "derecha": None}
         jaw_calibration_step(st); st.openings = {"izquierda": 3.0, "derecha": None}
