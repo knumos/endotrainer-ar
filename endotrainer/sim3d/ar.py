@@ -221,10 +221,12 @@ class CollarTracker:
             rep = float(np.sqrt(((pr.reshape(-1, 2) - I) ** 2).sum(1).mean()))
             R, _ = cv2.Rodrigues(r); t = t.ravel()
             frontal = float(-R[:, 2] @ (t / np.linalg.norm(t)))     # 1 = de cara a la optica
-            # eje del vastago: detras del marcador, a un radio en la direccion de su normal
-            centre = t + R[:, 2] * (self.c["diameter_mm"] / 2000.0)
+            # eje del vastago: DETRAS del marcador (lejos de la optica), a un radio. La normal z del marcador apunta a la
+            # camara (frontal = -z . t > 0), asi que se resta (hasta 1.3.19 se sumaba: eje 2*r mas cerca de la optica)
+            centre = t - R[:, 2] * (self.c["diameter_mm"] / 2000.0)
+            side = float(np.mean(np.linalg.norm(I - np.roll(I, -1, axis=0), axis=1)))
             cand = {"id": int(i), "px": tuple(I.mean(0)), "dist_m": float(np.linalg.norm(centre)), "tvec": centre,
-                    "frontal": frontal, "reproj": rep}
+                    "frontal": frontal, "reproj": rep, "side_px": side}
             best = out.get(h)
             if best is None or (round(frontal, 2), -rep) > (round(best["frontal"], 2), -best["reproj"]):
                 out[h] = cand

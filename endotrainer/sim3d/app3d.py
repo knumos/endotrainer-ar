@@ -4,6 +4,7 @@ import json, math, os, time
 from datetime import datetime
 import numpy as np
 import cv2
+from collections import deque
 
 from endotrainer import shared, __version__
 from . import backend
@@ -11,6 +12,10 @@ from .ar import ArucoRegistrar, CollarTracker, VirtualScope, intrinsics, pixel_r
 
 WINDOW = "Endotrainer 3D (GPU)"
 OPEN, CLOSED = "ABIERTA", "CERRADA"
+COLLAR_MIN_SIDE_PX = 20.0   # APROXIMADO: por debajo el ID de 4x4 bits es intermitente o falso
+COLLAR_MIN_RATE = 0.5       # fraccion minima de frames con el collar detectado
+COLLAR_WINDOW = 30          # frames (~1 s) de la ventana por mano
+COLLAR_MIN_FRAMES = 10
 
 
 def cfg3d():
@@ -203,8 +208,9 @@ class Sim3D:
                           "snap_mm": float(dc.get("snap_mm", 4.0))}
         self._areas = {}; self._depth_frozen = {}
         cc = (local_cfg.get("tracking") or {}).get("collar") or {}
-        self.collar = CollarTracker(self.c, self.K, self.dist, {k: v for k, v in cc.items() if k != "enabled"}) if cc.get("enabled", True) else None
-        self._collar = {}
+        # collar ArUco OPCIONAL (off por defecto desde 1.3.20): solo diagnostico (HUD/informe); nunca mueve la punta
+        self.collar = CollarTracker(self.c, self.K, self.dist, {k: v for k, v in cc.items() if k != "enabled"}) if cc.get("enabled", False) else None
+        self._collar = {}; self._collar_hist = {}; self.collar_status = {}
         self.hud = HUD(); self.show_help = True
         self.frame_ms = []; self.render_ms = []; self.t_start = None; self.last_pose_src = "virtual"
         self._slow = self._fast = 0
@@ -236,6 +242,36 @@ class Sim3D:
         self._warn_sheet()
         self.last_pose_src = "Laparoscopio virtual 30°"
         return self.scope.pose()
+
+    def _collar_reliable(self, seen, tips):
+        """Ventana de COLLAR_WINDOW frames por mano con la pinza a la vista: se ignora el collar si su lado medio es
+        < COLLAR_MIN_SIDE_PX o se detecta en < COLLAR_MIN_RATE de los frames (3 mm a 15-25 cm: 11-18 px, intermitente)."""
+        if self.collar is None:
+            self.collar_status = {}
+            return {}
+        out = {}
+        for hand in self.collar.c["ids"]:
+            if tips.get(hand) is None and hand not in seen:
+                continue
+            h = self._collar_hist.setdefault(hand, deque(maxlen=COLLAR_WINDOW))
+            cs = seen.get(hand); h.append(None if cs is None else cs.get("side_px", 0.0))
+            sides = [v for v in h if v is not None]
+            rate = len(sides) / len(h); side = float(np.median(sides)) if sides else 0.0
+            usable = len(h) >= COLLAR_MIN_FRAMES and rate >= COLLAR_MIN_RATE and side >= COLLAR_MIN_SIDE_PX
+            note = None if usable else (f"lado {side:.0f} px < {COLLAR_MIN_SIDE_PX:.0f}" if sides and side < COLLAR_MIN_SIDE_PX
+                                        else f"detección {100 * rate:.0f}% < {100 * COLLAR_MIN_RATE:.0f}%")
+            self.collar_status[hand] = {"deteccion_pct": round(100 * rate), "lado_px": round(side, 1), "fiable": usable, "nota": note}
+            if usable and cs is not None:
+                out[hand] = cs
+        return out
+
+    def _collar_hud(self, hand):
+        st = self.collar_status.get(hand)
+        if self.collar is None or st is None:
+            return ""
+        if hand in self._collar:
+            return f" · collar ID {self._collar[hand]['id']} ({st['lado_px']:.0f} px)"
+        return " · collar ignorado (" + (st["nota"] or "no visto") + ")"
 
     def _tip_depth(self, hand):
         """Profundidad monocular APROXIMADA de la punta (m) o None (= superficie). Usa el area de las dos marcas /2
@@ -284,10 +320,7 @@ class Sim3D:
             tips = self.tracker.tips(dets)
             # area de las DOS marcas (abierta) o del blob fusionado (cerrada): no salta al cerrar; None = posicion retenida
             self._areas = {k: getattr(self.tracker, "area_total", {}).get(k) for k in tips}
-            self._collar = self.collar_seen(raw)
-            for k, cs in self._collar.items():
-                if tips.get(k) is None:
-                    tips[k] = cs["px"]                 # marcador de color oculto (giro): posicion del collar
+            self._collar = self._collar_reliable(self.collar_seen(raw), tips)
             openings = {k: (None if tips.get(k) is None else self.tracker.opening_units(self.tracker.opening.get(k), hu)) for k in tips}
             self.grasp.update(openings, tips, [], None, now)
             for k, p in tips.items():
@@ -320,9 +353,7 @@ class Sim3D:
             else:
                 p = self.tissue.surface_point(o, d)
                 mouse_hand = hand == m["hand"] and mouse_overlay_active(m)
-                if not scripted and not mouse_hand and hand in self._collar:
-                    p = depth_point(o, d, self._collar[hand]["dist_m"], p, self.depth_cfg["snap_mm"] / 1000.0)   # pose ArUco del collar
-                elif self.depth_cfg["enabled"] and not scripted and not mouse_hand:
+                if self.depth_cfg["enabled"] and not scripted and not mouse_hand:
                     p = depth_point(o, d, self._tip_depth(hand), p, self.depth_cfg["snap_mm"] / 1000.0)
             if p is None:
                 continue
@@ -449,7 +480,7 @@ class Sim3D:
             rp = getattr(self.tracker, "roll", {}).get(hand) if self.tracker is not None else None   # proxy visual (flag roll_proxy)
             lines.append(f"{hand}: {tl['jaw'] or '?'}{' + ENERGÍA' if tl['cautery'] else ''}" + (" · AGARRANDO" if hand in T.grab else "")
                          + ("" if rp is None else f" · giro≈{rp:.0f}°")
-                         + (f" · {hand[:3]} ArUco {self._collar[hand]['id']}" if hand in self._collar else ""))
+                         + self._collar_hud(hand))
         if worst and not hasattr(T, "hud_lines"):
             lines.append(f"{'PELIGRO' if worst[0] == 2 else 'Cerca'}: {worst[1]} a {worst[2] * 1000:.1f} mm")
         if self.mode != "virtual" and getattr(self.reg, "warning", None):
