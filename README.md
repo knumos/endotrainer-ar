@@ -160,6 +160,21 @@ Verde = trayectoria / zona segura · Amarillo = objetivos (puntos, estaciones, m
 La anatomia es **esquematica y aproximada** (posiciones, trayectos y grosores elegidos para la practica en box-trainer, no anatomia real ni a escala). Revisar (1.3.0): estaciones JES y JSCCR, variabilidad de la cólica derecha, holgura tráquea/recurrente, trayecto del conducto torácico, nivel de ligadura de la VMI, nervios hipogástricos. Revisar: relaciones de ureter / vasos iliacos / nervio obturador en el modo pelvico y el 6; posiciones de AP, bronquio, recurrente y frenico en VATS; arco no-go de pared anterior en TAMIS; textos de los pasos.
 
 ## Changelog
+### 1.3.20 (seguimiento de pinzas: correcciones tras la prueba del 9 nov 2026)
+- **Hoja ArUco del suelo:** si los IDs 0-3 están en esquinas equivocadas, la pose se descarta (reproyección > 8 px) y se conserva la última buena; HUD `AVISO: Hoja ArUco mal colocada`. Si la hoja entera está girada, `AVISO: Hoja ArUco girada ~180°` (los instrumentos virtuales salían del lado contrario: la pinza "derecha" seguía a la izquierda).
+- **Profundidad por tamaño desactivada por defecto** (`tracking.depth.enabled: false`): la punta vuelve a apoyarse en el tejido como en 1.3.13 y puede agarrar. Antes, al cerrar, las dos cintas se fusionaban, el área se duplicaba y la punta saltaba 2-4 cm hacia la óptica justo al cerrar. Si se activa: área de las dos marcas y profundidad congelada al cerrar.
+- **Collar ArUco opcional y desactivado:** ya no sustituye la punta por su posición en el vástago ni fija la profundidad (dejaba la punta delante del tejido). Solo diagnóstico en HUD/informe; `collar ignorado` si el lado < 20 px o detección < 50 %. Corregido el signo del eje del vástago (estaba 5 mm hacia la óptica).
+- **XPBD:** cuando una ranura cambia de mano (se pierde una pinza) ya no se interpola desde la punta de la otra; no se barre el tejido entre pinzas (regresión de 1.3.19 [01]).
+- **Informe de sesión:** nueva sección `tracking` (resolución real de la cámara, hoja ArUco, pinzas, rangos HSV, % de detección por color, profundidad y collar).
+- **Configuración:** el zip trae `config.yaml.example` y nunca `config.yaml`; la primera ejecución lo crea. Un `config.yaml` anterior conserva colores, cámara y umbrales, pero su `depth/collar enabled: true` de fábrica se ignora (off). Aviso si la cámara no entrega `camera.width x height` (se reescala).
+- Sin cambios en anatomía, puntuación, `hold_frames`, histéresis 0,035/0,06, antirrebote 80 ms ni retención 300 ms. Web sin cambios de lógica (no usa IDs ArUco, profundidad, collar ni ranuras XPBD).
+- **Qué revisar al montar:**
+  - Hoja del suelo vista desde la cámara: ID 0 arriba-izquierda, 1 arriba-derecha, 2 abajo-derecha, 3 abajo-izquierda; sin avisos en el HUD.
+  - Cinta de color en las caras INTERNAS de las mordazas (al cerrar se tocan y forman un solo blob); en las caras externas una pinza cerrada se lee como abierta.
+  - Repetir la calibración de colores (`--setup`, o `k` en la versión 2D) y de mordazas (`j` en la versión 2D; copia los umbrales a `config.yaml` → `grasp`).
+  - El collar ArUco ya no es necesario; puede quitarse.
+  - Si el HUD avisa de resolución distinta, poner en `config.yaml` la que indica.
+
 ### 1.3.19 (integración de revisión)
 - Corrige reentrada de pinzas y ranuras XPBD, fugas GPU/WebGL, homografía/cámara, reinicios y paridad web; cachea posiciones y optimiza HSV. Añade regresiones sin cambiar anatomía, collar ni fórmulas de puntuación.
 ### 1.3.18 (collar ArUco directo al vástago)
