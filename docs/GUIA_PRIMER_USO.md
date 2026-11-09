@@ -55,6 +55,8 @@ Doble clic en `run3d_windows.bat`. La primera vez se abre solo; después puedes 
    - **ENTER** acepta y **ESPACIO** salta ese color (se queda el valor de fábrica).
    - En la pantalla del hilo, **n** cambia entre violeta y naranja.
 3. **Hoja ArUco:** debe aparecer **4/4 ✓**. Si no, revisa la luz y los reflejos y que las 4 esquinas estén visibles. Sin hoja el simulador funciona igual con el **laparoscopio virtual**.
+**Comprobar los colores en el 3D (1.3.21):** pulsa **d**. Arriba a la derecha aparece la imagen de la cámara con cada color detectado teñido y el área de cada blob; debajo, por pinza: rango H, % de la imagen que marca (debe ser < 1 %), número de blobs (2 con la pinza abierta, 1 cerrada), apertura y estado. Abre y cierra cada pinza: la apertura debe pasar por encima de 0,060 (ABIERTA) y por debajo de 0,035 (CERRADA). Si sale `AVISO: Color …` en el HUD, repite `--setup`. Pulsa **s** para guardar la captura en `screenshots/` y envíala junto con el JSON de `sessions/`.
+
 4. **Resumen:** pulsa **ENTER** para guardar en `config.yaml`. La configuración anterior queda en `config.yaml.bak`. Desde 1.3.20 el zip trae `config.yaml.example` y nunca `config.yaml`: al actualizar descomprimiendo encima, tu configuración se conserva.
 
 Después se ejecuta solo un **diagnóstico** (`--check`), que mide los FPS y **elige la calidad 3D** (ultra, alta, media o baja) para tu equipo. La calidad elegida se guarda en `preset_medido.json`.
