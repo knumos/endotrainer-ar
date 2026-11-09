@@ -156,6 +156,9 @@ class XPBDSolver:
             self._predict(h, g, damp, a)
             self._solve(h * h)
             self._collide_update(h, a)
+        # CUDA/Vulkan lanzan kernels asincronos: sin sync, sim_ms solo medía el lanzamiento y la calidad adaptativa
+        # (_adapt) no veia el coste real en GPU. Las posiciones se leen justo despues (render), asi que no se pierde solape.
+        ti.sync()
 
     def positions(self):
         return self.x.to_numpy()
