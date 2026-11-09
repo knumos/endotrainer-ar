@@ -36,6 +36,8 @@ class ColorMarkerTracker(InstrumentTracker):
         self.reset_metrics()
         self.state = {k: None for k in self.markers}
         self.opening = {k: None for k in self.markers}   # apertura de mordazas (px de pantalla) o None
+        self.area_total = {k: None for k in self.markers}  # area (px) de las DOS marcas (o del blob fusionado al cerrar) o None
+        self._total = None
         self.lost = {k: 0 for k in self.markers}
         self.roll = {k: None for k in self.markers}      # grados (proxy visual) o None
         self._ang = None
@@ -61,7 +63,7 @@ class ColorMarkerTracker(InstrumentTracker):
             return None
         m = cv2.moments(c)
         x, y = m["m10"] / m["m00"], m["m01"] / m["m00"]
-        opening = 0.0; self._ang = None
+        opening = 0.0; self._ang = None; self._total = a
         for a2, c2 in blobs[1:3]:
             if a2 < max(self.min_area * 0.5, second_ratio * a) or a2 <= 0:
                 break
@@ -75,6 +77,7 @@ class ColorMarkerTracker(InstrumentTracker):
                 if self.scale_norm:
                     d = d / math.sqrt((a + a2) / 2)
                 x, y, opening = (x + x2) / 2, (y + y2) / 2, d
+                self._total = a + a2
                 break
         return x, y, a, opening
 
@@ -92,6 +95,7 @@ class ColorMarkerTracker(InstrumentTracker):
             prev = self.state[name]
             if d is None:
                 self.lost[name] += 1
+                self.area_total[name] = None
                 if prev is not None and self.lost[name] <= self.hold:
                     dets.append(TipDetection(name, int(prev[0]), int(prev[1]), 0.5, 0))
                 else:
@@ -101,6 +105,7 @@ class ColorMarkerTracker(InstrumentTracker):
                 continue
             self.lost[name] = 0
             x, y, a, op = d
+            self.area_total[name] = self._total
             if self.one_euro is not None:
                 import time as _t
                 x, y, op = self._filt(name, x, y, op, _t.perf_counter() if now is None else now)

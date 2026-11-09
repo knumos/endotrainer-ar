@@ -201,7 +201,7 @@ class Sim3D:
         dc = (local_cfg.get("tracking") or {}).get("depth") or {}
         self.depth_cfg = {"enabled": bool(dc.get("enabled", False)), "marker_mm": float(dc.get("marker_mm", 10.0)),
                           "snap_mm": float(dc.get("snap_mm", 4.0))}
-        self._areas = {}
+        self._areas = {}; self._depth_frozen = {}
         cc = (local_cfg.get("tracking") or {}).get("collar") or {}
         self.collar = CollarTracker(self.c, self.K, self.dist, {k: v for k, v in cc.items() if k != "enabled"}) if cc.get("enabled", True) else None
         self._collar = {}
@@ -237,6 +237,24 @@ class Sim3D:
         self.last_pose_src = "Laparoscopio virtual 30°"
         return self.scope.pose()
 
+    def _tip_depth(self, hand):
+        """Profundidad monocular APROXIMADA de la punta (m) o None (= superficie). Usa el area de las dos marcas /2
+        (tracking.depth.marker_mm = diametro de UNA marca) y se congela mientras la pinza cierra o esta cerrada:
+        al cerrar, la profundidad es la del ultimo frame abierto (antes el blob fusionado acercaba la punta 2-4 cm)."""
+        g = self.grasp
+        closing = g is not None and (g.state.get(hand) == CLOSED or hand in getattr(g, "_pending", {}))
+        if closing and hand in self._depth_frozen:
+            return self._depth_frozen[hand]
+        a = self._areas.get(hand)
+        z = depth_from_area(None if not a else a / 2.0, float(self.K[0, 0]), self.depth_cfg["marker_mm"])
+        if closing:
+            return z
+        if z is None:
+            self._depth_frozen.pop(hand, None)
+        else:
+            self._depth_frozen[hand] = z
+        return z
+
     def _warn_sheet(self):
         """Aviso de consola una vez por cambio (el HUD lo muestra en cada frame)."""
         w = getattr(self.reg, "warning", None)
@@ -264,7 +282,8 @@ class Sim3D:
             hu = self.h / 2
             dets = self.tracker.update(raw, shared.data()["grasp"]["max_jaw_distance"] * hu, shared.data()["grasp"]["second_blob_min_ratio"])
             tips = self.tracker.tips(dets)
-            self._areas = {dt_.name: dt_.area for dt_ in dets}   # area 0 = posicion retenida (sin tamano fiable)
+            # area de las DOS marcas (abierta) o del blob fusionado (cerrada): no salta al cerrar; None = posicion retenida
+            self._areas = {k: getattr(self.tracker, "area_total", {}).get(k) for k in tips}
             self._collar = self.collar_seen(raw)
             for k, cs in self._collar.items():
                 if tips.get(k) is None:
@@ -284,6 +303,8 @@ class Sim3D:
             tips_px[m["hand"]] = display_to_source(mpx, self.w, self.h, self.c["render"]["fisheye_k"])
             jaws[m["hand"]] = CLOSED if m["closed"] else OPEN
             cautery[m["hand"]] = m["cautery"] or now < self.pedal_until
+        for k in [k for k in self._depth_frozen if k not in tips_px]:
+            self._depth_frozen.pop(k)                  # mano perdida: no reutilizar una profundidad vieja
         tools = {}
         for hand, px in tips_px.items():
             o, d = pixel_ray(px, self.K, R, tv)
@@ -302,8 +323,7 @@ class Sim3D:
                 if not scripted and not mouse_hand and hand in self._collar:
                     p = depth_point(o, d, self._collar[hand]["dist_m"], p, self.depth_cfg["snap_mm"] / 1000.0)   # pose ArUco del collar
                 elif self.depth_cfg["enabled"] and not scripted and not mouse_hand:
-                    z = depth_from_area(self._areas.get(hand), float(self.K[0, 0]), self.depth_cfg["marker_mm"])
-                    p = depth_point(o, d, z, p, self.depth_cfg["snap_mm"] / 1000.0)
+                    p = depth_point(o, d, self._tip_depth(hand), p, self.depth_cfg["snap_mm"] / 1000.0)
             if p is None:
                 continue
             if hand == m["hand"] and m["px"] is not None:

@@ -29,8 +29,8 @@ tracking:
   roll_proxy: false     # opcional, solo visual: angulo de la linea entre mordazas (aprox. del giro del vastago)
   trail_len: 40
   depth:                # 3D, APROXIMADO: profundidad monocular por tamano aparente del marcador (no estereo)
-    enabled: true       # false = punta siempre apoyada en el tejido (1.3.13)
-    marker_mm: 10       # diametro real (mm) de una marca de color; mas grande en imagen = mas cerca de la optica
+    enabled: false      # false (por defecto desde 1.3.20) = punta siempre apoyada en el tejido, como 1.3.13
+    marker_mm: 10       # diametro equivalente (mm) de UNA marca de color; se usa el area de las dos /2; se congela al cerrar
     snap_mm: 4          # a menos de esto del tejido (o detras) la punta toca la superficie y puede agarrar
   collar:               # 3D, APROXIMADO: collar ArUco 360 en cada pinza (docs/imprimir/collar_pinzas_aruco.pdf)
     enabled: true       # si no se ve ningun ID del collar: color + profundidad por tamano (1.3.14)
