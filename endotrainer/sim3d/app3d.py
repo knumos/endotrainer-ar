@@ -124,7 +124,7 @@ def measure_preset(active, procedure="pelvis", target_fps=30, frames=45, path=PR
     target_ms = 1000.0 / target_fps; res = []
     for name in PRESET_LADDER[start:]:
         try:
-            b = bench(name, active, frames=frames, procedure=procedure); ms = b["frame_ms"]
+            b = bench(name, active, frames=frames, procedure=procedure, tools=True); ms = b["frame_ms"]
         except Exception as e:      # noqa
             log(f"  preset {name}: ERROR {e!r}"[:200]); ms = None
         res.append((name, ms))
@@ -1070,16 +1070,26 @@ def run_demo_anastomosis(outdir, w=1280, h=720, preset="auto", backend_name=None
     return sim, rep, shots
 
 
-def bench(preset="auto", backend_name=None, frames=180, w=1280, h=720, procedure="pelvis", warmup=10):
+def _bench_tool(i, w, h):
+    """Punta sintetica (una mano): circulo lento por el campo y pinza cerrada 1 s de cada 3 s (como tools/perf_bench)."""
+    t = i / 60; ph = t * 0.6
+    px = (w * 0.42 + 0.12 * w * math.cos(ph), h * 0.5 + 0.12 * h * math.sin(ph))
+    return {"izquierda": px}, {"izquierda": CLOSED if t % 3.0 < 1.0 else OPEN}
+
+
+def bench(preset="auto", backend_name=None, frames=180, w=1280, h=720, procedure="pelvis", warmup=10, tools=False):
+    """tools=True: con una pinza sintetica (raycast, agarre, desgarro y diseccion cuentan, como en uso real).
+    Sin pinza el frame no incluye esa parte CPU, que escala con la malla, y el preset medido quedaba optimista."""
     sim = Sim3D(w, h, preset, backend_name, verbose=False, procedure=procedure)
     sim.max_sub = sim.tissue.substeps   # sin adaptacion durante la medida
     sim._adapt = lambda: None
     R0, t0 = sim.scope.pose(); raw = synthetic_box_frame(sim, R0, t0, w, h)
+    fr = (lambda i: sim.frame(raw, i / 60, *_bench_tool(i, w, h))) if tools else (lambda i: sim.frame(raw, i / 60))
     for i in range(warmup):                 # compilacion JIT de kernels / shaders fuera de la medida
-        sim.frame(raw, i / 60)
+        fr(i)
     sim.frame_ms.clear(); sim.render_ms.clear(); sim.tissue.sim_ms.clear()
     for i in range(warmup, warmup + frames):
-        sim.frame(raw, i / 60)
+        fr(i)
     r = sim.report(); d = r[report_key(procedure)]
     return {"backend": sim.active, "preset": sim.preset, "tets": d["tets"], "subpasos": d["subpasos"],
             "sim_ms": d["sim_ms_medio"], "sim_p95": d["sim_ms_p95"], "render_ms": r["render_ms_medio"],
