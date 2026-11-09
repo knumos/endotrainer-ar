@@ -76,12 +76,37 @@ def cached_preset(active, path=PRESET_CACHE):
     return None
 
 
+# GPU NVIDIA con poca VRAM (p. ej. GTX 1050 2 GB de portatil): en auto no pasar de este preset. APROXIMADO (criterio de
+# rendimiento, no medido en esa GPU): con CUDA la tabla daba 'ultra' (107k tets, 24 subpasos) y la parte CPU (raycast,
+# normales, desgarro) escala con la malla. --preset explicito lo ignora.
+LOW_VRAM_MIB = 4096
+LOW_VRAM_MAX_PRESET = "media"
+
+
+def nvidia_vram_mib(info=None):
+    """VRAM total (MiB) de la primera GPU de nvidia-smi ('nombre, driver, 2048 MiB') o None."""
+    info = backend.nvidia_info() if info is None else info
+    try:
+        return float(str(info).splitlines()[0].split(",")[-1].strip().split()[0])
+    except (ValueError, IndexError, AttributeError):
+        return None
+
+
+def cap_low_vram(preset, active, vram_mib=None):
+    """Baja un preset de auto a LOW_VRAM_MAX_PRESET si el backend es CUDA y la GPU tiene < LOW_VRAM_MIB."""
+    vram = nvidia_vram_mib() if vram_mib is None else vram_mib
+    if active != "cuda" or vram is None or vram >= LOW_VRAM_MIB or preset not in PRESET_LADDER:
+        return preset
+    return PRESET_LADDER[max(PRESET_LADDER.index(preset), PRESET_LADDER.index(LOW_VRAM_MAX_PRESET))]
+
+
 def choose_preset(active, requested=None):
-    """Orden: preset pedido > preset medido en esta maquina (preset_medido.json) > tabla por backend."""
+    """Orden: preset pedido > preset medido en esta maquina (preset_medido.json) > tabla por backend.
+    En auto, con CUDA y < 4 GB de VRAM, nunca por encima de 'media' (cap_low_vram)."""
     c = cfg3d()
     if requested and requested != "auto":
         return requested
-    return cached_preset(active) or c["auto_preset"].get(active, "baja")
+    return cap_low_vram(cached_preset(active) or c["auto_preset"].get(active, "baja"), active)
 
 
 def pick_by_fps(results, target_ms):
@@ -94,7 +119,8 @@ def pick_by_fps(results, target_ms):
 
 def measure_preset(active, procedure="pelvis", target_fps=30, frames=45, path=PRESET_CACHE, log=print):
     """Mide frame_ms real con escena sintetica bajando por PRESET_LADDER desde el preset de la tabla; guarda el elegido."""
-    start = PRESET_LADDER.index(cfg3d()["auto_preset"].get(active, "baja")) if cfg3d()["auto_preset"].get(active) in PRESET_LADDER else 3
+    first = cap_low_vram(cfg3d()["auto_preset"].get(active, "baja"), active)
+    start = PRESET_LADDER.index(first) if first in PRESET_LADDER else 3
     target_ms = 1000.0 / target_fps; res = []
     for name in PRESET_LADDER[start:]:
         try:
