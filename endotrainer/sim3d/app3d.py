@@ -132,7 +132,8 @@ class HUD:
         h, w = img.shape[:2]
         if hint:
             r = img[h - 26:h]; r[:] = cv2.addWeighted(np.full_like(r, (60, 40, 0)), 0.7, r, 0.3, 0)
-        y1 = min(h, 16 + 22 * len(lines)); r = img[8:y1, 8:min(w, 430)]
+        pw = 430 if self.font is None else max([430] + [24 + self._mask(s_, 16).shape[1] for s_ in lines])   # avisos largos legibles
+        y1 = min(h, 16 + 22 * len(lines)); r = img[8:y1, 8:min(w, pw)]
         r[:] = cv2.convertScaleAbs(r, alpha=0.55)
         if alert:
             col = (0, 0, 255) if alert[0] == 2 else (0, 200, 255)
@@ -238,7 +239,7 @@ class Sim3D:
         self.collar = CollarTracker(self.c, self.K, self.dist, {k: v for k, v in cc.items() if k != "enabled"}) if cc.get("enabled", False) else None
         self._collar = {}; self._collar_hist = {}; self.collar_status = {}
         self.reg.full_res = self.collar is not None     # collar de 3 mm: deteccion ArUco a resolucion completa
-        self.hud = HUD(); self.show_help = True
+        self.hud = HUD(); self.show_help = True; self.debug = False   # d: panel de depuracion del tracking de color
         self.frame_ms = []; self.render_ms = []; self.t_start = None; self.last_pose_src = "virtual"
         self._slow = self._fast = 0
         self.frame_size = None; self._track_frames = 0; self._track_hits = {}; self._mouse_frames = 0
@@ -478,6 +479,8 @@ class Sim3D:
         self.render_ms.append((time.perf_counter() - r0) * 1000)
         self._stage("render")
         self._hud(out, tools)
+        if self.debug and self.tracker is not None:
+            self.debug_overlay(out, raw)
         self._stage("hud")
         self.frame_ms.append((time.perf_counter() - t0) * 1000)
         return out
@@ -603,14 +606,59 @@ class Sim3D:
             lines.append("Cursor: off (u)")
         elif self.tracker is not None:
             lines.append(f"AVISO: el RATÓN controla la pinza {self.mouse['hand'].upper()} (no la cámara) · u = apagar")
-        if self.show_help:
+        if self.show_help and not self.debug:
             if hasattr(T, "hud_lines"):
                 lines.append("Porta (mano izq.): mantener clic sobre el punto = clavar · soltar = sacar · t = cambiar a pinza dcha. (clic = tirar del hilo) · k = nudo 2-1-1 (K = lazo simple)")
             else:
                 lines.append("Ratón (si cursor on): izq.=cerrar pinza · der.=energía · rueda=tracción · espacio=pedal")
-            lines.append("u cursor on/off · v AR/virtual · [ ] óptica 30° · , . horizonte · +/- avance · o opacidad · m espejo · r reiniciar intento · j informe · p/b pasos · h ayuda · q salir y resumen")
+            lines.append("u cursor on/off · v AR/virtual · [ ] óptica 30° · , . horizonte · +/- avance · o opacidad · m espejo · r reiniciar intento · j informe · d depuración de colores · s captura · p/b pasos · h ayuda · q salir y resumen")
         hint = f"Paso {self.hint_i + 1}/{len(self.hints)}: {self.hints[self.hint_i]}   (p = siguiente · b = anterior)" if self.hints and self.show_help else None
         self.hud.draw(out, lines, T.banner, worst, hint)
+
+    def debug_lines(self):
+        """Texto del panel d por mano: rango HSV, blobs (area px), mascara %, apertura vs umbrales y estado."""
+        tr, g = self.tracker, self.grasp; out = []
+        for k, r in tr.markers.items():
+            bl = tr.blobs.get(k) or []
+            op = g.opening.get(k) if g is not None else None
+            lo, hi = g.thresholds(k) if g is not None else (None, None)
+            out.append(f"{k}: H {r['lower'][0]}-{r['upper'][0]} S≥{r['lower'][1]} V≥{r['lower'][2]} · máscara {100 * tr.mask_frac.get(k, 0):.1f}% · "
+                       f"blobs {len(bl)}: " + (", ".join(f"{a:.0f}" for a, _, _ in bl) or "-") + " px")
+            out.append(f"   apertura {'-' if op is None else f'{op:.3f}'} (cierra < {lo:.3f} · abre > {hi:.3f}) · "
+                       f"{(g.state.get(k) if g is not None else None) or 'sin pinza'}"
+                       + (" · retenida" if tr.lost.get(k) else ""))
+        return out
+
+    def debug_overlay(self, out, raw):
+        """Panel d (para capturar con s y enviar): miniatura con la mascara de cada color, cajas de los 3 blobs mayores
+        con su area y el texto de debug_lines(). En coordenadas de la camara (sin distorsion ni espejo de la vista)."""
+        from endotrainer.core.drawing import bgr
+        h, w = out.shape[:2]; tw = max(160, w // 4); s = tw / raw.shape[1]; th = int(raw.shape[0] * s)
+        thumb = cv2.resize(raw, (tw, th), interpolation=cv2.INTER_AREA)
+        hsv = cv2.cvtColor(thumb, cv2.COLOR_BGR2HSV); tint = thumb.copy()
+        for k, r in self.tracker.markers.items():
+            col = bgr(r.get("color", "mano_der"))
+            m = cv2.inRange(hsv, np.array(r["lower"]), np.array(r["upper"])) > 0
+            tint[m] = col
+            for a, c, (x, y, bw, bh) in self.tracker.blobs.get(k) or []:
+                p0 = (int(x * s), int(y * s)); p1 = (int((x + bw) * s), int((y + bh) * s))
+                cv2.rectangle(tint, p0, p1, (255, 255, 255), 1)
+                cv2.putText(tint, f"{a:.0f}", (p0[0], max(10, p0[1] - 2)), cv2.FONT_HERSHEY_SIMPLEX, 0.35, (255, 255, 255), 1, cv2.LINE_AA)
+        x0, y0 = w - tw - 8, 8
+        out[y0:y0 + th, x0:x0 + tw] = cv2.addWeighted(tint, 0.7, thumb, 0.3, 0)
+        cv2.rectangle(out, (x0 - 1, y0 - 1), (x0 + tw, y0 + th), (255, 255, 255), 1)
+        lines = ["DEPURACIÓN (d) · colores detectados en la cámara · s = captura"] + self.debug_lines()
+        lh = 20; ph = lh * len(lines) + 8; py0 = y0 + th + 6           # bajo la miniatura (la ayuda h se oculta con d)
+        tw_ = 600 if self.hud.font is None else max(self.hud._mask(l, 16).shape[1] for l in lines) + 12
+        px0 = max(0, w - tw_ - 8)
+        if py0 + ph < h:
+            roi = out[py0:py0 + ph, px0:w]; roi[:] = cv2.convertScaleAbs(roi, alpha=0.35)
+            for i, l in enumerate(lines):
+                if self.hud.font is None:
+                    cv2.putText(out, shared_ascii(l), (px0 + 6, py0 + 16 + i * lh), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 255), 1, cv2.LINE_AA)
+                else:
+                    self.hud._text(out, l, px0 + 6, py0 + 4 + i * lh, 16, (255, 255, 255))
+        return out
 
     def step_hint(self, d):
         if self.hints:
@@ -1022,6 +1070,7 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
         elif kc == ord('t'): m["hand"] = "derecha" if m["hand"] == "izquierda" else "izquierda"   # porta <-> pinza del hilo
         elif kc == ord('u'): toggle_mouse(m)
         elif kc == ord('h'): sim.show_help = not sim.show_help
+        elif kc == ord('d'): sim.debug = not sim.debug
         elif kc == ord('p'): sim.step_hint(+1)
         elif kc == ord('b'): sim.step_hint(-1)
         elif kc == ord('r'):
