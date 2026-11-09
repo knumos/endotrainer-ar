@@ -97,8 +97,6 @@ class TestNudoYPuerto(unittest.TestCase):
             S.tissue.step(1 / 60, {}, 0.0); self.assertIn(app3d.report_key(p), S.report())
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 @unittest.skipUnless(HAVE, "taichi no disponible")
@@ -240,3 +238,7 @@ class TestReposoTodos(unittest.TestCase):
                         J = np.linalg.det(np.stack([P[:, k] - P[:, 0] for k in (1, 2, 3)], -1)) / 6 / sc.vol
                         bad = max(bad, int((J <= 0).sum()))
                     self.assertEqual(bad, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

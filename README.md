@@ -160,6 +160,8 @@ Verde = trayectoria / zona segura · Amarillo = objetivos (puntos, estaciones, m
 La anatomia es **esquematica y aproximada** (posiciones, trayectos y grosores elegidos para la practica en box-trainer, no anatomia real ni a escala). Revisar (1.3.0): estaciones JES y JSCCR, variabilidad de la cólica derecha, holgura tráquea/recurrente, trayecto del conducto torácico, nivel de ligadura de la VMI, nervios hipogástricos. Revisar: relaciones de ureter / vasos iliacos / nervio obturador en el modo pelvico y el 6; posiciones de AP, bronquio, recurrente y frenico en VATS; arco no-go de pared anterior en TAMIS; textos de los pasos.
 
 ## Changelog
+### 1.3.19 (integración de revisión)
+- Corrige reentrada de pinzas y ranuras XPBD, fugas GPU/WebGL, homografía/cámara, reinicios y paridad web; cachea posiciones y optimiza HSV. Añade regresiones sin cambiar anatomía, collar ni fórmulas de puntuación.
 ### 1.3.18 (collar ArUco directo al vástago)
 - Plantilla regenerada: cuatro marcadores DICT_4X4_50 de 3 mm sobre el vástago de 5 mm, sin cilindro de 14 mm. Circunferencia ≈15,7 mm, separación blanca ≈0,93 mm y solapa de 8 mm; IDs 4-7 izquierda / 8-11 derecha, suelo 0-3 sin cambios. Imprimir al 100 % en papel mate y comprobar con regla.
 - Pose y profundidad sincronizadas con `tracking.collar` (3/5 mm); APROXIMADO, collar cerca de la punta, sin offset punta-vástago. Los marcadores menores necesitan buena luz y enfoque. Color sigue indicando apertura/cierre y sirve de respaldo por tamaño si no hay ID. `tracking.depth.marker_mm` (cinta de color) sigue en 10 mm.

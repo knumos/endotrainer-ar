@@ -77,3 +77,20 @@ test("sutura: no cuenta un punto sin armar (hilo ausente antes)", () => {
   let r = null; for (let i = 0; i < 3; i++) r = s.update(a, 0, 20 + i);
   assert.equal(r.punto, 1); assert.equal(r.centrado, true);
 });
+
+
+test("HSV sin arrays conserva exactamente rgbToHsvCv para los 256^3 RGB", () => {
+  const fs = require("node:fs"), vm = require("node:vm");
+  // Exercise the private hot-path helper without widening the public core API.
+  const src = fs.readFileSync(require.resolve("../../web/src/core.js"), "utf8");
+  const helper = src.match(/  function inHsvRange\([^]*?\n  }/)[0];
+  const inRange = vm.runInThisContext(`(${helper})`);
+  for (let r = 0; r < 256; r++) for (let g = 0; g < 256; g++) for (let b = 0; b < 256; b++) {
+    const hsv = C.rgbToHsvCv(r, g, b);
+    if (!inRange(r, g, b, hsv, hsv) ||
+        inRange(r, g, b, [hsv[0] + 1, 0, 0], [180, 255, 255]) ||
+        inRange(r, g, b, [0, hsv[1] + 1, 0], [180, 256, 255])) {
+      assert.fail(`HSV diferente para RGB ${r},${g},${b}`);
+    }
+  }
+});

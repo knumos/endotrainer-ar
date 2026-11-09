@@ -733,7 +733,11 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
     cc = local_cfg.get("camera", {})
     w, h = cc.get("width", 1280), cc.get("height", 720)
     cam = Camera(cc.get("index", 0) if camera_index is None else camera_index, w, h, cc.get("fps", 30), cc.get("backend", "auto"), test)
-    calib = json.load(open(calib_path)) if calib_path and os.path.exists(calib_path) else None
+    if calib_path and os.path.exists(calib_path):
+        with open(calib_path, encoding="utf-8") as _f:
+            calib = json.load(_f)
+    else:
+        calib = None
     sim = Sim3D(w, h, preset, backend_name, local_cfg, calib, procedure=procedure)
     if virtual:
         sim.mode = "virtual"
@@ -797,6 +801,9 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
         elif kc == ord('r'):
             if getattr(sim.tissue, "t", 0) > 10: save_report(sim)      # cada intento queda en progreso.csv
             sim.tissue.reset(); sim.t_start = None; sim.hint_i = 0
+            sim.port_hits = 0; sim.port_conflict_s = 0.0; sim._port_in = False; sim._port_last_hit = -1e9; sim.port_min_mm = None
+            sim.frame_ms.clear(); sim.render_ms.clear()
+            if sim.grasp is not None: sim.grasp.reset()
         elif kc == ord('s'):
             p = os.path.join("screenshots", datetime.now().strftime("py3d_%Y%m%d_%H%M%S_%f.png")); private_png(p, out); print("Captura:", p)
         elif kc == ord('j'):

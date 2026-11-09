@@ -62,7 +62,7 @@ class TissueSim:
         """ntips: {mano: (x, y) normalizado | None}; states: {mano: ABIERTA|CERRADA|None}; fat_at(x, y) -> bool;
         vessel_dist(x, y) -> (distancia normalizada, nombre) al vaso mas cercano. Devuelve eventos de desgarro nuevos."""
         c = self.cfg; self.last_now = now; ev = []
-        for h in sorted(set(ntips) | set(states)):
+        for h in sorted(set(ntips) | set(states) | set(self.grab)):
             tip, s = ntips.get(h), states.get(h)
             if s != CLOSED or tip is None:
                 self.grab.pop(h, None)

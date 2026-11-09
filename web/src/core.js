@@ -231,7 +231,7 @@
     _pin(ntips) { for (const [h, g] of Object.entries(this.grab)) { const t = ntips[h]; g.idx.forEach((q, n) => { this.x[2 * q] = g.off[2 * n] + t[0]; this.x[2 * q + 1] = g.off[2 * n + 1] + t[1]; }); } }
     step(ntips, states, fatAt, now, vesselDist) {
       const c = this.cfg, ev = [], N = this.nNodes; this.lastNow = now;
-      for (const h of [...new Set([...Object.keys(ntips), ...Object.keys(states)])].sort()) {
+      for (const h of [...new Set([...Object.keys(ntips), ...Object.keys(states), ...Object.keys(this.grab)])].sort()) {
         const tip = ntips[h] ?? null, s = states[h] ?? null;
         if (s !== CLOSED || !tip) delete this.grab[h];
         else if ((this.prevState[h] ?? null) !== CLOSED && !(h in this.grab) && this._fatNear(tip, fatAt)) {
@@ -307,7 +307,8 @@
         if (Math.hypot(pts[2 * cur] - b[0], pts[2 * cur + 1] - b[1]) <= c.tolerance * 0.5) { reached = true; break; }
         let best = -1;
         for (const rr of [r, r * (c.sag_gap_factor || 3)]) { if (best >= 0) break;   // salto de huecos pequenos
-          for (let k = 0; k < N; k++) if (Math.hypot(pts[2 * k] - pts[2 * cur], pts[2 * k + 1] - pts[2 * cur + 1]) <= rr && t[k] > t[cur] && perp[k] <= c.sag_corridor * L && (best < 0 || t[k] > t[best])) best = k; }
+          const tmax = 1.0 + (c.tolerance * 0.5) / L;
+          for (let k = 0; k < N; k++) if (Math.hypot(pts[2 * k] - pts[2 * cur], pts[2 * k + 1] - pts[2 * cur + 1]) <= rr && t[k] > t[cur] && t[k] <= tmax && perp[k] <= c.sag_corridor * L && (best < 0 || t[k] > t[best])) best = k; }
         if (best < 0) return null; cur = best; path.push(cur);
       }
       if (!reached) return null;
@@ -356,10 +357,24 @@
     out.push([prev[0], prev[1] + demo.tail]); return out;
   }
   /** mascara de hilo (HSV + apertura y cierre 3x3) sobre RGBA w x h -> Uint8Array */
+  function inHsvRange(r, g, b, lo, hi) {
+    const v = r > g ? (r > b ? r : b) : (g > b ? g : b);
+    if (v < lo[2] || v > hi[2]) return false;
+    const mn = r < g ? (r < b ? r : b) : (g < b ? g : b), d = v - mn;
+    const s = v === 0 ? 0 : Math.round((255 * d) / v);
+    if (s < lo[1] || s > hi[1]) return false;
+    let h = 0;
+    if (d !== 0) { if (v === r) h = (60 * (g - b)) / d; else if (v === g) h = 120 + (60 * (b - r)) / d; else h = 240 + (60 * (r - g)) / d; }
+    if (h < 0) h += 360;
+    const hh = Math.round(h / 2) % 180;
+    return hh >= lo[0] && hh <= hi[0];
+  }
   function threadMask(rgba, w, h, r) {
     let m = new Uint8Array(w * h);
-    for (let i = 0; i < w * h; i++) { const q = rgbToHsvCv(rgba[4 * i], rgba[4 * i + 1], rgba[4 * i + 2]);
-      m[i] = q[0] >= r.lower[0] && q[0] <= r.upper[0] && q[1] >= r.lower[1] && q[1] <= r.upper[1] && q[2] >= r.lower[2] && q[2] <= r.upper[2] ? 1 : 0; }
+    const lo = r.lower, hi = r.upper;
+    for (let i = 0; i < w * h; i++) {
+      m[i] = inHsvRange(rgba[4 * i], rgba[4 * i + 1], rgba[4 * i + 2], lo, hi) ? 1 : 0;
+    }
     const morph = (src, erode) => { const o = new Uint8Array(w * h);
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let v = erode ? 1 : 0;
         for (let dy = -1; dy <= 1 && v === (erode ? 1 : 0); dy++) for (let dx = -1; dx <= 1; dx++) { const yy = y + dy, xx = x + dx;
@@ -399,10 +414,9 @@
       for (const k in this.markers) { this.state[k] = null; this.lost[k] = 0; this.trails[k] = []; this.opening[k] = null; }
     }
     _detect(rgba, w, h, r, f) {
-      const n = w * h, m = new Uint8Array(n);
+      const n = w * h, m = new Uint8Array(n), lo = r.lower, hi = r.upper;
       for (let i = 0; i < n; i++) {
-        const q = rgbToHsvCv(rgba[4 * i], rgba[4 * i + 1], rgba[4 * i + 2]);
-        if (q[0] >= r.lower[0] && q[0] <= r.upper[0] && q[1] >= r.lower[1] && q[1] <= r.upper[1] && q[2] >= r.lower[2] && q[2] <= r.upper[2]) m[i] = 1;
+        if (inHsvRange(rgba[4 * i], rgba[4 * i + 1], rgba[4 * i + 2], lo, hi)) m[i] = 1;
       }
       // componentes conexas (4-vecinos); la mayor gana
       const lab = new Int32Array(n); const blobs = []; const stack = [];

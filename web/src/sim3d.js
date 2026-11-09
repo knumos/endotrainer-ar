@@ -86,7 +86,7 @@
       for (let n = 0; n < this.N; n++) if (this.nodeRef[n] > 0 && !this.pinned[n] && Math.hypot(X[3 * n] - tx, X[3 * n + 1] - ty) <= c.grab_radius) { cand.push(n); zmax = Math.max(zmax, X[3 * n + 2]); }
       return cand.filter((n) => X[3 * n + 2] >= zmax - 0.6 * this.layerH);
     }
-    nearestVessel(x, y) { let best = [Infinity, null]; for (const s of this.vessels) { const d = structDist(s, x, y); if (d < best[0]) best = [d, s.name]; } return best; }
+    nearestVessel(x, y) { let best = [Infinity, null]; for (const s of this.vessels) { if (!s.critical) continue; const d = structDist(s, x, y); if (d < best[0]) best = [d, s.name]; } return best; }
     /** tips: {mano: [x,y] | null} (coords del pad); states: {mano: ABIERTA|CERRADA}. Devuelve los desgarros nuevos. */
     step(tips, states, now, iterations) {
       const c = this.cfg, X = this.x, P = this.prev, R = this.rest, it = iterations || c.iterations, out = []; this.steps++;
@@ -114,6 +114,14 @@
         for (let q = 0; q < this.M; q++) { if (!this.active[q]) continue; this._volProject(q, fixed); }
       }
       pin();
+      // actualizar centroides de tetraedros activos con la posicion deformada X
+      for (let q = 0; q < this.M; q++) {
+        if (!this.active[q]) continue;
+        const i0 = 3 * this.tet[4 * q], i1 = 3 * this.tet[4 * q + 1], i2 = 3 * this.tet[4 * q + 2], i3 = 3 * this.tet[4 * q + 3];
+        this.cen[3 * q] = (X[i0] + X[i1] + X[i2] + X[i3]) * 0.25;
+        this.cen[3 * q + 1] = (X[i0 + 1] + X[i1 + 1] + X[i2 + 1] + X[i3 + 1]) * 0.25;
+        this.cen[3 * q + 2] = (X[i0 + 2] + X[i1 + 2] + X[i2 + 2] + X[i3 + 2]) * 0.25;
+      }
       // traccion (estiramiento de los nodos agarrados respecto a su reposo) y desgarro
       this.traction = {};
       for (const [h, g] of Object.entries(this.grabbed)) {
@@ -193,12 +201,15 @@
   }
   const applyH = (H, x, y) => { const w = H[6] * x + H[7] * y + H[8]; return [(H[0] * x + H[1] * y + H[2]) / w, (H[3] * x + H[4] * y + H[5]) / w]; };
   function invH(H) {
+    if (!H) return [1, 0, 0, 0, 1, 0, 0, 0, 1];
     const [a, b, c, d, e, f, g, h, i] = H, A = e * i - f * h, B = -(d * i - f * g), Cc = d * h - e * g, det = a * A + b * B + c * Cc;
+    if (!Number.isFinite(det) || Math.abs(det) < 1e-12) return [1, 0, 0, 0, 1, 0, 0, 0, 1];
     return [A, -(b * i - c * h), b * f - c * e, B, a * i - c * g, -(a * f - c * d), Cc, -(a * h - b * g), a * e - b * d].map((v) => v / det);
   }
   /** pose (R fila mayor, t) del plano z=0 a partir de H y la focal (punto principal en el centro). Convencion OpenCV. */
   /** focal estimada de la homografia (pixeles cuadrados, punto principal conocido); null si el plano esta casi frontal */
   function focalFromH(H, cx, cy) {
+    if (!H) return null;
     const h = [H[0] - cx * H[6], H[1] - cx * H[7], H[3] - cy * H[6], H[4] - cy * H[7], H[6], H[7]];   // [h11,h12,h21,h22,h31,h32]
     const est = [];
     if (Math.abs(h[4] * h[5]) > 1e-12) est.push(-(h[0] * h[1] + h[2] * h[3]) / (h[4] * h[5]));
@@ -207,12 +218,16 @@
     return ok.length ? ok.reduce((x, y) => x + y, 0) / ok.length : null;
   }
   function poseFromH(H, f, cx, cy) {
+    const det = H && (H[0] * (H[4] * H[8] - H[5] * H[7]) - H[1] * (H[3] * H[8] - H[5] * H[6]) + H[2] * (H[3] * H[7] - H[4] * H[6]));
+    if (!H || !Number.isFinite(det) || Math.abs(det) < 1e-12 || !Number.isFinite(f) || !f) return { R: [1, 0, 0, 0, 1, 0, 0, 0, 1], t: [0, 0, 2] };
     const Ki = (u, v, w) => [(u - cx * w) / f, (v - cy * w) / f, w];
     let b1 = Ki(H[0], H[3], H[6]), b2 = Ki(H[1], H[4], H[7]), b3 = Ki(H[2], H[5], H[8]);
-    let lam = 2 / (Math.hypot(...b1) + Math.hypot(...b2)); if (b3[2] * lam < 0) lam = -lam;
+    const denom = Math.hypot(...b1) + Math.hypot(...b2);
+    if (denom < 1e-12) return { R: [1, 0, 0, 0, 1, 0, 0, 0, 1], t: [0, 0, 2] };
+    let lam = 2 / denom; if (b3[2] * lam < 0) lam = -lam;
     let r1 = b1.map((v) => v * lam), r2 = b2.map((v) => v * lam); const t = b3.map((v) => v * lam);
-    const n1 = Math.hypot(...r1); r1 = r1.map((v) => v / n1); const dot = r1[0] * r2[0] + r1[1] * r2[1] + r1[2] * r2[2];
-    r2 = r2.map((v, k) => v - dot * r1[k]); const n2 = Math.hypot(...r2); r2 = r2.map((v) => v / n2);
+    const n1 = Math.hypot(...r1) || 1; r1 = r1.map((v) => v / n1); const dot = r1[0] * r2[0] + r1[1] * r2[1] + r1[2] * r2[2];
+    r2 = r2.map((v, k) => v - dot * r1[k]); const n2 = Math.hypot(...r2) || 1; r2 = r2.map((v) => v / n2);
     const r3v = [r1[1] * r2[2] - r1[2] * r2[1], r1[2] * r2[0] - r1[0] * r2[2], r1[0] * r2[1] - r1[1] * r2[0]];
     return { R: [r1[0], r2[0], r3v[0], r1[1], r2[1], r3v[1], r1[2], r2[2], r3v[2]], t };
   }

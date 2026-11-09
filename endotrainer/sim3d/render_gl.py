@@ -101,10 +101,11 @@ def tube_mesh(pts, r, seg=18, rings_per_seg=10):
             P.append(pts[i] * (1 - t) + pts[i + 1] * t)
     P.append(pts[-1]); P = np.array(P)
     V, N = [], []
-    up = np.array([0, 0, 1.0])
     for i, c in enumerate(P):
-        tng = P[min(i + 1, len(P) - 1)] - P[max(i - 1, 0)]; tng /= np.linalg.norm(tng)
-        a = np.cross(tng, up); a /= np.linalg.norm(a); b = np.cross(tng, a)
+        tng = P[min(i + 1, len(P) - 1)] - P[max(i - 1, 0)]
+        tng /= max(np.linalg.norm(tng), 1e-12)
+        up = np.array([1.0, 0.0, 0.0]) if abs(tng[2]) > 0.9 else np.array([0.0, 0.0, 1.0])
+        a = np.cross(tng, up); a /= max(np.linalg.norm(a), 1e-12); b = np.cross(tng, a)
         for k in range(seg):
             th = 2 * np.pi * k / seg; n = np.cos(th) * a + np.sin(th) * b
             V.append(c + n * r); N.append(n)
@@ -176,7 +177,7 @@ class LapRenderer:
         self.p_mesh = ctx.program(vertex_shader=VS_MESH, fragment_shader=FS_MESH)
         self.p_pts = ctx.program(vertex_shader=VS_PTS, fragment_shader=FS_PTS)
         self.p_post = ctx.program(vertex_shader=VS_POST, fragment_shader=FS_POST)
-        quad = ctx.buffer(np.array([-1, -1, 1, -1, -1, 1, 1, 1], np.float32))
+        quad = self.b_quad = ctx.buffer(np.array([-1, -1, 1, -1, -1, 1, 1, 1], np.float32))
         self.vao_bg = ctx.vertex_array(self.p_bg, [(quad, "2f", "p")])
         self.vao_post = ctx.vertex_array(self.p_post, [(quad, "2f", "p")])
         self.cam_tex = ctx.texture((w, h), 3); self.cam_tex.filter = (moderngl.LINEAR, moderngl.LINEAR)
@@ -185,14 +186,16 @@ class LapRenderer:
         self.fbo = ctx.framebuffer([self.col_tex], self.dep_tex)
         self.out_rb = ctx.renderbuffer((w, h), 3); self.out = ctx.framebuffer([self.out_rb])
         # estructuras estaticas
-        self.static = []; self.static_done = {}
+        self.static = []; self.static_done = {}; self._static_bufs = []
         for s in tissue.scene.structures:
             V, N, F = tube_mesh(s["pts"], s["radius"])
             c = np.array(colors.get(s["kind"], (0.8, 0.8, 0.8)), np.float32)
-            self.static.append(self._mesh_vao(V, N, np.tile(c, (len(V), 1)), np.zeros(len(V), np.float32), F)[0])
+            vao, bufs = self._mesh_vao(V, N, np.tile(c, (len(V), 1)), np.zeros(len(V), np.float32), F)
+            self.static.append(vao); self._static_bufs.extend(bufs)
             if s.get("ligate"):
                 gray = np.array(colors.get("hecho", (0.45, 0.45, 0.45)), np.float32)
-                self.static_done[s["name"]] = self._mesh_vao(V, N, np.tile(gray, (len(V), 1)), np.zeros(len(V), np.float32), F)[0]
+                vao, bufs = self._mesh_vao(V, N, np.tile(gray, (len(V), 1)), np.zeros(len(V), np.float32), F)
+                self.static_done[s["name"]] = vao; self._static_bufs.extend(bufs)
         # tejido dinamico
         n = len(tissue.scene.X)
         self.fat_col = np.array(colors["grasa"], np.float32); self.node_col = np.array(colors["ganglio"], np.float32)
@@ -267,7 +270,11 @@ class LapRenderer:
         # tejido
         x = t.positions().astype(np.float32); F = t.surface()
         if self._topo != t.topo:
-            self.b_idx = ctx.buffer(F.astype(np.int32).tobytes())
+            if self.vao_t is not None:
+                self.vao_t.release()
+            if self.b_idx is not None:
+                self.b_idx.release()
+            self.b_idx = ctx.buffer(F.astype(np.int32).tobytes() if len(F) else b"\x00" * 12)
             self.vao_t = ctx.vertex_array(pm, [(self.b_pos, "3f", "pos"), (self.b_nrm, "3f", "nrm"), (self.b_col, "3f", "col"),
                                                 (self.b_bld, "1f", "blood")], self.b_idx, skip_errors=True)
             self._topo = t.topo
@@ -304,3 +311,24 @@ class LapRenderer:
         self.vao_post.render(self.mgl.TRIANGLE_STRIP)
         img = np.frombuffer(self.out.read(components=3), np.uint8).reshape(self.h, self.w, 3)
         return np.ascontiguousarray(img[::-1, :, ::-1])
+
+    def release(self):
+        """Libera recursos y el contexto standalone propio; nunca durante el bucle vivo."""
+        if getattr(self, "_released", False):
+            return
+        self._released = True
+        objects = [self.vao_t, self.b_idx, self.b_pos, self.b_nrm, self.b_col, self.b_bld,
+                   self.vao_smoke, self.b_smoke, self.vao_bg, self.vao_post, self.b_quad,
+                   self.fbo, self.out, self.out_rb, self.cam_tex, self.col_tex, self.dep_tex,
+                   self.p_bg, self.p_mesh, self.p_pts, self.p_post]
+        for obj in self.static + list(self.static_done.values()) + self._static_bufs + objects:
+            if obj is not None:
+                try:
+                    obj.release()
+                except Exception:
+                    pass
+        if getattr(self, "ctx", None) is not None:
+            try:
+                self.ctx.release()
+            except Exception:
+                pass

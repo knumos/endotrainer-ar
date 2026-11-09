@@ -109,23 +109,24 @@ class XPBDSolver:
                             self._project(t, dt2)
 
     @ti.kernel
-    def _collide_update(self, dt: ti.f32):
+    def _collide_update(self, dt: ti.f32, a: ti.f32):
         for i in range(self.n):
             if self.w[i] > 0 and self.grab[i] == 0:
                 p = self.x[i] + self.push[i]
                 p += (self.x0[i] - p) * self.home[i]
                 for s in range(self.ns):
-                    a, b = self.sa[s], self.sb[s]
-                    ab = b - a
-                    tt = ti.min(1.0, ti.max(0.0, (p - a).dot(ab) / ab.norm_sqr()))
-                    q = a + tt * ab; d = p - q; L = d.norm(); r = self.sr[s]
+                    sa, sb = self.sa[s], self.sb[s]
+                    ab = sb - sa
+                    tt = ti.min(1.0, ti.max(0.0, (p - sa).dot(ab) / ab.norm_sqr()))
+                    q = sa + tt * ab; d = p - q; L = d.norm(); r = self.sr[s]
                     if L < r:
                         p = q + d / ti.max(L, 1e-7) * r
                 for h in range(2):
                     if self.tip_r[h] > 0:
-                        d = p - self.tip[h]; L = d.norm()
+                        th = self.tip_prev[h] * (1.0 - a) + self.tip[h] * a
+                        d = p - th; L = d.norm()
                         if L < self.tip_r[h]:
-                            p = self.tip[h] + d / ti.max(L, 1e-7) * self.tip_r[h]
+                            p = th + d / ti.max(L, 1e-7) * self.tip_r[h]
                 if p[2] < 0.0:
                     p[2] = 0.0
                 self.x[i] = p
@@ -138,14 +139,18 @@ class XPBDSolver:
         """tips: lista de 2 posiciones 3D (o None) de las puntas en este frame."""
         tp = self.tip.to_numpy(); tips = tips or [None, None]
         cur = np.array([t if t is not None else (-10, -10, -10) for t in tips], np.float32)
+        for k in range(2):
+            if tp[k, 0] < -5.0 and tips[k] is not None:
+                tp[k] = cur[k]
         self.tip_prev.from_numpy(tp); self.tip.from_numpy(cur)
         self.tip_r.from_numpy(np.array([(tip_radius or [0, 0])[k] if tips[k] is not None else 0 for k in range(2)], np.float32))
         h = dt / substeps
         g, damp = float(self.cfg["gravity"]), float(self.cfg["damping"]) ** (1.0 / substeps * 10)
         for s in range(substeps):
-            self._predict(h, g, damp, (s + 1) / substeps)
+            a = (s + 1) / substeps
+            self._predict(h, g, damp, a)
             self._solve(h * h)
-            self._collide_update(h)
+            self._collide_update(h, a)
 
     def positions(self):
         return self.x.to_numpy()

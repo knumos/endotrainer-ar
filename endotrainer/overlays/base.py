@@ -44,5 +44,5 @@ class Overlay:
     def reset(self):
         pass
 
-    def metrics(self):
+    def metrics(self, now=None):
         return {}

@@ -39,11 +39,11 @@ window.EndoApp = function () {
     return sim3;
   }
   function demoPadCorners() { const T0 = C.bevelTransform(W, H, 0, false, 1, st.bevelOffset); return C3.manual_corners_default.map((p) => T0.toPxF(p[0], p[1])); }
-  function register3d(T) {
+  function register3d(T, smallRgba) {
     const g = st.reg, pad = S3.rectCorners(C3.markers.pad_rect);
     if (g.useMarkers) {
-      sctx.drawImage(disp, 0, 0, small.width, small.height);
-      const f = W / small.width, bl = S3.colorBlobs(sctx.getImageData(0, 0, small.width, small.height).data, small.width, small.height, g.range, C3.markers.min_area / (f * f) * 4, C.rgbToHsvCv);
+      if (!smallRgba) { sctx.drawImage(disp, 0, 0, small.width, small.height); smallRgba = sctx.getImageData(0, 0, small.width, small.height).data; }
+      const f = W / small.width, bl = S3.colorBlobs(smallRgba, small.width, small.height, g.range, C3.markers.min_area / (f * f) * 4, C.rgbToHsvCv);
       g.blobs = bl.length;
       if (bl.length >= 4) {
         const c = S3.orderCorners(bl.slice(0, 4).map((b) => [(b.x + 0.5) * f, (b.y + 0.5) * f])), a = C3.markers.smoothing;
@@ -53,7 +53,9 @@ window.EndoApp = function () {
     const useDet = g.det && g.lost < C3.markers.lost_frames;
     g.src = useDet ? "marcas" : "manual";
     const scr = useDet ? g.det : g.manual.map((p) => T.toPxF(p[0], p[1]));
-    g.screen = scr; g.H = S3.homography(pad, scr) || g.H; g.Hi = S3.invH(g.H);
+    g.screen = scr;
+    g.H = S3.homography(pad, scr) || g.H || S3.homography(pad, C3.manual_corners_default.map((p) => T.toPxF(p[0], p[1])));
+    g.Hi = S3.invH(g.H);
     // focal: estimada de la perspectiva de las 4 marcas si es fiable (0.4-3 x ancho), si no la de la configuracion
     const fe = S3.focalFromH(g.H, W / 2, H / 2), f = fe && fe > 0.4 * W && fe < 3 * W ? fe : C3.focal_per_width * W;
     g.fsm = g.fsm ? 0.8 * g.fsm + 0.2 * f : f; g.pose = { ...S3.poseFromH(g.H, g.fsm, W / 2, H / 2), f: g.fsm };
@@ -378,7 +380,8 @@ window.EndoApp = function () {
     const extra = [st.camStatus, st.calibrating ? `CALIBRANDO ${handName(st.calibrating)}: toca el marcador` : "", st.threadCal ? `CALIBRANDO HILO (${st.threadColor}): toca el hilo` : "", st.msg, `Opacidad ${st.alpha.toFixed(2)}`].filter(Boolean).join(" · ");
     cv.text(extra, [W - s(12), y], "texto2", 13, false, "rt"); y += s(18);
     const tb = st.mode === 6 ? tissueBanner() : null;
-    const banner = grasp.banner && !st.alerts.collisionNow ? ["peligro", grasp.banner] : tb && !st.alerts.collisionNow ? tb : st.alerts.banner;
+    const critAlert = st.alerts.banner && st.alerts.banner[0] === "peligro";
+    const banner = st.alerts.collisionNow ? st.alerts.banner : grasp.banner ? ["peligro", grasp.banner] : critAlert ? st.alerts.banner : tb || st.alerts.banner;
     if (banner) {
       const [col, msg] = banner, bw = Math.trunc(cv.textW(msg, 20, true)) + s(40), x0 = (W - bw) >> 1, y0 = s(92);
       cv.panel([x0, y0], [x0 + bw, y0 + s(36)], 0.75); cv.rect([x0, y0], [x0 + bw, y0 + s(36)], col, 3);
@@ -411,7 +414,7 @@ window.EndoApp = function () {
     // 1) fuente (camara o demo) en 'disp', contra-rotada si el horizonte esta fijo
     const src = mk1;
     const sc = src.getContext("2d");
-    if (!st.demo && video.readyState >= 2 && video.videoWidth) { resize(video.videoWidth, video.videoHeight); src.width = W; src.height = H; sc.drawImage(video, 0, 0, W, H); }
+    if (!st.demo && video.readyState >= 2 && video.videoWidth) { resize(video.videoWidth, video.videoHeight); if (src.width !== W || src.height !== H) { src.width = W; src.height = H; } sc.drawImage(video, 0, 0, W, H); }
     else { if (src.width !== W || src.height !== H) { src.width = W; src.height = H; } syntheticFrame(sc, now, st.demoTips || (st.demoAnim && !st.touchTip ? demoAnimTips(now) : {})); }
     dctx.setTransform(1, 0, 0, 1, 0, 0); dctx.fillStyle = "#000"; dctx.fillRect(0, 0, W, H);
     if (st.lock && st.bevel % 360 !== 0) { dctx.translate(W / 2, H / 2); dctx.rotate((st.bevel * Math.PI) / 180); dctx.translate(-W / 2, -H / 2); }
@@ -419,10 +422,12 @@ window.EndoApp = function () {
     const T = transform();
     // 2) tracking + dedo/raton
     const tips = Object.fromEntries(HANDS.map((k) => [k, null]));
+    let smallRgba = null;
     if (st.tracking) {
       sctx.drawImage(disp, 0, 0, small.width, small.height);
+      smallRgba = sctx.getImageData(0, 0, small.width, small.height).data;
       tracker.maxJawPx = DATA.grasp.max_jaw_distance * T.u;
-      Object.assign(tips, tracker.update(sctx.getImageData(0, 0, small.width, small.height).data, small.width, small.height, W / small.width));
+      Object.assign(tips, tracker.update(smallRgba, small.width, small.height, W / small.width));
     }
     const openings = Object.fromEntries(HANDS.map((k) => [k, st.tracking && tips[k] && tracker.opening[k] != null ? tracker.opening[k] / T.base : null]));
     if (st.touchTip) { tips[st.touchHand] = st.touchTip; openings[st.touchHand] = st.fingerJawClosed ? 0 : 2 * DATA.grasp.open_threshold; }
@@ -437,14 +442,14 @@ window.EndoApp = function () {
       const tw = 640, th = Math.max(1, Math.round((640 * H) / W)); if (tcan.width !== tw || tcan.height !== th) { tcan.width = tw; tcan.height = th; }
       tctx.drawImage(disp, 0, 0, tw, th);
       const mask = C.threadMask(tctx.getImageData(0, 0, tw, th).data, tw, th, st.threadRanges[st.threadColor]), f = W / tw, buf = [];
-      for (let y = 0; y < th; y++) for (let x = 0; x < tw; x++) if (mask[y * tw + x]) { const n = T.toNorm(x * f, y * f); buf.push(n[0], n[1]); }
+      for (let y = 0; y < th; y += 2) for (let x = 0; x < tw; x += 2) if (mask[y * tw + x]) { const n = T.toNorm(x * f, y * f); buf.push(n[0], n[1]); }
       st.threadPts = Float64Array.from(buf);
       const rec = suture.update(st.threadPts, st.steps[1], now);
       if (rec) { st.msg = suture.lastFeedback; toast(st.msg); if (DATA.suture.auto_advance && st.steps[1] + 1 < C.nSteps(m)) st.steps[1]++; }
     } else st.threadPts = null;
     let atips = tips, padTips = null; st.padTips = null;
     if (m && m.id === 7) {   // registro AR -> puntas en coords del pad -> puntas "virtuales" en px del modelo 2D (alertas/pinza coherentes con modo 6)
-      ensure3d(); register3d(T);
+      ensure3d(); register3d(T, smallRgba);
       padTips = Object.fromEntries(Object.entries(tips).map(([k, p]) => [k, p ? S3.applyH(st.reg.Hi, p[0], p[1]) : null]));
       st.padTips = padTips;
       atips = Object.fromEntries(Object.entries(padTips).map(([k, p]) => [k, p ? T.toPx(p[0], p[1]) : null]));
@@ -537,8 +542,9 @@ window.EndoApp = function () {
   }
 
   // ---------------- camara ----------------
-  let stream = null;
+  let stream = null, camReqId = 0;
   async function startCamera(choice) {
+    const req = ++camReqId;
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       st.camStatus = window.isSecureContext ? "Este navegador no permite cámara" : "Cámara bloqueada: abre por HTTPS o localhost"; st.demo = true; return;
     }
@@ -546,15 +552,19 @@ window.EndoApp = function () {
     const v = { width: { ideal: 1280 }, height: { ideal: 720 } };
     if (choice === "environment" || choice === "user") v.facingMode = { ideal: choice }; else v.deviceId = { exact: choice };
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ video: v, audio: false });
-      video.srcObject = stream; await video.play(); st.demo = false; st.camStatus = "";
-      await listCameras();
-    } catch (e) { st.demo = true; st.camStatus = `Sin cámara (${e.name || e}) · demo`; }
+      const s = await navigator.mediaDevices.getUserMedia({ video: v, audio: false });
+      if (req !== camReqId) { s.getTracks().forEach((t) => t.stop()); return; }
+      stream = s; video.srcObject = s; await video.play();
+      if (req !== camReqId) { s.getTracks().forEach((t) => t.stop()); return; }
+      st.demo = false; st.camStatus = "";
+      const activeId = s.getVideoTracks()[0]?.getSettings?.()?.deviceId || choice;
+      await listCameras(activeId);
+    } catch (e) { if (req === camReqId) { st.demo = true; st.camStatus = `Sin cámara (${e.name || e}) · demo`; } }
   }
-  async function listCameras() {
-    const sel = $("camsel"), keep = sel.value;
+  async function listCameras(preferred) {
+    const sel = $("camsel"), keep = preferred || sel.value, req = camReqId;
     const devs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "videoinput");
-    fillCameraOptions(sel, devs, keep);
+    if (req === camReqId) fillCameraOptions(sel, devs, keep);
   }
   function fillCameraOptions(sel, devs, keep) {
     // Device labels and IDs are data, never HTML.
@@ -578,7 +588,13 @@ window.EndoApp = function () {
         try { localStorage.setItem("endotrainer_jaw_thr_v1", JSON.stringify(grasp.thr)); } catch (e) {} } catch (e) { st.msg = e.message; } st.jawCal = null; }
     toast(st.msg);
   }
-  function resetCounters() { if (sim3) sim3.reset(); suture.reset(); grasp.reset(); st.alerts.reset(); st.path = {}; resetFat(); }
+  function resetCounters() {
+    if (sim3) sim3.reset();
+    suture.reset(); grasp.reset(); st.alerts.reset(); st.path = {};
+    st.steps[1] = 0; st.msg = ""; st.session = { t0: null, last: null, modeTime: {} };
+    for (const k of HANDS) tracker.trails[k] = [];
+    resetFat();
+  }
   function toCanvas(ev) { const r = canvas.getBoundingClientRect(); return [Math.round(((ev.clientX - r.left) / r.width) * W), Math.round(((ev.clientY - r.top) / r.height) * H)]; }
   // colocacion manual del modelo 3D: arrastra una esquina, arrastra dentro para mover, pellizca para escalar/rotar
   const ptrs = new Map(); let drag = null;
@@ -704,7 +720,7 @@ window.EndoApp = function () {
     on("reset", resetCounters); on("save", saveSession);
     on("fs", () => { const d = document.documentElement; (document.fullscreenElement ? document.exitFullscreen() : (d.requestFullscreen || d.webkitRequestFullscreen || (() => {})).call(d))?.catch?.(() => {}); });
     $("opacity").addEventListener("input", (e) => (st.alpha = +e.target.value));
-    $("camsel").addEventListener("change", (e) => { const v = e.target.value; if (v === "demo") { if (stream) stream.getTracks().forEach((t) => t.stop()); stream = null; st.demo = true; st.camStatus = "Demo (sin cámara)"; } else startCamera(v); });
+    $("camsel").addEventListener("change", (e) => { const v = e.target.value; if (v === "demo") { camReqId++; if (stream) stream.getTracks().forEach((t) => t.stop()); stream = null; st.demo = true; st.camStatus = "Demo (sin cámara)"; } else startCamera(v); });
     window.addEventListener("keydown", (e) => {
       if (e.target.tagName === "SELECT" || e.target.tagName === "INPUT") return;
       const k = e.key;
@@ -740,7 +756,7 @@ window.EndoApp = function () {
 
   // ---------------- API para pruebas (playwright) ----------------
   window.endo = {
-    padToNorm(x, y) { const T = transform(); if (!st.reg.H) register3d(T); const q = S3.applyH(st.reg.H, x, y); return T.toNorm(q[0], q[1]); },
+    padToNorm(x, y) { const T = transform(); if (!st.reg.H) register3d(T, null); const q = S3.applyH(st.reg.H, x, y); return T.toNorm(q[0], q[1]); },
     tracker: () => tracker, sim3d: () => sim3, view3d: () => view3, perf3, quality, ensure3d,
     state: st, data: DATA, modes, anatomy, diss, grasp, tissue, tissueFrameMs, suture,
     setDemoThreadNorm(poly) { const T = transform(); st.demoThread = poly ? poly.map((p) => T.toPx(p[0], p[1])) : null; },

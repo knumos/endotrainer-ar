@@ -60,5 +60,66 @@ class TestGraspSlotStable(unittest.TestCase):
                 self.assertEqual(T.grab[hand]["h"], {"derecha": 0, "izquierda": 1}[hand])
 
 
+    def test_reentry_closed_never_interpolates_from_sentinel(self):
+        """Inspect every predict substep: checking only the final frame hides the yank."""
+        T, pl, _ = self._setup()
+        T.step(1 / 60, {"izquierda": {"pos": pl, "jaw": OPEN}}, 0.0)
+        T.step(1 / 60, {}, 1 / 60)
+        self.assertIsNone(T.jaw["izquierda"])
+        self.assertLess(T.solver.tip.to_numpy()[0, 0], -5)
+        # Seed a new grasp at the solver boundary; jaw reset is a separate guard.
+        T._try_grasp("izquierda", 0, pl, T.positions(), 2 / 60)
+        self.assertIn("izquierda", T.grab)
+        center = T.grab["izquierda"]["center"]
+        predict = T.solver._predict
+        snapshots = []
+
+        def observe(*args):
+            predict(*args)
+            snapshots.append(T.solver.positions())
+
+        T.solver._predict = observe
+        try:
+            T.solver.step(1 / 60, T.substeps, [center, None], [0, 0])
+        finally:
+            T.solver._predict = predict
+        self.assertIn("izquierda", T.grab)
+        idx = T.grab["izquierda"]["idx"]
+        self.assertEqual(len(snapshots), T.substeps)
+        for x in snapshots:
+            self.assertTrue(np.isfinite(x).all())
+            self.assertLess(float(np.max(np.linalg.norm(x[idx] - pl, axis=1))), 0.05)
+        np.testing.assert_allclose(T.solver.tip_prev.to_numpy()[0], center, atol=1e-7)
+
+    def test_anastomosis_reserved_left_slot_survives_right_entry(self):
+        from endotrainer.sim3d.bowel import Anastomosis3D, OPEN as BOPEN
+        from endotrainer.sim3d.app3d import cfg3d
+        A = Anastomosis3D(cfg3d(), "test")
+        pl, pr = A.scene.X[0].copy(), A.scene.X[-1].copy()
+        A.step(1 / 60, {"izquierda": {"pos": pl, "jaw": BOPEN}})
+        # Reserve an existing grasp exactly as _slots consumes it. Anastomosis
+        # currently drives needle/thread rather than creating tissue grabs itself.
+        A.grab["izquierda"] = {"h": 0}
+        tools = {"izquierda": {"pos": pl, "jaw": BOPEN},
+                 "derecha": {"pos": pr, "jaw": BOPEN}}
+        self.assertEqual(dict((hand, h) for h, (hand, _) in A._slots(tools)),
+                         {"izquierda": 0, "derecha": 1})
+        A.step(1 / 60, tools)
+        np.testing.assert_allclose(A.solver.tip.to_numpy()[0], pl, atol=1e-7)
+        np.testing.assert_allclose(A.solver.tip.to_numpy()[1], pr, atol=1e-7)
+        self.assertEqual(A.grab["izquierda"]["h"], 0)
+
+    def test_position_cache_invalidated_on_reset_and_step(self):
+        T, pl, _ = self._setup()
+        first = T.positions()
+        self.assertIs(T.positions(), first)
+        T.step(1 / 60, {"izquierda": {"pos": pl, "jaw": OPEN}})
+        self.assertIsNot(T.positions(), first)
+        previous = T.positions()
+        T.reset()
+        self.assertIsNot(T.positions(), previous)
+        np.testing.assert_allclose(T.positions(), T.scene.X, atol=1e-7)
+
+
 if __name__ == "__main__":
     unittest.main()

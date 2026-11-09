@@ -55,7 +55,10 @@ def _font(size, bold):
     key = (size, bold)
     if key not in _font_cache:
         f = "DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf"
-        for p in (os.path.join(FONT_DIR, f), f"/usr/share/fonts/truetype/dejavu/{f}"):
+        win_f = "segoeuib.ttf" if bold else "segoeui.ttf"
+        mac_f = "Arial Bold.ttf" if bold else "Arial.ttf"
+        for p in (os.path.join(FONT_DIR, f), f"/usr/share/fonts/truetype/dejavu/{f}",
+                  f"C:/Windows/Fonts/{win_f}", f"/System/Library/Fonts/Supplemental/{mac_f}"):
             if os.path.exists(p):
                 _font_cache[key] = ImageFont.truetype(p, size); break
         else:

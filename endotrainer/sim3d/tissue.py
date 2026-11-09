@@ -45,7 +45,7 @@ class Tissue3D:
     def reset(self):
         self.solver.reset()
         self.active = np.ones(self.scene.n_tets, bool)
-        self.topo = 0; self._surf = None
+        self.topo = 0; self._surf = None; self._pos = None
         self.jaw = {}; self.grab = {}           # mano -> dict(idx, t0, center)
         self.bleeds = []; self.smoke = np.zeros((0, 7), np.float32)   # x,y,z,vx,vy,vz,edad
         self.events = []; self.banner, self.banner_until = None, -1.0
@@ -72,7 +72,9 @@ class Tissue3D:
 
     # ------------------------------------------------------------------ geometria
     def positions(self):
-        return self.solver.positions()
+        if self._pos is None:
+            self._pos = self.solver.positions()
+        return self._pos
 
     def surface(self):
         """(caras Fx3, vertices vivos) de la frontera de los tets activos; cache por version de topologia."""
@@ -158,12 +160,18 @@ class Tissue3D:
                 self._alerts(hand, p, now)
             elif hand in self.grab:
                 self._release(hand)
-            self.jaw[hand] = jaw
+            self.jaw[hand] = jaw if p is not None else None
+        for hand in list(self.jaw):
+            if hand not in tools:
+                if hand in self.grab:
+                    self._release(hand)
+                self.jaw[hand] = None
         for hand in list(self._ligation_hold):
             if hand not in tools or tools[hand].get("pos") is None:
                 self._ligation_hold.pop(hand, None)
         t0 = time.perf_counter()
         self.solver.step(dt, self.substeps, tips, tr)
+        self._pos = None
         self.sim_ms.append((time.perf_counter() - t0) * 1000)
         if self.grab:
             self._check_tear(now)

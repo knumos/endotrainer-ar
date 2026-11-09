@@ -128,7 +128,7 @@ class Anastomosis3D:
     def reset(self):
         self.solver.x0.from_numpy(self.scene.X.astype(np.float32)); self._x0_shift = 0.0
         self.solver.home.from_numpy(np.asarray(self.scene.home_k, np.float32)); self.__dict__.pop("_w_close", None)
-        self.solver.reset(); self.t = 0.0
+        self.solver.reset(); self.t = 0.0; self._pos = None
         self.grab = {}; self.sim_ms = []; self.events = []; self.banner = None; self.banner_until = 0.0
         self.smoke = np.zeros((0, 7), np.float32); self.alert_levels = {}; self.jaw = {}
         self.anchors = []          # [{v: vertices (k,), w: pesos, tube, entry, depth, ...}]
@@ -142,7 +142,9 @@ class Anastomosis3D:
         self.knot = None; self._dt = 1 / 60
 
     def positions(self):
-        return self.solver.positions()
+        if self._pos is None:
+            self._pos = self.solver.positions()
+        return self._pos
 
     def surface(self):
         if self._surf is None:
@@ -222,11 +224,24 @@ class Anastomosis3D:
         w = 1.0 / np.maximum(d[o], 1e-4); return cand[o], w / w.sum()
 
     # ------------------------------------------------------------------ paso
+    def _slots(self, tools):
+        items = sorted(tools.items())[:2]
+        out, used = [], set()
+        for hand, tl in items:
+            g = self.grab.get(hand)
+            if g is not None and g.get("h") in (0, 1) and g["h"] not in used:
+                out.append((g["h"], (hand, tl))); used.add(g["h"])
+        free = [k for k in (0, 1) if k not in used]
+        for hand, tl in items:
+            if not any(o[1][0] == hand for o in out):
+                out.append((free.pop(0), (hand, tl)))
+        return sorted(out, key=lambda o: o[0])
+
     def step(self, dt, tools, now=None):
         now = self.t + dt if now is None else now; self.t = now; self._dt = dt
         a = self.a
         tips = [None, None]; tr = [0.0, 0.0]
-        for h, (hand, tl) in enumerate(sorted(tools.items())[:2]):
+        for h, (hand, tl) in self._slots(tools):
             p, jaw = tl.get("pos"), tl.get("jaw"); prev = self.jaw.get(hand)
             if p is None:
                 self.jaw[hand] = jaw; continue
@@ -268,6 +283,7 @@ class Anastomosis3D:
         self._knot_close()
         t0 = time.perf_counter()
         self.solver.step(dt, self.substeps, tips, tr)
+        self._pos = None
         self.sim_ms.append((time.perf_counter() - t0) * 1000)
         if now > self.banner_until:
             self.banner = None
@@ -434,12 +450,17 @@ class Anastomosis3D:
 
     def _mesentery_mesh(self, x):
         sc = self.scene; m = self.a["mesentery"]
-        i_mes = int(round(self.theta_mes / (2 * np.pi) * sc.na)) % sc.na
+        if not hasattr(self, "_mes_ids"):
+            i_mes = int(round(self.theta_mes / (2 * np.pi) * sc.na)) % sc.na
+            self._mes_ids = [
+                [int(np.nonzero((sc.tube_of_v == s) & (sc.j_of_v == j) & (sc.k_of_v == sc.nr) &
+                                (np.abs(sc.theta_of_v - 2 * np.pi * i_mes / sc.na) < 1e-6))[0][0]) for j in range(sc.nl + 1)]
+                for s in (0, 1)
+            ]
         out = []
         col = np.array(m["color"], np.float32)
         for s in (0, 1):
-            ids = [np.nonzero((sc.tube_of_v == s) & (sc.j_of_v == j) & (sc.k_of_v == sc.nr) &
-                              (np.abs(sc.theta_of_v - 2 * np.pi * i_mes / sc.na) < 1e-6))[0][0] for j in range(sc.nl + 1)]
+            ids = self._mes_ids[s]
             top = x[ids]
             d = np.array([0, np.cos(self.theta_mes), 0.0]) * m["width_m"]
             bot = top + d; bot[:, 2] = 0.0005

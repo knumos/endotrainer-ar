@@ -57,7 +57,7 @@ class SutureMonitor:
             if math.hypot(pts[cur, 0] - b[0], pts[cur, 1] - b[1]) <= c["tolerance"] * 0.5:
                 break
             dn = np.hypot(pts[:, 0] - pts[cur, 0], pts[:, 1] - pts[cur, 1])
-            ok = (t > t[cur]) & (perp <= c["sag_corridor"] * L)
+            ok = (t > t[cur]) & (t <= 1.0 + (c["tolerance"] * 0.5) / L) & (perp <= c["sag_corridor"] * L)
             cand = np.nonzero((dn <= r) & ok)[0]
             if len(cand) == 0:           # pequeno hueco (marcador/instrumento tapando el hilo): salto de hasta gap_factor*paso
                 cand = np.nonzero((dn <= r * c.get("sag_gap_factor", 3)) & ok)[0]

@@ -95,7 +95,8 @@
     const su = d.suture; need(object(su.colors), "colores hilo"); text(su.color, "hilo"); need(!!su.colors[su.color], "hilo seleccionado");
     Object.values(su.colors).forEach((r) => { hsv(r); color(r.bgr_demo); });
     for (const k of ["min_pixels", "arm_frames", "confirm_frames"]) number(su[k], 1, 4096, k, true);
-    for (const k of ["tolerance", "spacing_tolerance", "centered_fraction", "sag_corridor", "sag_tight", "sag_loose", "sag_walk_step", "sag_gap_factor"]) number(su[k], 0.000001, 10, k);
+    for (const k of ["tolerance", "spacing_tolerance", "centered_fraction", "sag_corridor", "sag_tight", "sag_loose", "sag_gap_factor"]) number(su[k], 0.000001, 10, k);
+    number(su.sag_walk_step, 0.002, 10, "sag_walk_step");
     number(su.sag_percentile, 0, 100, "percentil"); need(typeof su.auto_advance === "boolean", "avance");
     const s = d.sim3d; mode(s.mode, 7); polygon(s.field, 2); array(s.grid, 3, 3, "malla 3D"); s.grid.forEach((n) => number(n, 2, 40, "malla 3D", true));
     need(s.grid.reduce((a, b) => a * b, 1) <= 12000, "volumen malla 3D"); number(s.iterations, 1, 32, "iteraciones 3D", true);
