@@ -214,6 +214,7 @@ class Sim3D:
         self.hud = HUD(); self.show_help = True
         self.frame_ms = []; self.render_ms = []; self.t_start = None; self.last_pose_src = "virtual"
         self._slow = self._fast = 0
+        self.frame_size = None; self._track_frames = 0; self._track_hits = {}
 
     def setup_tracking(self, markers, tracking_cfg=None, grasp_cfg=None):
         from endotrainer.tracking.color_marker import ColorMarkerTracker, tracker_kwargs
@@ -311,6 +312,7 @@ class Sim3D:
         t0 = time.perf_counter()
         if self.t_start is None:
             self.t_start = now
+        self.frame_size = (int(raw.shape[1]), int(raw.shape[0]))     # resolucion REAL de la camara (informe)
         R, tv = self.pose(raw)
         scripted = bool(tips_px or tips_3d)
         tips_px = dict(tips_px or {}); jaws = dict(jaws or {}); cautery = dict(cautery or {})
@@ -321,6 +323,9 @@ class Sim3D:
             # area de las DOS marcas (abierta) o del blob fusionado (cerrada): no salta al cerrar; None = posicion retenida
             self._areas = {k: getattr(self.tracker, "area_total", {}).get(k) for k in tips}
             self._collar = self._collar_reliable(self.collar_seen(raw), tips)
+            self._track_frames += 1
+            for k, v in tips.items():
+                self._track_hits[k] = self._track_hits.get(k, 0) + (v is not None)
             openings = {k: (None if tips.get(k) is None else self.tracker.opening_units(self.tracker.opening.get(k), hu)) for k in tips}
             self.grasp.update(openings, tips, [], None, now)
             for k, p in tips.items():
@@ -511,7 +516,32 @@ class Sim3D:
                 "duracion_s": round(float(getattr(self.tissue, "t", 0.0)), 1),
                 "titulo": self.title,
                 **({"puerto": {"choques": self.port_hits, "conflicto_s": round(self.port_conflict_s, 2)}} if self.port else {}),
-                report_key(self.procedure): self.tissue.report(), "_nota": "Métricas de entrenamiento APROXIMADAS; no validadas clínicamente."}
+                report_key(self.procedure): self.tissue.report(), "tracking": self.tracking_report(),
+                "_nota": "Métricas de entrenamiento APROXIMADAS; no validadas clínicamente."}
+
+    def tracking_report(self):
+        """Diagnostico del montaje (1.3.20): camara real vs configurada, hoja ArUco, pinzas (GraspMonitor), HSV,
+        profundidad y collar. Permite revisar a distancia una sesion con problemas de seguimiento."""
+        reg = self.reg; r1 = lambda v: None if v is None else round(float(v), 1)
+        out = {"modo": self.mode, "espejo": bool(self.mirror),
+               "camara": {"configurada": [self.w, self.h], "real": None if self.frame_size is None else list(self.frame_size),
+                          "coincide": None if self.frame_size is None else tuple(self.frame_size) == (self.w, self.h)},
+               "hoja_aruco": {"reproyeccion_px": r1(reg.reproj), "max_reproyeccion_px": r1(getattr(reg, "max_reproj", None)),
+                              "giro_deg": r1(getattr(reg, "rotation_deg", None)), "aviso": getattr(reg, "warning", None),
+                              "poses_aceptadas": getattr(reg, "accepted", 0), "poses_rechazadas": getattr(reg, "rejected", 0),
+                              "reproyeccion_rechazada_px": r1(getattr(reg, "last_rejected_reproj", None))},
+               "profundidad": dict(self.depth_cfg),
+               "collar": {"activado": self.collar is not None, "estado": {k: dict(v) for k, v in self.collar_status.items()}},
+               "raton": {"activado": bool(self.mouse.get("enabled", True)), "mano": self.mouse.get("hand")}}
+        if self.tracker is not None:
+            out["hsv"] = {k: {"lower": list(map(int, v["lower"])), "upper": list(map(int, v["upper"]))} for k, v in self.tracker.markers.items()}
+            n = max(1, self._track_frames)
+            out["deteccion_color_pct"] = {k: round(100.0 * self._track_hits.get(k, 0) / n, 1) for k in self.tracker.markers}
+            out["frames_tracking"] = self._track_frames
+        if self.grasp is not None:
+            out["pinzas"] = {**self.grasp.report(), "umbrales": {k: [round(a, 4), round(b, 4)] for k, (a, b) in
+                                                                   ((h, self.grasp.thresholds(h)) for h in (self.tracker.markers if self.tracker else {}))}}
+        return out
 
 
 # ---------------------------------------------------------------------- demo/sintetico
@@ -865,7 +895,7 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
             if getattr(sim.tissue, "t", 0) > 10: save_report(sim)      # cada intento queda en progreso.csv
             sim.tissue.reset(); sim.t_start = None; sim.hint_i = 0
             sim.port_hits = 0; sim.port_conflict_s = 0.0; sim._port_in = False; sim._port_last_hit = -1e9; sim.port_min_mm = None
-            sim.frame_ms.clear(); sim.render_ms.clear()
+            sim.frame_ms.clear(); sim.render_ms.clear(); sim._track_frames = 0; sim._track_hits = {}
             if sim.grasp is not None: sim.grasp.reset()
         elif kc == ord('s'):
             p = os.path.join("screenshots", datetime.now().strftime("py3d_%Y%m%d_%H%M%S_%f.png")); private_png(p, out); print("Captura:", p)
