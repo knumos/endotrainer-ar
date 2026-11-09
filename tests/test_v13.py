@@ -34,9 +34,18 @@ class TestV13(unittest.TestCase):
             self.assertTrue(any(s[-1] == "1" for s in st) and any(s[-1] == "2" for s in st))
             self.assertIn("JSCCR", app3d.proc_cfg(p)["_fuentes"])
 
+    def _reinit_taichi(self):
+        """Libera campos nativos de Taichi acumulados en el suite (ReposoTodos + DISEC)."""
+        import taichi as ti
+        from endotrainer.sim3d import backend
+        ti.reset()
+        backend._ACTIVE = None
+        backend.init(["cpu"], verbose=False)
+
     def test_diseccion_estable_y_alerta(self):
         from endotrainer.sim3d.tissue import Tissue3D
         for p in DISEC:
+            self._reinit_taichi()
             c = app3d.proc_cfg(p); T = Tissue3D(c, "baja")
             self.assertEqual(len({int(n) for n in T.scene.node_of_tet if n >= 0}), len(c["nodes"]), p)
             s = [x for x in c["structures"] if x["critical"]][0]; q = np.asarray(s["pts"]); q = (q[0] + q[-1]) / 2
@@ -50,6 +59,7 @@ class TestV13(unittest.TestCase):
     def test_suturas_con_nudo(self):
         from endotrainer.sim3d.bowel import Anastomosis3D
         for p in SUT:
+            self._reinit_taichi()
             c = app3d.proc_cfg(p); A = Anastomosis3D(c, "baja")
             self.assertEqual(A.scene.segment, c["anastomosis"]["segment"])
             self.assertTrue(np.isfinite(A.positions()).all())
