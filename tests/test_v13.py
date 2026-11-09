@@ -12,8 +12,8 @@ try:
 except Exception:
     HAVE = False
 
-DISEC = ["ivor_abdominal", "ivor_toracica", "hemicolectomia_der", "hemicolectomia_izq", "gastrectomia_distal"]
-SUT = ["ivor_anastomosis", "anastomosis_ileocolica", "anastomosis_gastroyeyunal"]
+DISEC = ["ivor_abdominal", "ivor_toracica", "hemicolectomia_der", "hemicolectomia_izq", "gastrectomia_distal", "resection_anterior_baja"]
+SUT = ["ivor_anastomosis", "anastomosis_ileocolica", "anastomosis_gastroyeyunal", "anastomosis_colorrectal"]
 
 
 @unittest.skipUnless(HAVE, "taichi")

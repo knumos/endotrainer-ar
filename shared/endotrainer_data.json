@@ -1,5 +1,5 @@
 {
- "version": "1.3.22",
+ "version": "1.3.23",
  "_nota": "Fuente UNICA de contenido compartido (Python + Web). Coordenadas normalizadas: origen centro, 1.0 = media altura (360 px a 1280x720), y hacia abajo. Contenido clinico APROXIMADO, pendiente de revision.",
  "reference": {
   "width": 1280,
@@ -4917,6 +4917,468 @@
      "En clínica, la gastroyeyunostomía Billroth II o en Y de Roux suele ser laterolateral / mecánica; este modo es un sustituto manual término-terminal.",
      "Comprueba orientación, vascularización y ausencia de tensión; distribuye puntos y cierra con nudo 2-1-1 (k).",
      "No se simulan grapadora, sección, extracción de pieza ni una segunda yeyunoyeyunostomía. No cambia automáticamente de modo."
+    ]
+   },
+   "resection_anterior_baja": {
+    "title": "Resección anterior baja · ligadura alta de AMI + TME + 253/252/251 (APROXIMADO)",
+    "engine": "tissue",
+    "side": "izquierda / pelvis",
+    "fat_thickness_m": 0.024,
+    "_mapa": "Mapa propio (no heredado): x = medial (aorta/AMI, x≈0,012 línea media) -> lateral izquierdo (mesocolon/sigma), y = craneal (origen de la AMI, VMI, Treitz; y=0) -> caudal (promontorio y≈0,04, mesorrecto distal y≈0,07), z hacia la óptica (z alto = anterior). field_m por defecto [0,1, 0,07]. Esquema 2,5D APROXIMADO: la pelvis curva y el sacro no se modelan.",
+    "_fuentes": "Caso docente: ligadura ALTA de la AMI en su origen aórtico (1-2 cm de la aorta para no lesionar el plexo hipogástrico superior) + VMI a nivel del páncreas; la cólica izquierda, sigmoidea y rectal superior quedan en la pieza (Kim et al., Yonsei Med J 2021;62:187-199, PMID 33635008). La ligadura BAJA (distal al origen de la cólica izquierda, preservándola) es una alternativa aceptada por perfusión y protección nerviosa, sin diferencias oncológicas demostradas (Hajibandeh et al., Dis Colon Rectum 2020;63:988-999, PMID 32243350); no es la variante evaluada. Ganglios JSCCR del recto: principal 253 (AMI desde su origen hasta la cólica izquierda) = D3, intermedio 252 (tronco de la AMI), perirrectal 251 (a lo largo de la rectal superior) (J Anus Rectum Colon 2019;3:175-195, PMC6845287). Laterales 263/273/283 solo contexto (el modo pelvis ya enseña la pared pélvica; JSCCR 2019, Int J Clin Oncol 2020;25:1-42, PMID 31203527, indica la disección lateral si el borde inferior está bajo la reflexión peritoneal y sobrepasa la muscular propia). TME en el «holy plane» (Heald, Br J Surg 1982;69:613-6, PMID 6751457; J R Soc Med 1988;81:503-8, PMID 3184105). Plexo hipogástrico superior alrededor de la raíz de la AMI, nervios hipogástricos sobre el promontorio ~1 cm lateral a la línea media; fascia de Waldeyer (rectosacra) a S3-S4 sobre el plexo venoso presacro; Denonvilliers anterior al recto (Kim 2021; Cho et al., Ann Coloproctol 2024;40:384-411, PMID 39228201). Margen distal (contexto, no simulado): JSCCR 2019, 3 cm en RS/Ra y 2 cm en Rb. Posiciones, calibres y bandas no-go: APROXIMADO, esquema pedagógico; sin clips, grapadora, sección, extracción de pieza ni ileostomía.",
+    "structures": [
+     {
+      "name": "Aorta",
+      "kind": "arteria",
+      "critical": true,
+      "radius": 0.008,
+      "pts": [
+       [
+        0.012,
+        0.0,
+        0.002
+       ],
+       [
+        0.012,
+        0.03,
+        0.002
+       ]
+      ]
+     },
+     {
+      "name": "A. mesentérica inferior (origen, ligadura alta)",
+      "kind": "arteria",
+      "critical": false,
+      "radius": 0.003,
+      "pts": [
+       [
+        0.016,
+        0.01,
+        0.009
+       ],
+       [
+        0.024,
+        0.018,
+        0.012
+       ],
+       [
+        0.032,
+        0.026,
+        0.013
+       ]
+      ],
+      "ligate": true
+     },
+     {
+      "name": "A. cólica izquierda (en la pieza)",
+      "kind": "arteria",
+      "critical": false,
+      "radius": 0.0018,
+      "pts": [
+       [
+        0.032,
+        0.026,
+        0.013
+       ],
+       [
+        0.055,
+        0.018,
+        0.016
+       ],
+       [
+        0.085,
+        0.008,
+        0.014
+       ]
+      ]
+     },
+     {
+      "name": "A. rectal superior (en la pieza)",
+      "kind": "arteria",
+      "critical": false,
+      "radius": 0.0025,
+      "pts": [
+       [
+        0.032,
+        0.026,
+        0.013
+       ],
+       [
+        0.034,
+        0.036,
+        0.0125
+       ],
+       [
+        0.03,
+        0.048,
+        0.012
+       ],
+       [
+        0.027,
+        0.06,
+        0.012
+       ]
+      ]
+     },
+     {
+      "name": "A. sigmoidea (en la pieza)",
+      "kind": "arteria",
+      "critical": false,
+      "radius": 0.0018,
+      "pts": [
+       [
+        0.034,
+        0.036,
+        0.0125
+       ],
+       [
+        0.055,
+        0.044,
+        0.015
+       ],
+       [
+        0.08,
+        0.052,
+        0.013
+       ]
+      ]
+     },
+     {
+      "name": "V. mesentérica inferior (junto a Treitz, ligar)",
+      "kind": "vena",
+      "critical": false,
+      "radius": 0.0025,
+      "pts": [
+       [
+        0.042,
+        0.0,
+        0.008
+       ],
+       [
+        0.041,
+        0.014,
+        0.008
+       ],
+       [
+        0.04,
+        0.028,
+        0.008
+       ]
+      ],
+      "ligate": true
+     },
+     {
+      "name": "Plexo hipogástrico superior (promontorio)",
+      "kind": "nervio",
+      "critical": true,
+      "radius": 0.0012,
+      "pts": [
+       [
+        0.013,
+        0.016,
+        0.0105
+       ],
+       [
+        0.013,
+        0.03,
+        0.0105
+       ],
+       [
+        0.016,
+        0.04,
+        0.006
+       ]
+      ]
+     },
+     {
+      "name": "Nervio hipogástrico izq.",
+      "kind": "nervio",
+      "critical": true,
+      "radius": 0.001,
+      "pts": [
+       [
+        0.016,
+        0.04,
+        0.006
+       ],
+       [
+        0.024,
+        0.055,
+        0.005
+       ],
+       [
+        0.03,
+        0.07,
+        0.005
+       ]
+      ]
+     },
+     {
+      "name": "Nervio hipogástrico der.",
+      "kind": "nervio",
+      "critical": true,
+      "radius": 0.001,
+      "pts": [
+       [
+        0.016,
+        0.04,
+        0.006
+       ],
+       [
+        0.01,
+        0.055,
+        0.005
+       ],
+       [
+        0.006,
+        0.07,
+        0.005
+       ]
+      ]
+     },
+     {
+      "name": "Uréter izq.",
+      "kind": "ureter",
+      "critical": true,
+      "radius": 0.0022,
+      "pts": [
+       [
+        0.06,
+        0.0,
+        0.002
+       ],
+       [
+        0.062,
+        0.04,
+        0.002
+       ],
+       [
+        0.056,
+        0.07,
+        0.002
+       ]
+      ]
+     },
+     {
+      "name": "Vasos gonadales izq.",
+      "kind": "vena",
+      "critical": true,
+      "radius": 0.0015,
+      "pts": [
+       [
+        0.054,
+        0.0,
+        0.004
+       ],
+       [
+        0.064,
+        0.035,
+        0.0075
+       ],
+       [
+        0.078,
+        0.07,
+        0.004
+       ]
+      ]
+     },
+     {
+      "name": "Flexura duodenoyeyunal (Treitz) / borde inferior del páncreas",
+      "kind": "nogo",
+      "critical": true,
+      "radius": 0.004,
+      "pts": [
+       [
+        0.028,
+        0.0,
+        0.012
+       ],
+       [
+        0.03,
+        0.008,
+        0.012
+       ]
+      ]
+     },
+     {
+      "name": "Fascia presacra / de Waldeyer (venas presacras, APROXIMADO)",
+      "kind": "nogo",
+      "critical": true,
+      "radius": 0.0025,
+      "pts": [
+       [
+        0.018,
+        0.05,
+        0.0015
+       ],
+       [
+        0.018,
+        0.068,
+        0.0015
+       ]
+      ]
+     },
+     {
+      "name": "Denonvilliers / próstata-vesículas o vagina (APROXIMADO)",
+      "kind": "nogo",
+      "critical": true,
+      "radius": 0.003,
+      "pts": [
+       [
+        0.008,
+        0.069,
+        0.013
+       ],
+       [
+        0.04,
+        0.069,
+        0.013
+       ]
+      ]
+     }
+    ],
+    "nodes": [
+     {
+      "name": "Ganglio 253 (principal, raíz de la AMI)",
+      "c": [
+       0.023,
+       0.01,
+       0.016
+      ],
+      "r": 0.0035
+     },
+     {
+      "name": "Ganglio 252 (intermedio, tronco de la AMI)",
+      "c": [
+       0.04,
+       0.031,
+       0.017
+      ],
+      "r": 0.0035
+     },
+     {
+      "name": "Ganglio 251 (perirrectal, rectal superior)",
+      "c": [
+       0.037,
+       0.046,
+       0.0165
+      ],
+      "r": 0.0035
+     }
+    ],
+    "contacts_intended": [
+     [
+      "A. mesentérica inferior (origen, ligadura alta)",
+      "Aorta"
+     ],
+     [
+      "A. mesentérica inferior (origen, ligadura alta)",
+      "A. cólica izquierda (en la pieza)"
+     ],
+     [
+      "A. mesentérica inferior (origen, ligadura alta)",
+      "A. rectal superior (en la pieza)"
+     ],
+     [
+      "A. cólica izquierda (en la pieza)",
+      "A. rectal superior (en la pieza)"
+     ],
+     [
+      "A. rectal superior (en la pieza)",
+      "A. sigmoidea (en la pieza)"
+     ],
+     [
+      "Plexo hipogástrico superior (promontorio)",
+      "Aorta"
+     ],
+     [
+      "Plexo hipogástrico superior (promontorio)",
+      "Nervio hipogástrico izq."
+     ],
+     [
+      "Plexo hipogástrico superior (promontorio)",
+      "Nervio hipogástrico der."
+     ],
+     [
+      "Nervio hipogástrico izq.",
+      "Nervio hipogástrico der."
+     ]
+    ],
+    "hints": [
+     "Antes de abrir el plano medial identifica aorta, origen de la AMI, uréter izquierdo (cruza los vasos ilíacos en el estrecho superior), gonadales, plexo hipogástrico superior y nervios hipogástricos.",
+     "Ligadura ALTA (variante evaluada): AMI en su origen, a 1-2 cm de la aorta y separada del plexo hipogástrico superior; VMI junto a Treitz, lejos del páncreas. Energía sostenida 0,3 s lejos de estructuras críticas (APROXIMADO; sin clips ni sección real).",
+     "Cólica izquierda, sigmoidea y rectal superior van con la pieza tras la ligadura alta: no son dianas separadas. La ligadura baja (preservando la cólica izquierda) es una alternativa aceptada por perfusión y nervios, pero no se evalúa aquí.",
+     "D3 JSCCR del recto: expón 253 (raíz de la AMI), 252 (tronco de la AMI) y 251 (perirrectal, a lo largo de la rectal superior). Ganglios laterales (263/273/283): sólo contexto; la pared pélvica se practica en el modo pelvis.",
+     "TME en el plano sagrado (Heald): posterior, por delante de la fascia presacra / Waldeyer (venas presacras); lateral, protegiendo nervios hipogástricos y plexo hipogástrico inferior; anterior, en el plano de Denonvilliers (APROXIMADO).",
+     "La movilización del ángulo esplénico para una anastomosis sin tensión se practica en hemicolectomia_izq (menú I); aquí la zona de movilización es el plano de TME.",
+     "Tras pedículos, D3 y TME, abre anastomosis_colorrectal (menú N) manualmente. No se simulan sección intestinal, grapadora, extracción de pieza ni ileostomía de protección; no cambia automáticamente de modo."
+    ],
+    "mobilization": {
+     "label": "Plano sagrado / mesorrecto (TME, APROXIMADO)",
+     "min": [
+      0.006,
+      0.05,
+      0.011
+     ],
+     "max": [
+      0.042,
+      0.065,
+      0.024
+     ]
+    },
+    "next_anastomosis": {
+     "mode": "anastomosis_colorrectal",
+     "menu": "N"
+    },
+    "fase_ganglios": "D3",
+    "tips_nodos": "D3 JSCCR (recto): expón 253, 252 y 251; laterales 263/273/283 sólo contexto (modo pelvis). Protege plexo hipogástrico superior y uréter en la raíz de la AMI.",
+    "tips_movilizacion": "TME en el plano sagrado (APROXIMADO): por delante de la fascia presacra / Waldeyer, lateral a los nervios hipogástricos y detrás de Denonvilliers en el plano anterior; tracción suave."
+   },
+   "anastomosis_colorrectal": {
+    "title": "Anastomosis colorrectal tras resección anterior baja · sutura manual (APROXIMADO)",
+    "engine": "anastomosis",
+    "side": "pelvis",
+    "anastomosis": {
+     "segment": "recto",
+     "air_z": 0.05,
+     "max_edge_m": 0.012,
+     "plan": {
+      "theta_deg": [
+       180,
+       155,
+       130,
+       110,
+       90
+      ],
+      "edge_m": 0.005
+     },
+     "demo_pull_N": [
+      0.6,
+      0.7,
+      0.4,
+      4.5,
+      0.8
+     ],
+     "colors": {
+      "_nota": "Colon/recto: serosa más pálida/amarillenta (grasa subserosa); mismos colores que anastomosis_colon.",
+      "serosa": [
+       0.85,
+       0.68,
+       0.52
+      ],
+      "mucosa": [
+       0.7,
+       0.34,
+       0.32
+      ]
+     },
+     "_nota": "Dos cabos tubulares del motor existente con el segmento 'recto' (pared 3 mm, r_out 0,02). Fuerzas de demo y espaciado del plan reutilizados de anastomosis_colon, sin fuente nueva. Sustituto pedagógico APROXIMADO."
+    },
+    "hints": [
+     "Ejercicio manual término-terminal APROXIMADO de colon descendente a muñón rectal (pared ~3 mm): bocados transmurales.",
+     "En clínica, tras la resección anterior baja el recto se secciona con endograpadora y la anastomosis colorrectal suele ser mecánica (doble grapado); en casos ultrabajos, coloanal manual o mecánica. Este modo es un sustituto manual.",
+     "Comprueba colon bien vascularizado y sin tensión (movilización del ángulo esplénico en el modo hemicolectomia_izq); empieza por el borde mesentérico y avanza cada 4-5 mm.",
+     "Cierra con nudo de cirujano 2-1-1 (tecla k). No se simulan grapadora, sección, extracción de pieza ni ileostomía de protección. No cambia automáticamente de modo."
     ]
    }
   },

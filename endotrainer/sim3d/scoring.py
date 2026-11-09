@@ -33,7 +33,7 @@ def summarize(rep):
         expo = list((d.get("exposicion_ganglios") or {}).values())
         prog = 100 * float(np.mean(expo)) if expo else d.get("grasa_retirada_pct", 0)
         if "movilizacion_pct" in d and (nxt_cfg or d.get("pediculos_total", 0)):
-            gastric = proc == "gastrectomia_distal"
+            gastric = proc == "gastrectomia_distal"   # textos propios opcionales: tips_nodos / tips_movilizacion (p. ej. RAB)
             s["siguiente_anastomosis"] = nxt
             done, total = len(d.get("vasos_ligados", {})), d.get("pediculos_total", 0)
             s.update(pediculos_ligados=done, pediculos_total=total, movilizacion_pct=d["movilizacion_pct"])
@@ -41,9 +41,9 @@ def summarize(rep):
             if done < total:
                 tips.append(f"Control vascular: completa los pedículos ({done}/{total}); energía sostenida 0,3 s lejos de estructuras críticas (APROXIMADO).")
             if expo and min(expo) < 0.6:
-                tips.append("D2 JGCA distal: expón 1, 3, 4sb, 4d, 5, 6, 7, 8a, 9, 11p y 12a; protege páncreas y pedículo hepático." if gastric else "D2 JSCCR: expón los ganglios pericólicos e intermedios; D3/CME no se evalúa.")
+                tips.append(cfg.get("tips_nodos") or ("D2 JGCA distal: expón 1, 3, 4sb, 4d, 5, 6, 7, 8a, 9, 11p y 12a; protege páncreas y pedículo hepático." if gastric else "D2 JSCCR: expón los ganglios pericólicos e intermedios; D3/CME no se evalúa."))
             if d["movilizacion_pct"] < 90:
-                tips.append("Movilización del epiplón mayor / gastrocólico (APROXIMADO): retira grasa superficial, protegiendo páncreas, pedículo hepático y colon/mesocolon." if gastric else "Movilización: retira la grasa superficial lateral en Toldt sin profundizar hacia uréter ni gonadales.")
+                tips.append(cfg.get("tips_movilizacion") or ("Movilización del epiplón mayor / gastrocólico (APROXIMADO): retira grasa superficial, protegiendo páncreas, pedículo hepático y colon/mesocolon." if gastric else "Movilización: retira la grasa superficial lateral en Toldt sin profundizar hacia uréter ni gonadales."))
             tips.append("Reconstrucción en modo separado: " + nxt + ". Sin sección intestinal ni extracción de pieza simuladas.")
         ex = d.get("escision")
         if ex:

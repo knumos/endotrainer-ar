@@ -419,7 +419,7 @@ class Tissue3D:
         total = sum(bool(s.get("ligate")) and not s.get("critical") for s in self.scene.structures)
         nodes_done = all(self.node_exposure(i) >= self.cfg["node_exposed_fraction"] for i in range(len(self.cfg["nodes"])))
         mob = self.mobilization_pct()
-        phase = ("control vascular" if len(self.vasos_ligados) < total else "D2" if not nodes_done
+        phase = ("control vascular" if len(self.vasos_ligados) < total else self.cfg.get("fase_ganglios", "D2") if not nodes_done
                  else "movilización" if mob < 90 else "anastomosis (modo siguiente)")
         return {"fase": phase, "completo": len(self.vasos_ligados) == total and nodes_done and mob >= 90,
                 "pediculos": len(self.vasos_ligados), "total": total, "movilizacion_pct": round(float(mob), 1),
