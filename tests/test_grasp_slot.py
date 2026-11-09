@@ -94,6 +94,8 @@ class TestGraspSlotStable(unittest.TestCase):
     def test_anastomosis_reserved_left_slot_survives_right_entry(self):
         from endotrainer.sim3d.bowel import Anastomosis3D, OPEN as BOPEN
         from endotrainer.sim3d.app3d import cfg3d
+        from endotrainer.sim3d import backend
+        backend.init(["cpu"], verbose=False)     # el modulo solo (sin Sim3D previo) no tenia taichi inicializado
         A = Anastomosis3D(cfg3d(), "test")
         pl, pr = A.scene.X[0].copy(), A.scene.X[-1].copy()
         A.step(1 / 60, {"izquierda": {"pos": pl, "jaw": BOPEN}})
@@ -108,6 +110,33 @@ class TestGraspSlotStable(unittest.TestCase):
         np.testing.assert_allclose(A.solver.tip.to_numpy()[0], pl, atol=1e-7)
         np.testing.assert_allclose(A.solver.tip.to_numpy()[1], pr, atol=1e-7)
         self.assertEqual(A.grab["izquierda"]["h"], 0)
+
+    def test_slot_owner_change_does_not_sweep(self):
+        """v1.3.19 [01] + Tissue3D._slots: al perderse la derecha la izquierda pasa de la ranura 1 a la 0 y la ranura 0
+        interpolaba desde la ultima punta DERECHA hasta la IZQUIERDA, barriendo el tejido entre ambas pinzas (9 nov 2026).
+        v1.3.20: al cambiar de dueno, tip_prev = tip."""
+        T, pl, pr = self._setup()
+        both = {"izquierda": {"pos": pl, "jaw": OPEN}, "derecha": {"pos": pr, "jaw": OPEN}}
+        t = self._run(T, both, 3, 0.0)
+        np.testing.assert_allclose(T.solver.tip.to_numpy()[0], pr, atol=1e-6)        # derecha en la ranura 0
+        collide = T.solver._collide_update; seen = []
+
+        def observe(dt, a):
+            seen.append(T.solver.tip_prev.to_numpy()[0].copy())
+            collide(dt, a)
+
+        T.solver._collide_update = observe
+        try:
+            T.step(1 / 60, {"izquierda": {"pos": pl, "jaw": OPEN}}, t)                  # derecha perdida
+        finally:
+            T.solver._collide_update = collide
+        self.assertTrue(seen)
+        for tp in seen:
+            np.testing.assert_allclose(tp, pl, atol=1e-6, err_msg="la ranura 0 interpola desde la punta derecha")
+        # y al volver la derecha a la ranura 0 tampoco barre desde la izquierda
+        T.step(1 / 60, both, t + 1 / 60)
+        np.testing.assert_allclose(T.solver.tip_prev.to_numpy()[0], pr, atol=1e-6)
+        np.testing.assert_allclose(T.solver.tip_prev.to_numpy()[1], pl, atol=1e-6)
 
     def test_position_cache_invalidated_on_reset_and_step(self):
         T, pl, _ = self._setup()

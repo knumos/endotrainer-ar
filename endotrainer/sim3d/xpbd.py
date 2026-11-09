@@ -52,6 +52,7 @@ class XPBDSolver:
         self.w.copy_from(self.w0); self.grab.fill(0); self.goff.fill(0); self.push.fill(0)
         self.active.fill(1); self.stretch.fill(1.0)
         self.tip.fill(-10.0); self.tip_prev.fill(-10.0); self.tip_r.fill(0.0)
+        self._owners = [None, None]
 
     # ---------------------------------------------------------------- kernels
     @ti.kernel
@@ -135,13 +136,17 @@ class XPBDSolver:
                 self.v[i] = ti.Vector([0.0, 0.0, 0.0])
 
     # ---------------------------------------------------------------- API
-    def step(self, dt, substeps, tips=None, tip_radius=None):
-        """tips: lista de 2 posiciones 3D (o None) de las puntas en este frame."""
+    def step(self, dt, substeps, tips=None, tip_radius=None, owners=None):
+        """tips: lista de 2 posiciones 3D (o None) de las puntas en este frame.
+        owners: mano de cada ranura (opcional). Si una ranura cambia de dueno (p. ej. la izquierda pasa a la ranura 0
+        al perderse la derecha) no se interpola desde la punta del dueno anterior: tip_prev = tip (sin barrido)."""
         tp = self.tip.to_numpy(); tips = tips or [None, None]
         cur = np.array([t if t is not None else (-10, -10, -10) for t in tips], np.float32)
         for k in range(2):
-            if tp[k, 0] < -5.0 and tips[k] is not None:
+            if tips[k] is not None and (tp[k, 0] < -5.0 or (owners is not None and owners[k] != self._owners[k])):
                 tp[k] = cur[k]
+        if owners is not None:
+            self._owners = [owners[k] if tips[k] is not None else None for k in range(2)]
         self.tip_prev.from_numpy(tp); self.tip.from_numpy(cur)
         self.tip_r.from_numpy(np.array([(tip_radius or [0, 0])[k] if tips[k] is not None else 0 for k in range(2)], np.float32))
         h = dt / substeps

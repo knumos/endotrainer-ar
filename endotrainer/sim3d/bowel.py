@@ -240,9 +240,9 @@ class Anastomosis3D:
     def step(self, dt, tools, now=None):
         now = self.t + dt if now is None else now; self.t = now; self._dt = dt
         a = self.a
-        tips = [None, None]; tr = [0.0, 0.0]
+        tips = [None, None]; tr = [0.0, 0.0]; owners = [None, None]
         for h, (hand, tl) in self._slots(tools):
-            p, jaw = tl.get("pos"), tl.get("jaw"); prev = self.jaw.get(hand)
+            p, jaw = tl.get("pos"), tl.get("jaw"); prev = self.jaw.get(hand); owners[h] = hand
             if p is None:
                 self.jaw[hand] = jaw; continue
             p = np.asarray(p, float)
@@ -282,7 +282,7 @@ class Anastomosis3D:
         self._thread_forces(now)
         self._knot_close()
         t0 = time.perf_counter()
-        self.solver.step(dt, self.substeps, tips, tr)
+        self.solver.step(dt, self.substeps, tips, tr, owners)
         self._pos = None
         self.sim_ms.append((time.perf_counter() - t0) * 1000)
         if now > self.banner_until:

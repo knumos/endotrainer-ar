@@ -140,9 +140,9 @@ class Tissue3D:
         self.t = now
         cfg = self.cfg; gc = cfg["grasp"]
         x = self.positions()
-        tips = [None, None]; tr = [0.0, 0.0]
+        tips = [None, None]; tr = [0.0, 0.0]; owners = [None, None]
         for h, (hand, tl) in self._slots(tools):
-            p, jaw = tl.get("pos"), tl.get("jaw")
+            p, jaw = tl.get("pos"), tl.get("jaw"); owners[h] = hand
             prev = self.jaw.get(hand)
             if p is not None:
                 p = np.asarray(p, float)
@@ -170,7 +170,7 @@ class Tissue3D:
             if hand not in tools or tools[hand].get("pos") is None:
                 self._ligation_hold.pop(hand, None)
         t0 = time.perf_counter()
-        self.solver.step(dt, self.substeps, tips, tr)
+        self.solver.step(dt, self.substeps, tips, tr, owners)
         self._pos = None
         self.sim_ms.append((time.perf_counter() - t0) * 1000)
         if self.grab:
