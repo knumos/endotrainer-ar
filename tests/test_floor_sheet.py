@@ -2,7 +2,7 @@
 
 Caso real (9 nov 2026): la hoja se coloco en otra orientacion y la escena aparecia girada; con IDs pegados en esquinas
 equivocadas la pose se aceptaba aunque la reproyeccion fuera de cientos de px. Ahora: puerta de reproyeccion
-(~8 px, se conserva la pose anterior) y aviso de hoja girada (eje x del campo no va de izquierda a derecha)."""
+(~20 px, se conserva la pose anterior; la sesion real bien colocada daba 6.5 px) y aviso de hoja girada (eje x del campo no va de izquierda a derecha)."""
 import unittest
 import numpy as np
 try:

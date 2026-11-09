@@ -25,7 +25,8 @@ def sheet_object_points(cfg):
     return out
 
 
-MAX_REPROJ_PX = 8.0          # APROXIMADO: con la hoja bien pegada la reproyeccion es ~0.5-2 px; IDs cambiados de esquina dan >100 px
+MAX_REPROJ_PX = 20.0         # APROXIMADO: hoja bien colocada 0.5-7 px (sesion real 9 nov 2026: 6.5 px sin calibrar); IDs cambiados >100 px
+DETECT_HALF_FROM_PX = 960    # desde este ancho la hoja se detecta a media resolucion (rendimiento; collar off)
 ROTATION_WARN_DEG = 45.0     # el eje x del campo (trocar izq. -> der.) debe verse de izquierda a derecha en la imagen
 
 
@@ -49,13 +50,24 @@ class ArucoRegistrar:
         self.K, self.dist = K, dist
         self.k, self.hold = smoothing, hold_frames
         self.max_reproj = float(a.get("max_reproj_px", MAX_REPROJ_PX))
+        self.full_res = False       # True si el collar (marcadores de 3 mm) necesita la deteccion a resolucion completa
+        self.detect_min_w = int(a.get("detect_half_from_px", DETECT_HALF_FROM_PX))
         W, H = cfg["field_m"]; self._centre = np.array([W / 2, H / 2, 0.0])
         self.rvec = self.tvec = None; self.lost = 999; self.n_seen = 0; self.reproj = None
         self.warning = None; self.rotation_deg = None; self.rejected = 0; self.accepted = 0; self.last_rejected_reproj = None
 
     def update(self, frame):
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-        corners, ids, _ = self.det.detectMarkers(gray)
+        if not self.full_res and gray.shape[1] >= self.detect_min_w:
+            # hoja de 25 mm: se detecta a media resolucion (~4x menos pixeles) y las esquinas se refinan a resolucion completa
+            small = cv2.resize(gray, (gray.shape[1] // 2, gray.shape[0] // 2), interpolation=cv2.INTER_AREA)
+            corners, ids, _ = self.det.detectMarkers(small)
+            if ids is not None:
+                crit = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 30, 0.01)
+                corners = tuple(cv2.cornerSubPix(gray, ((c.reshape(-1, 2) + 0.5) * 2.0 - 0.5).astype(np.float32), (5, 5), (-1, -1), crit).reshape(1, 4, 2)
+                                for c in corners)
+        else:
+            corners, ids, _ = self.det.detectMarkers(gray)
         self.last = (corners, ids)          # reutilizado por CollarTracker (mismo diccionario, sin 2a deteccion)
         self.n_seen = 0
         if ids is not None:

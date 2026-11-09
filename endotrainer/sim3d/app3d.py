@@ -126,11 +126,14 @@ class HUD:
             self.font = None
 
     def draw(self, img, lines, banner=None, alert=None, hint=None):
+        """Solo se tocan las regiones del HUD (antes: 2 copias + 2 mezclas del frame completo y conversion PIL del
+        frame entero, ~15 ms en CPU de escritorio y ~35 ms en portatil). El texto se rasteriza una vez por cadena
+        (cache) y se mezcla con su mascara: mismo aspecto, ~1-3 ms."""
         h, w = img.shape[:2]
         if hint:
-            ov = img.copy(); cv2.rectangle(ov, (0, h - 26), (w, h), (60, 40, 0), -1); img[:] = cv2.addWeighted(ov, 0.7, img, 0.3, 0)
-        ov = img.copy(); cv2.rectangle(ov, (8, 8), (430, 16 + 22 * len(lines)), (0, 0, 0), -1)
-        img[:] = cv2.addWeighted(ov, 0.45, img, 0.55, 0)
+            r = img[h - 26:h]; r[:] = cv2.addWeighted(np.full_like(r, (60, 40, 0)), 0.7, r, 0.3, 0)
+        y1 = min(h, 16 + 22 * len(lines)); r = img[8:y1, 8:min(w, 430)]
+        r[:] = cv2.convertScaleAbs(r, alpha=0.55)
         if alert:
             col = (0, 0, 255) if alert[0] == 2 else (0, 200, 255)
             cv2.rectangle(img, (0, 0), (w - 1, h - 1), col, 6 if alert[0] == 2 else 3)
@@ -142,18 +145,39 @@ class HUD:
             if hint:
                 cv2.putText(img, shared_ascii(hint), (12, h - 8), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 200), 1, cv2.LINE_AA)
             return img
-        from PIL import Image, ImageDraw
-        pil = Image.fromarray(img[:, :, ::-1]); d = ImageDraw.Draw(pil)
         for i, s in enumerate(lines):
-            d.text((16, 14 + 22 * i), s, font=self.font[16], fill=(240, 240, 240))
+            self._text(img, s, 16, 14 + 22 * i, 16, (240, 240, 240))
         if banner:
-            tw = d.textlength(banner, font=self.font[28])
-            d.rectangle((w / 2 - tw / 2 - 14, h - 78, w / 2 + tw / 2 + 14, h - 30), fill=(150, 0, 0))
-            d.text((w / 2 - tw / 2, h - 74), banner, font=self.font[28], fill=(255, 255, 255))
+            tw = self.font[28].getlength(banner)
+            cv2.rectangle(img, (int(w / 2 - tw / 2 - 14), h - 78), (int(w / 2 + tw / 2 + 14), h - 30), (0, 0, 150), -1)
+            self._text(img, banner, int(w / 2 - tw / 2), h - 74, 28, (255, 255, 255))
         if hint:
-            d.text((12, h - 23), hint, font=self.font[16], fill=(255, 255, 210))
-        img[:] = np.asarray(pil)[:, :, ::-1]
+            self._text(img, hint, 12, h - 23, 16, (210, 255, 255))
         return img
+
+    def _mask(self, s, size):
+        """Mascara alfa (uint8) del texto con la misma fuente/tamano que ImageDraw.text; cache acotada (se vacia al llegar a 512)."""
+        cache = self.__dict__.setdefault("_cache", {})
+        key = (s, size)
+        m = cache.get(key)
+        if m is None:
+            from PIL import Image, ImageDraw
+            f = self.font[size]; x0, y0, x1, y1 = f.getbbox(s)
+            im = Image.new("L", (max(1, x1), max(1, y1)), 0); ImageDraw.Draw(im).text((0, 0), s, font=f, fill=255)
+            m = np.asarray(im)
+            if len(cache) >= 512:
+                cache.clear()
+            cache[key] = m
+        return m
+
+    def _text(self, img, s, x, y, size, bgr):
+        m = self._mask(s, size); h, w = img.shape[:2]
+        x0, y0 = max(0, x), max(0, y); x1, y1 = min(w, x + m.shape[1]), min(h, y + m.shape[0])
+        if x1 <= x0 or y1 <= y0:
+            return
+        a = m[y0 - y:y1 - y, x0 - x:x1 - x].astype(np.float32)[..., None] / 255.0
+        roi = img[y0:y1, x0:x1]
+        roi[:] = (roi * (1.0 - a) + np.array(bgr, np.float32) * a + 0.5).astype(np.uint8)
 
 
 def shared_ascii(s):
@@ -211,10 +235,12 @@ class Sim3D:
         # collar ArUco OPCIONAL (off por defecto desde 1.3.20): solo diagnostico (HUD/informe); nunca mueve la punta
         self.collar = CollarTracker(self.c, self.K, self.dist, {k: v for k, v in cc.items() if k != "enabled"}) if cc.get("enabled", False) else None
         self._collar = {}; self._collar_hist = {}; self.collar_status = {}
+        self.reg.full_res = self.collar is not None     # collar de 3 mm: deteccion ArUco a resolucion completa
         self.hud = HUD(); self.show_help = True
         self.frame_ms = []; self.render_ms = []; self.t_start = None; self.last_pose_src = "virtual"
         self._slow = self._fast = 0
         self.frame_size = None; self._track_frames = 0; self._track_hits = {}
+        self.stage_ms = {}; self._mark = None          # tiempos por etapa (ms) del frame 3D, para el informe
 
     def setup_tracking(self, markers, tracking_cfg=None, grasp_cfg=None):
         from endotrainer.tracking.color_marker import ColorMarkerTracker, tracker_kwargs
@@ -292,6 +318,17 @@ class Sim3D:
             self._depth_frozen[hand] = z
         return z
 
+    def _stage(self, name):
+        now = time.perf_counter()
+        if self._mark is not None:
+            self.stage_ms.setdefault(name, deque(maxlen=600)).append((now - self._mark) * 1000)
+        self._mark = now
+
+    def stage_report(self):
+        """{etapa: {medio, p95}} en ms (ultimos 600 frames). tejido_paso incluye el solver (sim_ms) y la logica Python."""
+        return {k: {"medio": round(float(np.mean(v)), 2), "p95": round(float(np.percentile(v, 95)), 2)}
+                for k, v in self.stage_ms.items() if len(v)}
+
     def _warn_sheet(self):
         """Aviso de consola una vez por cambio (el HUD lo muestra en cada frame)."""
         w = getattr(self.reg, "warning", None)
@@ -323,16 +360,20 @@ class Sim3D:
             raw = cv2.resize(raw, (self.w, self.h), interpolation=cv2.INTER_AREA)
         else:
             self.size_warning = None
+        self._mark = t0; self._stage("reescalado")
         R, tv = self.pose(raw)
+        self._stage("aruco_hoja")
         scripted = bool(tips_px or tips_3d)
         tips_px = dict(tips_px or {}); jaws = dict(jaws or {}); cautery = dict(cautery or {})
         if self.tracker is not None and not tips_px:
             hu = self.h / 2
             dets = self.tracker.update(raw, shared.data()["grasp"]["max_jaw_distance"] * hu, shared.data()["grasp"]["second_blob_min_ratio"])
             tips = self.tracker.tips(dets)
+            self._stage("color_hsv")
             # area de las DOS marcas (abierta) o del blob fusionado (cerrada): no salta al cerrar; None = posicion retenida
             self._areas = {k: getattr(self.tracker, "area_total", {}).get(k) for k in tips}
             self._collar = self._collar_reliable(self.collar_seen(raw), tips)
+            self._stage("collar")
             self._track_frames += 1
             for k, v in tips.items():
                 self._track_hits[k] = self._track_hits.get(k, 0) + (v is not None)
@@ -375,6 +416,7 @@ class Sim3D:
             if hand == m["hand"] and m["px"] is not None:
                 p = p + np.array([0, 0, m["lift"]])
             tools[hand] = {"pos": p, "jaw": jaws.get(hand), "cautery": bool(cautery.get(hand))}
+        self._stage("pinzas_y_puntas_3d")
         step_tools = tools
         if self.tracker is not None and not scripted and any(h not in tools for h in getattr(self.tissue, "grab", {})):
             # marcador perdido (tras el tope de oclusion): soltar, nunca pegado (solo para la fisica; no se dibuja)
@@ -384,6 +426,7 @@ class Sim3D:
             self._port_collide(tools, dt, now)
         self.tissue.step(dt, step_tools, now - self.t_start)
         self._adapt()
+        self._stage("tejido_paso")
         r0 = time.perf_counter()
         draw_tools = [{"pos": tl["pos"] + (np.array([0, 0, self.c["grasp"]["lift_m"]]) if hand in self.tissue.grab else 0),
                        "axis": self.tool_axis(hand, tl["pos"]), "jaw": tl["jaw"], "cautery": tl["cautery"]} for hand, tl in tools.items()]
@@ -391,7 +434,9 @@ class Sim3D:
         if self.mirror:   # espejo: practicar el lado contralateral (la anatomia del JSON es la pared DERECHA)
             out = np.ascontiguousarray(out[:, ::-1])
         self.render_ms.append((time.perf_counter() - r0) * 1000)
+        self._stage("render")
         self._hud(out, tools)
+        self._stage("hud")
         self.frame_ms.append((time.perf_counter() - t0) * 1000)
         return out
 
@@ -545,7 +590,10 @@ class Sim3D:
                               "reproyeccion_rechazada_px": r1(getattr(reg, "last_rejected_reproj", None))},
                "profundidad": dict(self.depth_cfg),
                "collar": {"activado": self.collar is not None, "estado": {k: dict(v) for k, v in self.collar_status.items()}},
-               "raton": {"activado": bool(self.mouse.get("enabled", True)), "mano": self.mouse.get("hand")}}
+               "raton": {"activado": bool(self.mouse.get("enabled", True)), "mano": self.mouse.get("hand")},
+               "tiempos_ms": self.stage_report(),
+               "bucle_ms": {k: {"medio": round(float(np.mean(v)), 2), "p95": round(float(np.percentile(v, 95)), 2)}
+                            for k, v in getattr(self, "loop_ms", {}).items() if len(v)}}
         if self.tracker is not None:
             out["hsv"] = {k: {"lower": list(map(int, v["lower"])), "upper": list(map(int, v["upper"]))} for k, v in self.tracker.markers.items()}
             n = max(1, self._track_frames)
@@ -878,13 +926,19 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
     from endotrainer.core.storage import private_dir, private_png
     private_dir("sessions"); private_dir("screenshots")
     clock = ScoringClock(); last_out = None
+    sim.loop_ms = {"camara_lectura": deque(maxlen=600), "frame_3d": deque(maxlen=600), "pantalla": deque(maxlen=600)}
     while True:
+        q0 = time.perf_counter()
         raw = cam.read()
+        q1 = time.perf_counter()
         now = clock.advance(time.monotonic(), cam.fresh)
         out = live_frame(sim, raw, now, cam.fresh, last_out)
         if cam.fresh:
             last_out = out
+        q2 = time.perf_counter()
         cv2.imshow(WINDOW, out); k = cv2.waitKeyEx(1)
+        sim.loop_ms["camara_lectura"].append((q1 - q0) * 1000); sim.loop_ms["frame_3d"].append((q2 - q1) * 1000)
+        sim.loop_ms["pantalla"].append((time.perf_counter() - q2) * 1000)
         kc = k & 0xFF if k != -1 else -1
         if kc in (ord('q'), 27): break
         elif kc == ord(' '): sim.pedal_until = clock.value + 0.35
@@ -908,7 +962,7 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
             if getattr(sim.tissue, "t", 0) > 10: save_report(sim)      # cada intento queda en progreso.csv
             sim.tissue.reset(); sim.t_start = None; sim.hint_i = 0
             sim.port_hits = 0; sim.port_conflict_s = 0.0; sim._port_in = False; sim._port_last_hit = -1e9; sim.port_min_mm = None
-            sim.frame_ms.clear(); sim.render_ms.clear(); sim._track_frames = 0; sim._track_hits = {}
+            sim.frame_ms.clear(); sim.render_ms.clear(); sim._track_frames = 0; sim._track_hits = {}; sim.stage_ms.clear()
             if sim.grasp is not None: sim.grasp.reset()
         elif kc == ord('s'):
             p = os.path.join("screenshots", datetime.now().strftime("py3d_%Y%m%d_%H%M%S_%f.png")); private_png(p, out); print("Captura:", p)

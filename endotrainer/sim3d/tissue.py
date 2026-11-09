@@ -93,14 +93,18 @@ class Tissue3D:
             self._surf = F.astype(np.int32)
         return self._surf
 
-    def surface_point(self, origin, direction, max_t=1.0):
-        """Rayo -> primer punto de la superficie (heightfield de los vertices de superficie). None si no corta."""
-        x = self.positions(); F = self.surface()
+    def _heightmap(self, g=72):
+        """Altura maxima de la superficie por celda (g x g). Cache por posiciones (cambian en cada paso) y topologia:
+        con dos pinzas se construia dos veces por frame (~2-5 ms cada una en CPU)."""
+        x = self.positions(); c = getattr(self, "_hm", None)
+        if c is not None and c[0] is x and c[1] == self.topo:
+            return c[2]
+        F = self.surface()
         # se rasterizan los triangulos de superficie (muestras baricentricas): los huecos de diseccion quedan abiertos
         # tambien en mallas gruesas (antes: maximo por vertice -> el borde "tapaba" el hueco)
         bc = np.array([(a, b, 1 - a - b) for a in np.linspace(0, 1, 5) for b in np.linspace(0, 1, 5) if a + b <= 1.0001])
         T3 = x[F]; P = np.einsum("sk,fkd->fsd", bc, T3).reshape(-1, 3)
-        W, H = self.cfg["field_m"]; g = 72
+        W, H = self.cfg["field_m"]
         ix = np.clip((P[:, 0] / W * g).astype(int), 0, g - 1); iy = np.clip((P[:, 1] / H * g).astype(int), 0, g - 1)
         hm = np.full((g, g), -1.0); np.maximum.at(hm, (ix, iy), P[:, 2])
         for _ in range(8):   # mallas gruesas: rellenar celdas vacias con el maximo de las vecinas
@@ -110,17 +114,23 @@ class Tissue3D:
             pad = np.pad(hm, 1, constant_values=-1.0)
             nb = np.max([pad[1 + a:g + 1 + a, 1 + b:g + 1 + b] for a in (-1, 0, 1) for b in (-1, 0, 1)], axis=0)
             hm[e] = nb[e]
+        self._hm = (x, self.topo, hm)
+        return hm
+
+    def surface_point(self, origin, direction, max_t=1.0):
+        """Rayo -> primer punto de la superficie (heightfield de los vertices de superficie). None si no corta."""
+        hm = self._heightmap()
+        W, H = self.cfg["field_m"]; g = hm.shape[0]
         o = np.asarray(origin, float); d = np.asarray(direction, float); d = d / np.linalg.norm(d)
         step = 0.0005
-        for k in range(int(max_t / step)):
-            p = o + d * (k * step)
-            if 0 <= p[0] < W and 0 <= p[1] < H:
-                h = hm[int(p[0] / W * g), int(p[1] / H * g)]
-                if h >= 0 and p[2] <= h:
-                    return p
-            if p[2] < 0:
-                return p
-        return None
+        # mismo recorrido que el bucle de pasos de 0.5 mm, vectorizado (primer k que toca superficie o z < 0)
+        k = np.arange(int(max_t / step)); P = o[None] + d[None] * (k * step)[:, None]
+        inside = (P[:, 0] >= 0) & (P[:, 0] < W) & (P[:, 1] >= 0) & (P[:, 1] < H)
+        hz = np.full(len(k), -1.0)
+        hz[inside] = hm[(P[inside, 0] / W * g).astype(int), (P[inside, 1] / H * g).astype(int)]
+        hit = (inside & (hz >= 0) & (P[:, 2] <= hz)) | (P[:, 2] < 0)
+        i = int(np.argmax(hit))
+        return P[i] if hit[i] else None
 
     def structure_distances(self, p):
         """{nombre: distancia (m) de p a la pared de la estructura}"""
