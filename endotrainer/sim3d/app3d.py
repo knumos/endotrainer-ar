@@ -636,7 +636,8 @@ class Sim3D:
                "frames_pose": dict(self.pose_frames), "cambios_modo_v": self.mode_changes,
                "camara": {"configurada": [self.w, self.h], "real": None if self.frame_size is None else list(self.frame_size),
                           "coincide": None if self.frame_size is None else tuple(self.frame_size) == (self.w, self.h),
-                          "aviso": getattr(self, "size_warning", None)},
+                          "aviso": getattr(self, "size_warning", None),
+                          **(self.cam.info() if hasattr(getattr(self, "cam", None), "info") else {})},
                "hoja_aruco": {"reproyeccion_px": r1(reg.reproj), "max_reproyeccion_px": r1(getattr(reg, "max_reproj", None)),
                               "giro_deg": r1(getattr(reg, "rotation_deg", None)), "aviso": getattr(reg, "warning", None),
                               "poses_aceptadas": getattr(reg, "accepted", 0), "poses_rechazadas": getattr(reg, "rejected", 0),
@@ -947,13 +948,15 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
     from endotrainer.core.camera import Camera, ScoringClock, live_frame
     cc = local_cfg.get("camera", {})
     w, h = cc.get("width", 1280), cc.get("height", 720)
-    cam = Camera(cc.get("index", 0) if camera_index is None else camera_index, w, h, cc.get("fps", 30), cc.get("backend", "auto"), test)
+    cam = Camera(cc.get("index", 0) if camera_index is None else camera_index, w, h, cc.get("fps", 30), cc.get("backend", "auto"), test,
+                 cc.get("max_failures", 15), cc.get("reopen_interval_s", 2.0), fourcc=cc.get("fourcc", "MJPG"), threaded=cc.get("threaded", True), buffersize=cc.get("buffersize", 1))
     if calib_path and os.path.exists(calib_path):
         with open(calib_path, encoding="utf-8") as _f:
             calib = json.load(_f)
     else:
         calib = None
     sim = Sim3D(w, h, preset, backend_name, local_cfg, calib, procedure=procedure)
+    sim.cam = cam                    # informe: formato, backend y fps reales de captura
     if virtual:
         sim.mode = "virtual"
     from endotrainer.tracking.color_marker import DEFAULT_MARKERS

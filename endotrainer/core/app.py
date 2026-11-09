@@ -359,7 +359,7 @@ def run(cfg, camera_index=None, test=False):
     cc = cfg.get("camera", {})
     cam = Camera(cc.get("index", 0) if camera_index is None else camera_index, cc.get("width", 1280),
                  cc.get("height", 720), cc.get("fps", 30), cc.get("backend", "auto"), test,
-                 cc.get("max_failures", 15), cc.get("reopen_interval_s", 2.0))
+                 cc.get("max_failures", 15), cc.get("reopen_interval_s", 2.0), fourcc=cc.get("fourcc", "MJPG"))
     st = State(cfg)
     shots = cfg.get("screenshots_dir", "screenshots"); private_dir(shots)
     sessions = cfg.get("sessions_dir", "sessions")

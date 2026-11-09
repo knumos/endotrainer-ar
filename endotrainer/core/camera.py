@@ -1,5 +1,10 @@
-"""Fuente de video multiplataforma con reintento y fallback sintetico."""
-import math, sys, time
+"""Fuente de video multiplataforma con reintento y fallback sintetico.
+1.3.21: FOURCC (MJPG por defecto en el 3D: en USB 2.0 el YUY2 a 1280x720 suele dar 5-10 fps; sesion real del 9 nov
+2026: lectura de camara 136 ms/frame) y captura en hilo con semantica de "ultimo frame": read() espera un frame NUEVO
+(o devuelve el anterior con fresh=False tras un tiempo), asi la lectura se solapa con el render y nunca se puntua dos
+veces el mismo frame (guardia fresh/congelada de 1.3.12)."""
+import math, sys, threading, time
+from collections import deque
 import cv2
 import numpy as np
 
@@ -82,50 +87,135 @@ class ScoringClock:
         return self.value
 
 
+def fourcc_str(v):
+    try:
+        v = int(v)
+    except (TypeError, ValueError):
+        return None
+    s = "".join(chr((v >> 8 * i) & 0xFF) for i in range(4))
+    return s if v and s.isprintable() else None
+
+
 class Camera:
     def __init__(self, index=0, width=1280, height=720, fps=30, backend="auto", test=False,
-                 max_failures=15, reopen_interval=2.0):
+                 max_failures=15, reopen_interval=2.0, fourcc=None, threaded=False, buffersize=None):
         self.index, self.w, self.h, self.fps, self.backend = index, width, height, fps, backend
         self.max_failures, self.reopen_interval = max_failures, reopen_interval
+        self.fourcc = (fourcc or "").strip().upper()[:4] or None
+        self.buffersize = buffersize
         self.cap, self.fail, self.last_try, self.last_frame, self.status = None, 0, 0.0, None, ""
         self.test = test
         self.fresh = False
         self.frame_state = "sintetica" if test else "sin_imagen"
+        self.backend_used = None; self.fourcc_real = None; self.fps_reported = None
+        self._pending = None; self._times = deque(maxlen=90)
+        self.threaded = bool(threaded) and not test
+        self._cond = threading.Condition(); self._seq = 0; self._read_seq = 0; self._latest = None
+        self._stop = threading.Event(); self._thread = None
+        self.wait_s = max(0.25, 3.0 / max(1.0, float(fps or 30)))
         if test:
             self.status = "Modo prueba (sin cámara)"
         else:
             self._open()
+            if self.threaded:
+                self._thread = threading.Thread(target=self._loop, name="camara", daemon=True); self._thread.start()
+
+    def _configure(self, cap, fourcc):
+        if fourcc:
+            cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*fourcc))     # antes que el tamano (DirectShow)
+        cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.w); cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.h)
+        cap.set(cv2.CAP_PROP_FPS, self.fps)
+        if self.buffersize:
+            cap.set(cv2.CAP_PROP_BUFFERSIZE, int(self.buffersize))
 
     def _open(self):
         self.last_try = time.time()
         for b in (auto_backends() if self.backend == "auto" else [self.backend]):
             cap = cv2.VideoCapture(self.index, BACKENDS.get(b, cv2.CAP_ANY))
             if cap.isOpened():
-                cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.w); cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.h)
-                cap.set(cv2.CAP_PROP_FPS, self.fps)
+                self._configure(cap, self.fourcc)
+                if self.fourcc:
+                    ok, f = cap.read()       # algunas camaras aceptan MJPG y luego no entregan imagen: sin FOURCC
+                    if not (ok and f is not None and getattr(f, "size", 0)):
+                        print(f"[camara] {self.index}: sin imagen con FOURCC {self.fourcc}; se abre sin forzar formato")
+                        cap.release(); cap = cv2.VideoCapture(self.index, BACKENDS.get(b, cv2.CAP_ANY))
+                        if not cap.isOpened():
+                            cap.release(); continue
+                        self._configure(cap, None)
+                    else:
+                        self._pending = f
                 self.cap, self.fail, self.status = cap, 0, ""
-                print(f"[camara] {self.index} abierta con backend {b}")
+                self.backend_used = b
+                try:
+                    self.fourcc_real = fourcc_str(cap.get(cv2.CAP_PROP_FOURCC)); self.fps_reported = float(cap.get(cv2.CAP_PROP_FPS)) or None
+                except Exception:
+                    pass
+                print(f"[camara] {self.index} abierta con backend {b}" + (f" · formato {self.fourcc_real}" if self.fourcc_real else ""))
                 return True
             cap.release()
         self.cap = None
         self.status = f"Sin cámara {self.index}: reintentando (prueba --camera 1 o 2)"
         return False
 
+    def _grab(self):
+        """Una lectura del dispositivo -> (ok, frame); actualiza fallos/estado como antes."""
+        if self._pending is not None:
+            f, self._pending = self._pending, None
+            return True, f
+        ok, f = self.cap.read()
+        if ok and f is not None and f.size:
+            self.fail, self.status = 0, ""; self._times.append(time.perf_counter())
+            return True, f
+        self.fail += 1
+        self.status = f"Fallo de lectura ({self.fail}), reintentando..."
+        if self.fail >= self.max_failures:
+            self.cap.release(); self.cap = None
+        return False, None
+
+    def _loop(self):
+        while not self._stop.is_set():
+            if self.cap is None:
+                if time.time() - self.last_try > self.reopen_interval:
+                    self._open()
+                else:
+                    self._stop.wait(0.05)
+                continue
+            ok, f = self._grab()
+            if ok:
+                with self._cond:
+                    self._latest = f; self._seq += 1; self._cond.notify_all()
+            else:
+                self._stop.wait(0.01)
+
+    def capture_fps(self):
+        t = self._times
+        return None if len(t) < 2 or t[-1] <= t[0] else round((len(t) - 1) / (t[-1] - t[0]), 1)
+
+    def info(self):
+        return {"backend": self.backend_used, "formato": self.fourcc_real, "formato_pedido": self.fourcc,
+                "fps_driver": self.fps_reported, "fps_captura": self.capture_fps(), "hilo": self.threaded}
+
     def read(self):
         self.fresh = False
         if self.test:
             self.fresh, self.frame_state = True, "sintetica"
             return synthetic_frame(self.w, self.h, time.time())
-        if self.cap is not None:
-            ok, f = self.cap.read()
-            if ok and f is not None and f.size:
-                self.fail, self.status, self.last_frame = 0, "", f
+        if self.threaded:
+            with self._cond:
+                got = self._cond.wait_for(lambda: self._seq != self._read_seq, timeout=self.wait_s)
+                if got:
+                    self._read_seq = self._seq; f = self._latest
+            if got:
+                self.last_frame = f; self.fresh, self.frame_state = True, "vigente"
+                return f
+            if self.cap is not None and not self.status:
+                self.status = "Cámara sin imagen nueva..."
+        elif self.cap is not None:
+            ok, f = self._grab()
+            if ok:
+                self.last_frame = f
                 self.fresh, self.frame_state = True, "vigente"
                 return f
-            self.fail += 1
-            self.status = f"Fallo de lectura ({self.fail}), reintentando..."
-            if self.fail >= self.max_failures:
-                self.cap.release(); self.cap = None
         elif not self.test and time.time() - self.last_try > self.reopen_interval:
             self._open()
         self.frame_state = "congelada" if self.last_frame is not None else "sin_imagen"
@@ -134,5 +224,8 @@ class Camera:
         return synthetic_frame(self.w, self.h, time.time())
 
     def release(self):
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=2.0)
         if self.cap is not None:
             self.cap.release()
