@@ -56,7 +56,8 @@ class ArucoRegistrar:
         self.rvec = self.tvec = None; self.lost = 999; self.n_seen = 0; self.reproj = None
         self.warning = None; self.rotation_deg = None; self.rejected = 0; self.accepted = 0; self.last_rejected_reproj = None
 
-    def update(self, frame):
+    def detect(self, frame):
+        """(corners, ids) de los marcadores del diccionario (media resolucion desde 960 px si el collar esta off)."""
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         if not self.full_res and gray.shape[1] >= self.detect_min_w:
             # hoja de 25 mm: se detecta a media resolucion (~4x menos pixeles) y las esquinas se refinan a resolucion completa
@@ -68,6 +69,10 @@ class ArucoRegistrar:
                                 for c in corners)
         else:
             corners, ids, _ = self.det.detectMarkers(gray)
+        return corners, ids
+
+    def update(self, frame):
+        corners, ids = self.detect(frame)
         self.last = (corners, ids)          # reutilizado por CollarTracker (mismo diccionario, sin 2a deteccion)
         self.n_seen = 0
         if ids is not None:

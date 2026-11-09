@@ -221,6 +221,8 @@ class Sim3D:
         self.reg = ArucoRegistrar(self.c, self.K, self.dist)
         self.scope = VirtualScope(self.c)
         self.mode = "auto"                  # auto (AR si hay marcadores) | virtual
+        self._mode_prev = None; self.mode_changes = 0; self._virt_i = 0; self.sheet_visible_virtual = False
+        self.pose_frames = {"ar": 0, "virtual": 0, "sin_hoja": 0}
         mc = local_cfg.get("mouse") or {}
         self.mouse = {"hand": mc.get("hand", local_cfg.get("mouse_hand", "izquierda")), "enabled": mouse_default_enabled(local_cfg, True), "px": None, "closed": False, "cautery": False, "lift": 0.0}
         self.pedal_until = -1.0
@@ -269,13 +271,35 @@ class Sim3D:
         return self.collar.detect(raw) if last is None else self.collar.detect(corners=last[0], ids=last[1])
 
     def pose(self, frame):
+        if self.mode != self._mode_prev:
+            if self._mode_prev is not None:
+                self.mode_changes += 1
+                print("[modo]", "VIRTUAL: la superposicion NO sigue la camara (v = volver a AR)" if self.mode == "virtual" else "AR (hoja ArUco)")
+            self._mode_prev = self.mode
         if self.mode != "virtual" and self.reg.update(frame):
             self.last_pose_src = f"AR ArUco ({self.reg.n_seen}/4, {self.reg.reproj or 0:.1f} px)" + (" · AVISO hoja" if self.reg.warning else "")
             self._warn_sheet()
+            self.pose_frames["ar"] += 1
             return self.reg.pose()
         self._warn_sheet()
-        self.last_pose_src = "Laparoscopio virtual 30°"
+        if self.mode == "virtual":
+            self.pose_frames["virtual"] += 1
+            self._virt_i += 1
+            if self._virt_i % 15 == 1:            # en virtual se comprueba de vez en cuando si la hoja esta a la vista
+                corners, ids = self.reg.detect(frame)
+                ids = set() if ids is None else set(int(i) for i in np.ravel(ids)) & set(self.reg.obj)
+                self.sheet_visible_virtual = len(ids) >= 3
+        else:
+            self.pose_frames["sin_hoja"] += 1
+        self.last_pose_src = "Laparoscopio virtual 30°" + (" (tecla v)" if self.mode == "virtual" else " (hoja ArUco no vista)")
         return self.scope.pose()
+
+    def mode_hud(self):
+        """Linea de aviso del modo: en virtual la imagen 3D no se alinea con la camara (es intencionado)."""
+        if self.mode != "virtual":
+            return None
+        return ("AVISO: MODO VIRTUAL (tecla v): la superposición NO sigue la cámara"
+                + (" · la hoja ArUco está a la vista: pulsa v para AR" if self.sheet_visible_virtual else ""))
 
     def _color_sanity(self):
         """Fraccion de la imagen que marca cada color (mediana de 30 frames): > MASK_MAX_FRAC = fondo/piel, no cinta."""
@@ -565,6 +589,9 @@ class Sim3D:
             lines.append("AVISO: " + self.size_warning)
         if self.mode != "virtual" and getattr(self.reg, "warning", None):
             lines.append("AVISO: " + self.reg.warning)
+        mh = self.mode_hud()
+        if mh:
+            lines.insert(2, mh)
         for w_ in getattr(self, "color_warnings", []):
             lines.append("AVISO: " + w_)
         for w_ in getattr(self, "color_live_warn", {}).values():
@@ -606,6 +633,7 @@ class Sim3D:
         profundidad y collar. Permite revisar a distancia una sesion con problemas de seguimiento."""
         reg = self.reg; r1 = lambda v: None if v is None else round(float(v), 1)
         out = {"modo": self.mode, "espejo": bool(self.mirror),
+               "frames_pose": dict(self.pose_frames), "cambios_modo_v": self.mode_changes,
                "camara": {"configurada": [self.w, self.h], "real": None if self.frame_size is None else list(self.frame_size),
                           "coincide": None if self.frame_size is None else tuple(self.frame_size) == (self.w, self.h),
                           "aviso": getattr(self, "size_warning", None)},
