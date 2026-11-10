@@ -27,9 +27,12 @@ Tiempo aproximado: **30-45 min** la primera vez (la mayor parte es la descarga d
 | **Hilo VIOLETA** | Sutura 2-0/3-0 violeta. Como alternativa, naranja, que contrasta peor con el pad rojizo. |
 | Pad / tejido | Colócalo dentro del rectángulo central de la hoja. |
 
-**Dónde poner la cinta.** En cada mordaza, en la cara **exterior**, a unos **1 cm de la punta**, pega un trozo de unos **5 mm**. Las dos mordazas de un mismo instrumento llevan el **mismo color**.
+**Dónde poner la cinta.** Envuelve **cada mordaza por separado** con cinta **mate**: una **vuelta completa** por mordaza, desde cerca de la punta hacia la bisagra (unos 5-10 mm). Las dos mordazas de un mismo instrumento llevan el **mismo color**.
+- **Nunca** envuelvas las dos mordazas juntas con un mismo trozo: el programa vería una sola mancha y la pinza parecería siempre cerrada.
+- La vuelta completa hace que la cinta se vea aunque gires la pinza. En pinzas finas (Maryland) es lo que más ayuda.
 - Pinza **abierta**: se ven 2 manchas separadas.
-- Pinza **cerrada**: las 2 manchas se funden en una.
+- Pinza **cerrada**: las 2 manchas se juntan en una más grande.
+- Si un momento solo se ve una de las dos manchas (una mordaza tapada), desde 1.3.24 la pinza **no se cierra sola**: se mantiene como estaba (en el HUD verás `apertura retenida`) hasta que vuelva a verse bien.
 
 Evita usar otros objetos cian, verdes o violetas dentro del campo, incluidos guantes, paños y la aguja.
 
@@ -156,7 +159,7 @@ No publicar la raiz del proyecto, `.git`, `sessions/`, `screenshots/`, `informes
 | Pantalla negra o «sin cámara» | Cierra Zoom, Teams y Cámara, cambia de puerto USB y repite `--setup`. En `config.yaml` prueba `backend: msmf`. |
 | Va lento (< 20 FPS) | `run3d_windows.bat --check` vuelve a medir. O fuerza menos calidad: `run3d_windows.bat pelvis --preset baja`. |
 | No sigue la pinza | Repite el asistente (paso 3) con la luz definitiva. Evita los objetos del mismo color. |
-| Pinza siempre «CERRADA» | Las dos cintas están demasiado juntas o solo hay una; sepáralas más hacia la punta. |
+| Pinza siempre «CERRADA» | Las dos cintas están demasiado juntas, solo hay una o un mismo trozo envuelve las dos mordazas; pon una vuelta de cinta en cada mordaza, por separado. |
 | AR inestable o desplazado | La hoja no está impresa al 100 % o no está plana. Mide los 25 mm. Pulsa `v` para el modo virtual. |
 | El 3D no arranca | Se abre **la versión 2D automáticamente** y se guarda `informes\error_3d_*.txt`. |
 

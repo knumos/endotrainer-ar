@@ -127,7 +127,8 @@ def process(raw, st, now):
     ov = st.modes.get(st.mode)
     if ov:
         st.alerts.update(tips, ov.anatomy, T, now, ov.collision, st.hand_names)
-        st.grasp.update(openings, tips, ov.anatomy, T, now)
+        held = (st.tracker.held_hands() if st.tracker is not None and hasattr(st.tracker, "held_hands") else set()) - {st.mouse_hand if st.mouse_tip is not None else None}
+        st.grasp.update(openings, tips, ov.anatomy, T, now, held=held)
         req = shared.data()["dissection"].get("require_jaw", "any")
         want = {"closed": CLOSED, "open": OPEN}.get(req)
         utips = tips if want is None else {k: (p if st.grasp.state.get(k) == want else None) for k, p in tips.items()}

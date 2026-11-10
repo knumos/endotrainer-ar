@@ -41,13 +41,21 @@ class GraspMonitor:
         self.thr.update(out)
         return out
 
-    def update(self, openings, tips, structures, T, now):
-        """openings: {mano: apertura normalizada | None (sin dato)}. Devuelve lista de eventos de este frame."""
+    def update(self, openings, tips, structures, T, now, held=None):
+        """openings: {mano: apertura normalizada | None (sin dato)}. Devuelve lista de eventos de este frame.
+        held (1.3.24): manos cuya apertura es DESCONOCIDA este frame (falta la 2a cinta pero la mano se ve): se conserva
+        el estado tal cual y no se toca el antirrebote (ni se inicia ni se cancela). None = como 1.3.23."""
         dt = 0.0 if self._last is None else max(0.0, now - self._last)
         self._last = now
         ev = []
+        held = held or ()
         for hand, o in openings.items():
             prev = self.state.get(hand)
+            if hand in held and o is not None and prev is not None:
+                self._lost_t0.pop(hand, None); self.holding[hand] = False
+                if prev == CLOSED:
+                    self.closed_time[hand] = self.closed_time.get(hand, 0.0) + dt
+                continue                                  # sin dato nuevo: ni estado ni antirrebote cambian
             self.opening[hand] = o
             if o is None:
                 self._pending.pop(hand, None)

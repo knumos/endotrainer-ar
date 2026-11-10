@@ -23,6 +23,17 @@ HUE_MAX_SPAN = 40
 SAT_MIN = 50            # S minima por debajo de esto entran blancos, grises y piel
 MASK_MAX_FRAC = 0.05    # si un color marca > 5 % de la imagen no es la cinta de una mordaza
 
+# Mordazas (1.3.24, config.yaml tracking.jaw_<clave>). APROXIMADOS.
+JAW_DEFAULTS = {
+    "morph_open": 3,        # px del nucleo OPEN (1.3.23: 5, borraba la cinta de 3-4 px de una Maryland); 0 = sin OPEN
+    "morph_close": 3,       # px del nucleo CLOSE tras el OPEN (rellena huecos de la cinta); 0 = sin CLOSE
+    "second_min_area": 20,  # px minimos del 2o blob (ademas de second_blob_min_ratio x el principal); 1.3.23: min_area/2 = 40
+    "max_area_frac": 0.05,  # un blob mayor que esta fraccion de la imagen no es una cinta (= MASK_MAX_FRAC); 0 = sin limite
+    "max_jump_frac": 0.25,  # salto maximo (fraccion de la altura) para preferir el blob cercano a la posicion previa
+    "merge_ratio": 1.25,    # 1 blob >= este factor x area de UNA cinta abierta = cintas fusionadas = CERRADA real
+    "hold_s": 0.4,          # s maximos con apertura retenida si falta la 2a cinta; luego apertura 0 (como 1.3.23)
+}
+
 
 def hsv_problems(markers):
     """{mano: [motivos]} de rangos imposibles para una cinta (ventana H > HUE_MAX_SPAN, S minima < SAT_MIN,
@@ -76,8 +87,10 @@ def hsv_from_sample(frame, x, y, k=7, dh=10, ds=70, dv=70):
 
 class ColorMarkerTracker(InstrumentTracker):
     def __init__(self, markers=None, min_area=80, trail_len=40, smoothing=0.5, hold_frames=5, min_step_px=1.5, one_euro=None,
-                 scale_norm=False, area_ratio_min=1 / 3, roll_proxy=False):
-        """one_euro: None = EMA clasico (smoothing); dict {min_cutoff, beta, d_cutoff} = filtro One-Euro (opcional)."""
+                 scale_norm=False, area_ratio_min=1 / 3, roll_proxy=False, jaw=None):
+        """one_euro: None = EMA clasico (smoothing); dict {min_cutoff, beta, d_cutoff} = filtro One-Euro (opcional).
+        jaw: dict con las claves de JAW_DEFAULTS (1.3.24, tracking.jaw_* de config.yaml); None = valores por defecto."""
+        self.jaw = {**JAW_DEFAULTS, **(jaw or {})}
         self.one_euro = dict(one_euro) if one_euro else None
         self._f = {}
         self.scale_norm, self.area_ratio_min, self.roll_proxy = bool(scale_norm), float(area_ratio_min), bool(roll_proxy)
@@ -98,6 +111,15 @@ class ColorMarkerTracker(InstrumentTracker):
         # 1 = un solo blob; motivo del blob unico: sin_segundo | segundo_pequeno | segundo_lejos. None = no detectado
         self.jaw_blobs = {k: None for k in self.markers}; self.pair_reason = {k: None for k in self.markers}
         self._pair = None
+        # 1.3.24: con un solo blob la apertura es DESCONOCIDA salvo que el blob sea la fusion de las dos cintas (cerrada).
+        # jaw_mode: dos | fusion (cerrada real) | retenida (se conserva estado y apertura previos) | agotada (retencion
+        # > jaw_hold_s: vuelve a apertura 0 como 1.3.23) | sin_referencia (aun no se vieron 2 blobs: apertura 0 como 1.3.23)
+        self.jaw_mode = {k: None for k in self.markers}; self.jaw_held = {k: False for k in self.markers}
+        self.jaw_ref = {k: None for k in self.markers}      # area (px) de UNA cinta con la pinza abierta (EMA de frames con 2 blobs)
+        self.jaw_counts = {k: {"retenida": 0, "fusion": 0, "agotada": 0, "sin_referencia": 0, "reenganche": 0, "descartado_grande": 0}
+                           for k in self.markers}
+        self._held_t0 = {k: None for k in self.markers}; self._raw = {k: None for k in self.markers}
+        self._a2 = None; self._big = 0; self._reacq = False
 
     def reset_metrics(self):
         self.path_length = {k: 0.0 for k in self.markers}   # px de pantalla
@@ -106,39 +128,69 @@ class ColorMarkerTracker(InstrumentTracker):
         self.markers[name].update(hsv_from_sample(frame, x, y))
         return self.markers[name]
 
-    def _detect(self, hsv, r, second_ratio=0.25, max_jaw_px=None, name=None):
-        """Blob mayor del color; si hay un segundo blob cercano (otra mordaza) devuelve el punto medio y la apertura (px).
-        Un solo blob = mordazas juntas (apertura 0) o marcador unico."""
+    def mask(self, hsv, r):
+        """Mascara del color con la morfologia de mordazas (1.3.24): OPEN k_open y luego CLOSE k_close (0 = sin ese paso).
+        1.3.23 usaba solo OPEN 5x5, que borra una cinta de 3-4 px (mordaza Maryland)."""
         mask = cv2.inRange(hsv, np.array(r["lower"]), np.array(r["upper"]))
-        mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
+        ko, kc = int(self.jaw["morph_open"]), int(self.jaw["morph_close"])
+        if ko > 1:
+            mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((ko, ko), np.uint8))
+        if kc > 1:
+            mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((kc, kc), np.uint8))
+        return mask
+
+    def _detect(self, hsv, r, second_ratio=0.25, max_jaw_px=None, name=None):
+        """Blob principal del color; si hay un segundo blob cercano (otra mordaza) devuelve el punto medio y la apertura (px).
+        Un solo blob: apertura 0.0 aqui; update() decide si es cierre real (fusion) o una mordaza perdida (retenida).
+        1.3.24: el principal se elige por cercania a la posicion previa (y area), no siempre el mayor; un blob mayor que
+        jaw_max_area_frac de la imagen no es una cinta."""
+        mask = self.mask(hsv, r)
         cnts = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[-2]   # 3.x devolvia 3 valores
+        self._a2 = None; self._big = 0; self._reacq = False
         if name is not None:
             self.mask_frac[name] = cv2.countNonZero(mask) / float(mask.size)
             self.blobs[name] = []
         if not cnts:
             return None
-        blobs = sorted(((cv2.contourArea(c), c) for c in cnts), key=lambda b: -b[0])
+        blobs = []
+        for c in cnts:
+            a_ = cv2.contourArea(c); m_ = cv2.moments(c)
+            if m_["m00"] > 0:
+                blobs.append((float(a_), (m_["m10"] / m_["m00"], m_["m01"] / m_["m00"]), c))
+        blobs.sort(key=lambda b: -b[0])
         if name is not None:
-            for a_, c_ in blobs[:3]:
-                m_ = cv2.moments(c_)
-                if m_["m00"] > 0:
-                    self.blobs[name].append((float(a_), (m_["m10"] / m_["m00"], m_["m01"] / m_["m00"]), cv2.boundingRect(c_)))
-        a, c = blobs[0]
-        if a < self.min_area:
+            self.blobs[name] = [(a_, p_, cv2.boundingRect(c_)) for a_, p_, c_ in blobs[:3]]
+        max_a = float(self.jaw["max_area_frac"]) * mask.size
+        # candidato principal desde min_area/2: una pareja de cintas finas (2 x 3 px) cuenta si JUNTAS llegan a min_area
+        cands = [b for b in blobs if b[0] >= 0.5 * self.min_area and (max_a <= 0 or b[0] <= max_a)]
+        self._big = sum(1 for b in blobs if max_a > 0 and b[0] > max_a)
+        if not cands:
             return None
-        m = cv2.moments(c)
-        x, y = m["m10"] / m["m00"], m["m01"] / m["m00"]
+        prev = self._raw.get(name) if name is not None else None
+        best = cands[0]                                  # primer frame / sin posicion previa: el mayor (como 1.3.23)
+        if prev is not None and len(cands) > 1:
+            jump = float(self.jaw["max_jump_frac"]) * hsv.shape[0]
+            near = [(b, float(np.hypot(b[1][0] - prev[0], b[1][1] - prev[1]))) for b in cands]
+            near = [(b, d) for b, d in near if d <= jump]
+            if near:                                     # area penalizada por distancia: un blob lejano no roba la mano
+                best = max(near, key=lambda bd: bd[0][0] * (1.0 - 0.5 * bd[1] / max(jump, 1e-6)))[0]
+            else:
+                self._reacq = True                       # nada cerca: se re-engancha al mayor
+        elif prev is not None:
+            jump = float(self.jaw["max_jump_frac"]) * hsv.shape[0]
+            self._reacq = float(np.hypot(best[1][0] - prev[0], best[1][1] - prev[1])) > jump
+        a, (x, y), _c = best
         opening = 0.0; self._ang = None; self._total = a
-        self._pair = "sin_segundo" if len(blobs) < 2 else None
-        for a2, c2 in blobs[1:3]:
-            if a2 < max(self.min_area * 0.5, second_ratio * a) or a2 <= 0:
+        others = [b for b in blobs if b is not best]
+        self._pair = "sin_segundo" if not others else None
+        floor = float(self.jaw["second_min_area"])
+        for a2, (x2, y2), _c2 in others[:3]:
+            if a2 < max(floor, second_ratio * a) or a2 <= 0:
                 self._pair = self._pair or "segundo_pequeno"
                 break
             if self.scale_norm and a2 < self.area_ratio_min * a:
                 self._pair = self._pair or "segundo_pequeno"
                 break                                   # 2o blob de area muy distinta: no es la otra mordaza
-            m2 = cv2.moments(c2)
-            x2, y2 = m2["m10"] / m2["m00"], m2["m01"] / m2["m00"]
             d = float(np.hypot(x2 - x, y2 - y))
             self._pair = self._pair or "segundo_lejos"
             if max_jaw_px is None or d <= max_jaw_px:
@@ -147,9 +199,29 @@ class ColorMarkerTracker(InstrumentTracker):
                 if self.scale_norm:
                     d = d / math.sqrt((a + a2) / 2)
                 x, y, opening = (x + x2) / 2, (y + y2) / 2, d
-                self._total = a + a2
+                self._total = a + a2; self._a2 = a2
                 break
+        if (self._total if self._pair == "dos" else a) < self.min_area:
+            return None                                  # por debajo de min_area (pareja: sumando las dos cintas)
         return x, y, a, opening
+
+    def _jaw_single(self, name, a, now):
+        """Un solo blob. Regla (1.3.24): fusion (cierre real) si su area >= jaw_merge_ratio x el area de UNA cinta vista
+        abierta (jaw_ref); si no, es una mordaza perdida/delgada: se RETIENE apertura y estado (sin dato nuevo para el
+        antirrebote) como mucho jaw_hold_s; despues, o sin referencia, apertura 0 como 1.3.23. Devuelve (modo, apertura)."""
+        ref = self.jaw_ref.get(name)
+        if ref is None:
+            return "sin_referencia", 0.0
+        if a >= float(self.jaw["merge_ratio"]) * ref:
+            return "fusion", 0.0
+        if self.opening.get(name) is None:
+            return "sin_referencia", 0.0
+        t0 = self._held_t0.get(name)
+        if t0 is None:
+            t0 = self._held_t0[name] = now
+        if now - t0 <= float(self.jaw["hold_s"]) + 1e-9:
+            return "retenida", None
+        return "agotada", 0.0
 
     def _filt(self, name, x, y, op, now):
         f = self._f.get(name)
@@ -158,31 +230,51 @@ class ColorMarkerTracker(InstrumentTracker):
         return f[0](x, now), f[1](y, now), (None if op is None else f[2](op, now))   # apertura puede faltar (jaw_scale_norm)
 
     def update(self, frame, max_jaw_px=None, second_ratio=0.25, now=None):
+        import time as _t
+        tnow = _t.perf_counter() if now is None else now
         hsv = cv2.cvtColor(cv2.GaussianBlur(frame, (5, 5), 0), cv2.COLOR_BGR2HSV)
         dets = []
         for name, r in self.markers.items():
             d = self._detect(hsv, r, second_ratio, max_jaw_px, name)
             prev = self.state[name]
+            self.jaw_counts[name]["descartado_grande"] += self._big
             if d is None:
                 self.lost[name] += 1
                 self.area_total[name] = None
-                self.jaw_blobs[name] = None; self.pair_reason[name] = None
+                self.jaw_blobs[name] = None; self.pair_reason[name] = None; self.jaw_mode[name] = None
                 if prev is not None and self.lost[name] <= self.hold:
                     dets.append(TipDetection(name, int(prev[0]), int(prev[1]), 0.5, 0))
+                    self.jaw_held[name] = False
                 else:
                     self.state[name] = None; self.trails[name].clear(); self.opening[name] = None; self.roll[name] = None
+                    self.jaw_held[name] = False; self.jaw_ref[name] = None; self._held_t0[name] = None; self._raw[name] = None
                     for f in self._f.get(name, []):
                         f.reset()
                 continue
             self.lost[name] = 0
             x, y, a, op = d
+            self._raw[name] = (x, y)
+            if self._reacq:
+                self.jaw_counts[name]["reenganche"] += 1
             self.area_total[name] = self._total
             self.pair_reason[name] = self._pair or "sin_segundo"
             self.jaw_blobs[name] = 2 if self._pair == "dos" else 1
+            if self._pair == "dos":
+                one = max(a, self._a2 or 0.0)            # area de UNA cinta abierta (la mayor: la delgada puede erosionarse)
+                ref = self.jaw_ref.get(name)
+                self.jaw_ref[name] = one if ref is None else 0.7 * ref + 0.3 * one
+                mode = "dos"; self._held_t0[name] = None
+            else:
+                mode, op = self._jaw_single(name, a, tnow)
+                if mode not in ("retenida", "agotada"):     # agotada sigue agotada hasta una medida real (sin ciclos)
+                    self._held_t0[name] = None
+                self.jaw_counts[name][mode] += 1
+            self.jaw_mode[name] = mode; self.jaw_held[name] = mode == "retenida"
             if self.one_euro is not None:
-                import time as _t
-                x, y, op = self._filt(name, x, y, op, _t.perf_counter() if now is None else now)
-            self.opening[name] = op
+                x, y, op_f = self._filt(name, x, y, op, tnow)
+                op = op_f if op is not None else None
+            if op is not None:                           # retenida: se conserva la apertura previa tal cual
+                self.opening[name] = op
             self.roll[name] = self._ang if self.roll_proxy else None
             if prev is not None:
                 if self.one_euro is None:
@@ -195,6 +287,10 @@ class ColorMarkerTracker(InstrumentTracker):
             self.trails[name].append((int(x), int(y)))
             dets.append(TipDetection(name, int(x), int(y), 1.0, a))
         return dets
+
+    def held_hands(self):
+        """Manos con apertura retenida este frame (GraspMonitor.update(held=...) no cambia su estado)."""
+        return {k for k, v in self.jaw_held.items() if v}
 
     def opening_units(self, o, unit):
         """Apertura para GraspMonitor: px/unit (v1.3.0) o adimensional si scale_norm."""
@@ -234,7 +330,17 @@ def grasp_cfg(base, tracking_cfg):
     return {**base, **SCALE_NORM_GRASP, **(t.get("grasp_norm") or {})}
 
 
+def jaw_cfg(t):
+    """tracking.jaw_* de config.yaml -> dict para ColorMarkerTracker(jaw=...). Claves ausentes = JAW_DEFAULTS."""
+    t = t or {}; out = dict(JAW_DEFAULTS)
+    for k in JAW_DEFAULTS:
+        v = t.get("jaw_" + k)
+        if v is not None:
+            out[k] = type(JAW_DEFAULTS[k])(v)
+    return out
+
+
 def tracker_kwargs(t):
     t = t or {}
     return dict(scale_norm=bool(t.get("jaw_scale_norm", False)), area_ratio_min=float(t.get("jaw_area_ratio_min", 1 / 3)),
-                roll_proxy=bool(t.get("roll_proxy", False)))
+                roll_proxy=bool(t.get("roll_proxy", False)), jaw=jaw_cfg(t))

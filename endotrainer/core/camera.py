@@ -40,8 +40,15 @@ def draw_instrument(img, tip, hand, opening=None):
             j = (int(round(tip[0] + sgn * px)), int(round(tip[1] + sgn * py)))
             cv2.line(img, tip, j, (190, 190, 190), max(2, t), cv2.LINE_AA)
             cv2.circle(img, j, r, MARKER_BGR[hand], -1, cv2.LINE_AA)
+    elif opening is None:
+        cv2.circle(img, tip, r, MARKER_BGR[hand], -1, cv2.LINE_AA)   # marcador unico (sin mordazas)
     else:
-        cv2.circle(img, tip, r, MARKER_BGR[hand], -1, cv2.LINE_AA)
+        # 1.3.24: pinza CERRADA (opening=0) = las dos cintas juntas, una por mordaza: un solo blob ~1,7 x el de una cinta
+        # (asi la ve la camara con una vuelta de cinta en cada mordaza; antes se dibujaba como UNA sola cinta)
+        dx, dy = tip[0] - base[0], tip[1] - base[1]; n = math.hypot(dx, dy) or 1.0
+        px, py = -dy / n * r * 0.7, dx / n * r * 0.7
+        for sgn in (-1, 1):
+            cv2.circle(img, (int(round(tip[0] + sgn * px)), int(round(tip[1] + sgn * py))), r, MARKER_BGR[hand], -1, cv2.LINE_AA)
     return img
 
 

@@ -363,8 +363,11 @@ class Sim3D:
             nb = blobs.get(k)
             if nb is None:
                 continue
-            d = self._jaw_diag.setdefault(k, {"n": 0, "dos": 0, "uno": 0, "motivos": {}, "ap": deque(maxlen=5000)})
+            d = self._jaw_diag.setdefault(k, {"n": 0, "dos": 0, "uno": 0, "motivos": {}, "ap": deque(maxlen=5000), "modos": {}})
             d["n"] += 1
+            md = (getattr(tr, "jaw_mode", None) or {}).get(k)        # 1.3.24: dos | fusion | retenida | agotada | sin_referencia
+            if md is not None:
+                d.setdefault("modos", {})[md] = d.setdefault("modos", {}).get(md, 0) + 1
             if nb == 2:
                 d["dos"] += 1
                 if openings.get(k) is not None:
@@ -387,6 +390,13 @@ class Sim3D:
                       "dos_blobs_bajo_cierre_pct": None if not len(ap) or lo is None else round(100.0 * float((ap < lo).mean()), 1),
                       "dos_blobs_entre_umbrales_pct": None if not len(ap) or lo is None else round(100.0 * float(((ap >= lo) & (ap <= hi)).mean()), 1),
                       "dos_blobs_sobre_apertura_pct": None if not len(ap) or hi is None else round(100.0 * float((ap > hi).mean()), 1)}
+            md = d.get("modos") or {}; jc = (getattr(self.tracker, "jaw_counts", None) or {}).get(k) or {}
+            out[k].update({"frames_apertura_retenida": md.get("retenida", 0), "frames_cierre_fusion": md.get("fusion", 0),
+                           "frames_retencion_agotada": md.get("agotada", 0), "frames_sin_referencia": md.get("sin_referencia", 0),
+                           "apertura_retenida_pct": pct(md.get("retenida", 0)),
+                           "reenganches": jc.get("reenganche", 0), "blobs_descartados_grandes": jc.get("descartado_grande", 0),
+                           "area_cinta_ref_px": None if getattr(self.tracker, "jaw_ref", {}).get(k) is None
+                           else round(float(self.tracker.jaw_ref[k]), 1)})
         return out
 
     def _collar_hud(self, hand):
@@ -500,7 +510,8 @@ class Sim3D:
                 self._track_hits[k] = self._track_hits.get(k, 0) + (v is not None)
             self._color_sanity()
             openings = {k: (None if tips.get(k) is None else self.tracker.opening_units(self.tracker.opening.get(k), hu)) for k in tips}
-            self.grasp.update(openings, tips, [], None, now)
+            held = self.tracker.held_hands() if hasattr(self.tracker, "held_hands") else None
+            self.grasp.update(openings, tips, [], None, now, held=held)
             self._jaw_stats(openings)
             for k, p in tips.items():
                 if p is None and self.grasp.holding.get(k) and k in self._last_px:
@@ -673,7 +684,9 @@ class Sim3D:
             lines.append(f"Puerto único: choques {self.port_hits} · conflicto {self.port_conflict_s:.1f} s · separación mín ejes {'-' if self.port_min_mm is None else self.port_min_mm} mm")
         for hand, tl in tools.items():
             rp = getattr(self.tracker, "roll", {}).get(hand) if self.tracker is not None else None   # proxy visual (flag roll_proxy)
+            held_ = bool((getattr(self.tracker, "jaw_held", None) or {}).get(hand)) if self.tracker is not None else False
             lines.append(f"{hand}: {tl['jaw'] or '?'}{' + ENERGÍA' if tl['cautery'] else ''}" + (" · AGARRANDO" if hand in T.grab else "")
+                         + (" · apertura retenida (falta 1 cinta)" if held_ else "")
                          + ("" if rp is None else f" · giro≈{rp:.0f}°")
                          + self._axis_hud(hand)
                          + self._collar_hud(hand))
@@ -715,9 +728,15 @@ class Sim3D:
             lo, hi = g.thresholds(k) if g is not None else (None, None)
             out.append(f"{k}: H {r['lower'][0]}-{r['upper'][0]} S≥{r['lower'][1]} V≥{r['lower'][2]} · máscara {100 * tr.mask_frac.get(k, 0):.1f}% · "
                        f"blobs {len(bl)}: " + (", ".join(f"{a:.0f}" for a, _, _ in bl) or "-") + " px")
+            nb, why, md = (getattr(tr, "jaw_blobs", {}) or {}).get(k), (getattr(tr, "pair_reason", {}) or {}).get(k), (getattr(tr, "jaw_mode", {}) or {}).get(k)
+            jt = ""
+            if nb is not None:                     # 1.3.24: cintas vistas y como se interpreto el blob unico
+                jt = {"dos": "2 cintas", "fusion": "1 blob = cintas juntas (cerrada)", "retenida": "1 cinta · apertura retenida",
+                      "agotada": "1 cinta · retención agotada (apertura 0)", "sin_referencia": "1 blob · sin referencia abierta"}.get(md, f"{nb} blob(s)")
+                jt = " · mordazas: " + jt + ("" if nb == 2 or not why else f" ({why})")
             out.append(f"   apertura {'-' if op is None else f'{op:.3f}'} (cierra < {lo:.3f} · abre > {hi:.3f}) · "
                        f"{(g.state.get(k) if g is not None else None) or 'sin pinza'}"
-                       + (" · retenida" if tr.lost.get(k) else ""))
+                       + (" · retenida" if tr.lost.get(k) else "") + jt)
         return out
 
     def debug_overlay(self, out, raw):
@@ -802,7 +821,8 @@ class Sim3D:
         if self.grasp is not None:
             out["pinzas"] = {**self.grasp.report(), "umbrales": {k: [round(a, 4), round(b, 4)] for k, (a, b) in
                                                                    ((h, self.grasp.thresholds(h)) for h in (self.tracker.markers if self.tracker else {}))},
-                             "mordazas_diag": self.jaw_report()}
+                             "mordazas_diag": self.jaw_report(),
+                             "mordazas_cfg": dict(getattr(self.tracker, "jaw", None) or {})}
         return out
 
 
