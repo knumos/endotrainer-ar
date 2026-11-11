@@ -186,7 +186,7 @@ class TestApxDatos(unittest.TestCase):
     def test_summary_without_nodes_g3_g14(self):
         s = _summary({"movilizacion_pct": 0, "pediculos_total": 1, "vasos_ligados": {}, "exposicion_ganglios": {}})
         txt = " ".join(s["lineas"] + s["consejos"])
-        for w in FORBIDDEN + ("Siguiente", "ganglios expuestos"):
+        for w in FORBIDDEN + ("Siguiente:", "ganglios expuestos"):
             self.assertNotIn(w, txt, w)
         self.assertIn("muñón", txt); self.assertIn("mesoapéndice", txt)
         self.assertEqual(s["progreso"], 0)
@@ -194,7 +194,7 @@ class TestApxDatos(unittest.TestCase):
         self.assertEqual(s["progreso"], 58)                       # 35/60
         s = _summary({"movilizacion_pct": 100.0, "pediculos_total": 1, "vasos_ligados": {AAP: 1.0}, "exposicion_ganglios": {}})
         self.assertEqual(s["progreso"], 100)                      # G3: llega a 100 sin ganglios
-        self.assertNotIn("Siguiente", " ".join(s["lineas"]))
+        self.assertNotIn("Siguiente:", " ".join(s["lineas"]))
 
     def test_other_modes_scoring_unchanged(self):
         from endotrainer.sim3d.scoring import summarize
@@ -289,7 +289,7 @@ class TestApxMotor(unittest.TestCase):
         s = _summary(t.report())
         self.assertEqual(s["progreso"], 100)
         txt = " ".join(s["lineas"] + s["consejos"])
-        for w in FORBIDDEN + ("Siguiente",):
+        for w in FORBIDDEN + ("Siguiente:",):
             self.assertNotIn(w, txt, w)
 
     def test_demo_without_nodes_g2(self):

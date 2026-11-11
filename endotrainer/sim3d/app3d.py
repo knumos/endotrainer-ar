@@ -267,6 +267,9 @@ class Sim3D:
         from .render_gl import LapRenderer
         self.preset = choose_preset(self.active, preset)
         self.procedure = procedure
+        from .niveles import level_of
+        _n = level_of(procedure)
+        self.level_hud = "" if _n is None else f"Nivel {_n} · "     # jerarquia N0-N4 en la linea de titulo del HUD
         self.engine = engine_of(procedure)
         if self.engine == "anastomosis":      # anastomosis intestinal (delgado/colon) y sleeve bronquial (uniportal)
             from .bowel import Anastomosis3D
@@ -731,9 +734,9 @@ class Sim3D:
         head = [f"Endotrainer 3D v{__version__}  ·  {self.active.upper()}  ·  {T.scene.preset} {T.scene.n_tets} tets  ·  {T.substeps} subpasos",
                 f"Pose: {self.last_pose_src}"]
         if hasattr(T, "hud_lines"):
-            lines = head[:1] + [f"{self.title} · lado {side}"] + head[1:] + T.hud_lines() + [f"sim {np.mean(T.sim_ms[-30:]):.1f} ms  ·  render {np.mean(self.render_ms[-30:] or [0]):.1f} ms"]
+            lines = head[:1] + [f"{getattr(self, 'level_hud', '')}{self.title} · lado {side}"] + head[1:] + T.hud_lines() + [f"sim {np.mean(T.sim_ms[-30:]):.1f} ms  ·  render {np.mean(self.render_ms[-30:] or [0]):.1f} ms"]
         else:
-            lines = head[:1] + [f"{self.title} · lado {side}"] + head[1:] + [
+            lines = head[:1] + [f"{getattr(self, 'level_hud', '')}{self.title} · lado {side}"] + head[1:] + [
                  f"Grasa retirada {T.cleared_pct():.0f}%  ·  agarres {T.grasps}  ·  desgarros {T.tears}  ·  energía {T.cautery_s:.1f}s",
                  *self._node_hud_lines(),
                  f"sim {np.mean(T.sim_ms[-30:]):.1f} ms  ·  render {np.mean(self.render_ms[-30:] or [0]):.1f} ms"]
@@ -1336,7 +1339,9 @@ def save_report(sim, out_dir=None):
     p = os.path.join(out_dir, datetime.now().strftime("sesion3d_%Y%m%d_%H%M%S_%f.json"))
     try:
         from .scoring import summarize, append_csv
-        summ = summarize(rep); rep["resumen"] = {k: v for k, v in summ.items() if k != "lineas"}
+        from .niveles import read_history
+        summ = summarize(rep, read_history(os.path.join(out_dir, "progreso.csv")))
+        rep["resumen"] = {k: v for k, v in summ.items() if k != "lineas"}
     except Exception as e:      # noqa  (el resumen nunca debe impedir guardar el informe)
         summ = None; rep["resumen_error"] = repr(e)
     with private_open(p) as f:

@@ -7,13 +7,20 @@ COLUMNS = ["fecha", "procedimiento", "duracion_s", "puntuacion", "seguridad", "p
            "desgarros", "desgarros_junto_critica", "sangrados_sin_coagular", "grasa_retirada_pct", "ganglios_expuestos",
            "anillo_marcado_pct", "espesor_completo_pct", "margen_min_mm", "avisos_margen", "cierre_defecto_puntos",
            "puntos", "plan", "transmurales", "tension_max_N", "aposicion_mm", "nudo", "nudo_seguro", "hilo_roto",
-           "choques_puerto", "backend", "preset", "fps"]
+           "choques_puerto", "backend", "preset", "fps",
+           # jerarquia (feat/apendicectomia): al FINAL para que los progreso.csv antiguos se actualicen sin descolocar columnas.
+           # No se inicializan en el resumen: pediculos_* y movilizacion_pct solo existen en los modos que los tienen.
+           "nivel", "pediculos_ligados", "pediculos_total", "movilizacion_pct", "ganglios_pct", "ganglios_min_pct",
+           "cumple_umbral", "siguiente_recomendado"]
+LEVEL_COLUMNS = COLUMNS[COLUMNS.index("nivel"):]
 
 
-def summarize(rep):
-    """rep = Sim3D.report(). Devuelve dict con COLUMNS + 'consejos' (lista) + 'lineas' (texto de la pantalla final)."""
+def summarize(rep, history=None):
+    """rep = Sim3D.report(). Devuelve dict con COLUMNS + 'consejos' (lista) + 'lineas' (texto de la pantalla final).
+    history: filas previas de progreso.csv (niveles.read_history) para la regla de N sesiones seguidas del
+    'Siguiente recomendado'; sin historial cuenta solo esta sesion (recomienda, no bloquea)."""
     proc = rep.get("procedimiento", "?"); d = rep.get("diseccion_3d") or rep.get("anastomosis_3d") or {}
-    s = {k: "" for k in COLUMNS}; tips = []
+    s = {k: "" for k in COLUMNS if k not in LEVEL_COLUMNS}; tips = []
     s.update(fecha=rep.get("fecha", ""), procedimiento=proc, duracion_s=round(float(rep.get("duracion_s", 0)), 1),
              backend=rep.get("backend", ""), preset=d.get("preset", ""),
              fps=round(1000 / rep["frame_ms_medio"], 1) if rep.get("frame_ms_medio") else "")
@@ -101,11 +108,28 @@ def summarize(rep):
             tips.append("Muchos choques en el puerto único: trabaja en planos distintos (óptica arriba, instrumentos abajo).")
     seg = max(0.0, 100.0 - pen); prog = float(np.clip(prog, 0, 100))
     s.update(seguridad=round(seg), progreso=round(prog), puntuacion=round(0.6 * seg + 0.4 * prog))
+    _levels(s, proc, cfg, d if "diseccion_3d" in rep else {}, history)
     if not tips:
         tips.append("Sin errores relevantes: repite buscando menor tiempo." if prog >= 80 else "Sesión segura: sigue avanzando en la tarea.")
     s["consejos"] = tips
     s["lineas"] = _lines(s, rep)
     return s
+
+
+def _levels(s, proc, cfg, d, history):
+    """Nivel, % por ganglio, movilizacion, umbral y 'Siguiente recomendado' (columnas nuevas del CSV)."""
+    from . import niveles
+    s["nivel"] = cfg.get("nivel", "")
+    expo = d.get("exposicion_ganglios") or {}
+    if expo:
+        pct = {k: int(round(100 * float(v))) for k, v in expo.items()}
+        s["ganglios_pct"] = "|".join(f"{k}={v}" for k, v in pct.items())   # ';' es el separador del CSV
+        s["ganglios_min_pct"] = min(pct.values())
+    if s["nivel"] == "":
+        return
+    ok, motivo = niveles.meets_threshold(s, d)
+    s["cumple_umbral"] = "si" if ok else "no"
+    s["siguiente_recomendado_id"], s["siguiente_recomendado"] = niveles.recommend(proc, ok, motivo, history)
 
 
 def _lines(s, rep):
@@ -118,7 +142,7 @@ def _lines(s, rep):
         elif "pediculos_ligados" in s:
             gang = f" · ganglios expuestos {s['ganglios_expuestos']}" if (rep.get("diseccion_3d") or {}).get("exposicion_ganglios") else ""
             L.append(f"Pedículos {s['pediculos_ligados']}/{s['pediculos_total']}{gang} · movilización {s['movilizacion_pct']}% (APROXIMADO)")
-            if s["siguiente_anastomosis"]:
+            if s.get("siguiente_anastomosis"):
                 L.append("Siguiente: " + s["siguiente_anastomosis"])
         else:
             L.append(f"Grasa retirada {s['grasa_retirada_pct']}% · ganglios expuestos {s['ganglios_expuestos']}")
@@ -127,6 +151,8 @@ def _lines(s, rep):
         L.append(f"Nudo {s['nudo'] or '-'} · seguro: {s['nudo_seguro'] or '-'} · hilo roto: {s['hilo_roto']}")
     if s["choques_puerto"] != "":
         L.append(f"Choques en el puerto: {s['choques_puerto']}")
+    if s.get("siguiente_recomendado"):
+        L.append(s["siguiente_recomendado"] + "  (recomienda, no bloquea)")
     L += ["Consejos:"] + ["  · " + t for t in s["consejos"][:4]]
     L.append("Guardado en sessions/progreso.csv · cualquier tecla = cerrar")
     return L
@@ -136,15 +162,49 @@ def _fmt(v):
     return str(v).replace(".", ",") if isinstance(v, float) else ("" if v is None else str(v))
 
 
+def _header(path):
+    try:
+        with open(path, encoding="utf-8-sig", newline="") as f:
+            return next(csv.reader(f, delimiter=";"), None)
+    except (OSError, UnicodeDecodeError, csv.Error):
+        return None
+
+
+def _upgrade_csv(path, old):
+    """progreso.csv de una version anterior cuya cabecera es un PREFIJO de COLUMNS: se reescribe con la cabecera nueva
+    (filas antiguas con las columnas nuevas vacias) en un temporal privado del mismo directorio y os.replace."""
+    from endotrainer.core.storage import private_open
+    with open(path, encoding="utf-8-sig", newline="") as f:
+        rows = list(csv.reader(f, delimiter=";"))[1:]
+    tmp = path + ".nuevo"
+    if os.path.exists(tmp):
+        os.unlink(tmp)
+    with private_open(tmp, "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.writer(f, delimiter=";"); w.writerow(COLUMNS)
+        for r in rows:
+            w.writerow(r + [""] * (len(COLUMNS) - len(r)))
+    os.replace(tmp, path)
+
+
 def append_csv(summary, path=os.path.join("sessions", "progreso.csv")):
+    """Anade una fila. Archivo de una version anterior: si su cabecera es prefijo de COLUMNS se actualiza la cabecera;
+    si es otra cabecera, la fila se escribe con ESA cabecera (por nombre) para no descolocar columnas."""
     from endotrainer.core.storage import private_dir, private_open
     private_dir(os.path.dirname(path) or ".")
     new = not os.path.exists(path)
+    cols = COLUMNS
+    if not new:
+        old = _header(path)
+        if old and old != COLUMNS:
+            if COLUMNS[:len(old)] == old:
+                _upgrade_csv(path, old)
+            else:
+                cols = old
     with private_open(path, "a", newline="", encoding="utf-8-sig" if new else "utf-8") as f:
         w = csv.writer(f, delimiter=";")
         if new:
             w.writerow(COLUMNS)
-        w.writerow([_fmt(summary.get(c, "")) for c in COLUMNS])
+        w.writerow([_fmt(summary.get(c, "")) for c in cols])
     return path
 
 
