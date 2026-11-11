@@ -34,6 +34,29 @@ JAW_DEFAULTS = {
     "hold_s": 0.4,          # s maximos con apertura retenida si falta la 2a cinta; luego apertura 0 (como 1.3.23)
 }
 
+# PROTOTIPO phys/deteccion-mordazas (tracking.jaw_robust, OFF por defecto = 1.3.24 identico). APROXIMADOS.
+# 1) una cinta perdida mas de hold_s NUNCA da apertura 0 (CERRADA): pasa a "sin dato" (None) y GraspMonitor suelta/no cierra;
+# 2) un blob unico solo es cierre (fusion) si ademas de area >= merge_ratio x ref se vio a las mordazas ACERCARSE en los
+#    ultimos approach_s, o si el area es >= strong_merge_ratio x ref (una sola cinta que crece al acercarse no cierra);
+# 3) la retencion de posicion al perder el marcador es en SEGUNDOS (lost_hold_s) y GraspMonitor cuenta su tope de oclusion
+#    desde el PRIMER frame sin marcador (stale_hands), no despues de hold_frames.
+ROBUST_DEFAULTS = {
+    "enabled": False,
+    "lost_hold_s": 0.17,        # ~5 frames a 30 fps (hold_frames 5 de 1.3.24), igual a cualquier fps
+    "approach_s": 0.6,          # ventana para ver a las dos cintas acercarse antes de fusionarse
+    "approach_frac": 0.6,       # apertura (2 blobs) <= 0,6 x la maxima de la ventana = se estaban cerrando
+    "approach_open_frac": 0.03, # o apertura (2 blobs) <= 0,03 x altura (= open_threshold 0,06 x media altura)
+    "strong_merge_ratio": 1.7,  # sin acercamiento visto: area >= 1,7 x una cinta (dos cintas juntas ~2x) = cierre rapido
+    "unknown_without_ref": True,  # un blob unico sin haber visto la pinza abierta = sin dato (no CERRADA al reentrar)
+}
+
+
+def robust_cfg(v):
+    """tracking.jaw_robust: false | true | {enabled, ...} -> dict completo."""
+    if isinstance(v, dict):
+        return {**ROBUST_DEFAULTS, "enabled": True, **v}
+    return {**ROBUST_DEFAULTS, "enabled": bool(v)}
+
 
 def hsv_problems(markers):
     """{mano: [motivos]} de rangos imposibles para una cinta (ventana H > HUE_MAX_SPAN, S minima < SAT_MIN,
@@ -87,7 +110,7 @@ def hsv_from_sample(frame, x, y, k=7, dh=10, ds=70, dv=70):
 
 class ColorMarkerTracker(InstrumentTracker):
     def __init__(self, markers=None, min_area=80, trail_len=40, smoothing=0.5, hold_frames=5, min_step_px=1.5, one_euro=None,
-                 scale_norm=False, area_ratio_min=1 / 3, roll_proxy=False, jaw=None):
+                 scale_norm=False, area_ratio_min=1 / 3, roll_proxy=False, jaw=None, robust=None):
         """one_euro: None = EMA clasico (smoothing); dict {min_cutoff, beta, d_cutoff} = filtro One-Euro (opcional).
         jaw: dict con las claves de JAW_DEFAULTS (1.3.24, tracking.jaw_* de config.yaml); None = valores por defecto."""
         self.jaw = {**JAW_DEFAULTS, **(jaw or {})}
@@ -120,6 +143,11 @@ class ColorMarkerTracker(InstrumentTracker):
                            for k in self.markers}
         self._held_t0 = {k: None for k in self.markers}; self._raw = {k: None for k in self.markers}
         self._a2 = None; self._big = 0; self._reacq = False
+        self.robust = robust_cfg(robust); self._rob = bool(self.robust["enabled"]); self._h = None
+        self.stale = {k: False for k in self.markers}; self._lost_t0 = {k: None for k in self.markers}
+        self._two = {k: deque(maxlen=128) for k in self.markers}   # (t, apertura) de frames con 2 blobs (solo robust)
+        self.robust_counts = {k: {"fusion_rechazada": 0, "sin_dato": 0} for k in self.markers}
+        self._info = {k: None for k in self.markers}       # ultimo modo informativo (dos | fusion), solo robust
 
     def reset_metrics(self):
         self.path_length = {k: 0.0 for k in self.markers}   # px de pantalla
@@ -211,7 +239,9 @@ class ColorMarkerTracker(InstrumentTracker):
         antirrebote) como mucho jaw_hold_s; despues, o sin referencia, apertura 0 como 1.3.23. Devuelve (modo, apertura)."""
         ref = self.jaw_ref.get(name)
         if ref is None:
-            return "sin_referencia", 0.0
+            return "sin_referencia", (None if self._rob and self.robust["unknown_without_ref"] else 0.0)
+        if self._rob:
+            return self._jaw_single_robust(name, a, now, ref)
         if a >= float(self.jaw["merge_ratio"]) * ref:
             return "fusion", 0.0
         if self.opening.get(name) is None:
@@ -223,6 +253,39 @@ class ColorMarkerTracker(InstrumentTracker):
             return "retenida", None
         return "agotada", 0.0
 
+    def _approach(self, name, now):
+        """Se vio a las dos cintas acercarse (o casi cerradas) en los ultimos approach_s."""
+        c = self.robust; h = [(t, o) for t, o in self._two[name] if now - t <= max(1.0, c["approach_s"])]
+        if not h:
+            return False
+        recent = [o for t, o in h if now - t <= c["approach_s"]]
+        if not recent:
+            return False
+        mx = max(o for _, o in h); last = recent[-1]
+        lim = c["approach_open_frac"] * (self._h or 720) if not self.scale_norm else None
+        return last <= c["approach_frac"] * mx or (lim is not None and last <= lim)
+
+    def _jaw_single_robust(self, name, a, now, ref):
+        c = self.robust; merge = a >= float(self.jaw["merge_ratio"]) * ref
+        if self._info.get(name) == "fusion":            # ya cerrada (fusion vista): el blob unico sigue siendo la pareja
+            return "fusion", 0.0                         # cerrada aunque encoja (= 1.3.24, que daba apertura 0 al agotar)
+        if merge and (a >= c["strong_merge_ratio"] * ref or self._approach(name, now)):
+            return "fusion", 0.0
+        if merge:
+            self.robust_counts[name]["fusion_rechazada"] += 1
+        if self.opening.get(name) is None:               # ya sin dato: sigue sin dato hasta 2 cintas o una fusion valida
+            return "agotada", None
+        t0 = self._held_t0.get(name)
+        if t0 is None:
+            t0 = self._held_t0[name] = now
+        if now - t0 <= float(self.jaw["hold_s"]) + 1e-9:
+            return "retenida", None
+        return "agotada", None
+
+    def stale_hands(self):
+        """Manos cuya posicion es RETENIDA este frame (marcador no visto). Solo con jaw_robust; si no, vacio."""
+        return {k for k, v in self.stale.items() if v}
+
     def _filt(self, name, x, y, op, now):
         f = self._f.get(name)
         if f is None:
@@ -233,6 +296,7 @@ class ColorMarkerTracker(InstrumentTracker):
         import time as _t
         tnow = _t.perf_counter() if now is None else now
         hsv = cv2.cvtColor(cv2.GaussianBlur(frame, (5, 5), 0), cv2.COLOR_BGR2HSV)
+        self._h = hsv.shape[0]
         dets = []
         for name, r in self.markers.items():
             d = self._detect(hsv, r, second_ratio, max_jaw_px, name)
@@ -242,16 +306,24 @@ class ColorMarkerTracker(InstrumentTracker):
                 self.lost[name] += 1
                 self.area_total[name] = None
                 self.jaw_blobs[name] = None; self.pair_reason[name] = None; self.jaw_mode[name] = None
-                if prev is not None and self.lost[name] <= self.hold:
+                if self._rob:
+                    if self._lost_t0[name] is None:
+                        self._lost_t0[name] = tnow
+                    keep = prev is not None and tnow - self._lost_t0[name] <= float(self.robust["lost_hold_s"]) + 1e-9
+                else:
+                    keep = prev is not None and self.lost[name] <= self.hold
+                self.stale[name] = bool(keep and self._rob)
+                if keep:
                     dets.append(TipDetection(name, int(prev[0]), int(prev[1]), 0.5, 0))
                     self.jaw_held[name] = False
                 else:
                     self.state[name] = None; self.trails[name].clear(); self.opening[name] = None; self.roll[name] = None
                     self.jaw_held[name] = False; self.jaw_ref[name] = None; self._held_t0[name] = None; self._raw[name] = None
+                    self._two[name].clear(); self._info[name] = None
                     for f in self._f.get(name, []):
                         f.reset()
                 continue
-            self.lost[name] = 0
+            self.lost[name] = 0; self.stale[name] = False; self._lost_t0[name] = None
             x, y, a, op = d
             self._raw[name] = (x, y)
             if self._reacq:
@@ -264,17 +336,23 @@ class ColorMarkerTracker(InstrumentTracker):
                 ref = self.jaw_ref.get(name)
                 self.jaw_ref[name] = one if ref is None else 0.7 * ref + 0.3 * one
                 mode = "dos"; self._held_t0[name] = None
+                if self._rob:
+                    self._two[name].append((tnow, float(op)))
             else:
                 mode, op = self._jaw_single(name, a, tnow)
                 if mode not in ("retenida", "agotada"):     # agotada sigue agotada hasta una medida real (sin ciclos)
                     self._held_t0[name] = None
                 self.jaw_counts[name][mode] += 1
             self.jaw_mode[name] = mode; self.jaw_held[name] = mode == "retenida"
+            if mode in ("dos", "fusion"):
+                self._info[name] = mode
             if self.one_euro is not None:
                 x, y, op_f = self._filt(name, x, y, op, tnow)
                 op = op_f if op is not None else None
             if op is not None:                           # retenida: se conserva la apertura previa tal cual
                 self.opening[name] = op
+            elif self._rob and mode in ("agotada", "sin_referencia"):        # robust: sin dato (None), nunca apertura 0 por una cinta perdida
+                self.opening[name] = None; self.robust_counts[name]["sin_dato"] += 1
             self.roll[name] = self._ang if self.roll_proxy else None
             if prev is not None:
                 if self.one_euro is None:
@@ -343,4 +421,4 @@ def jaw_cfg(t):
 def tracker_kwargs(t):
     t = t or {}
     return dict(scale_norm=bool(t.get("jaw_scale_norm", False)), area_ratio_min=float(t.get("jaw_area_ratio_min", 1 / 3)),
-                roll_proxy=bool(t.get("roll_proxy", False)), jaw=jaw_cfg(t))
+                roll_proxy=bool(t.get("roll_proxy", False)), jaw=jaw_cfg(t), robust=t.get("jaw_robust", False))

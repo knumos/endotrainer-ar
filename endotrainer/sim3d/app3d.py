@@ -542,7 +542,8 @@ class Sim3D:
             self._color_sanity()
             openings = {k: (None if tips.get(k) is None else self.tracker.opening_units(self.tracker.opening.get(k), hu)) for k in tips}
             held = self.tracker.held_hands() if hasattr(self.tracker, "held_hands") else None
-            self.grasp.update(openings, tips, [], None, now, held=held)
+            stale = self.tracker.stale_hands() if hasattr(self.tracker, "stale_hands") else None
+            self.grasp.update(openings, tips, [], None, now, held=held, stale=stale)
             self._jaw_stats(openings)
             for k, p in tips.items():
                 if p is None and self.grasp.holding.get(k) and k in self._last_px:

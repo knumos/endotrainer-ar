@@ -41,16 +41,30 @@ class GraspMonitor:
         self.thr.update(out)
         return out
 
-    def update(self, openings, tips, structures, T, now, held=None):
+    def update(self, openings, tips, structures, T, now, held=None, stale=None):
         """openings: {mano: apertura normalizada | None (sin dato)}. Devuelve lista de eventos de este frame.
         held (1.3.24): manos cuya apertura es DESCONOCIDA este frame (falta la 2a cinta pero la mano se ve): se conserva
-        el estado tal cual y no se toca el antirrebote (ni se inicia ni se cancela). None = como 1.3.23."""
+        el estado tal cual y no se toca el antirrebote (ni se inicia ni se cancela). None = como 1.3.23.
+        stale (prototipo jaw_robust): manos cuya posicion la RETIENE el tracker (marcador no visto este frame). CERRADA:
+        el tope de oclusion (occlusion_hold_s) cuenta desde el primer frame sin marcador; ABIERTA: sin cambios.
+        None o vacio = 1.3.24 identico."""
         dt = 0.0 if self._last is None else max(0.0, now - self._last)
         self._last = now
         ev = []
-        held = held or ()
+        held = held or (); stale = stale or ()
         for hand, o in openings.items():
             prev = self.state.get(hand)
+            if hand in stale:
+                self._pending.pop(hand, None); self.opening[hand] = None
+                if prev == CLOSED:
+                    t0 = self._lost_t0.setdefault(hand, now)
+                    if self.hold_s > 0 and now - t0 < self.hold_s:
+                        self.holding[hand] = True; self.closed_time[hand] = self.closed_time.get(hand, 0.0) + dt
+                    else:
+                        self.state[hand] = None; self.holding[hand] = False
+                elif prev == OPEN:
+                    self._lost_t0.setdefault(hand, now)
+                continue                                  # sin dato nuevo: nunca se cierra con una posicion retenida
             if hand in held and o is not None and prev is not None:
                 self._lost_t0.pop(hand, None); self.holding[hand] = False
                 if prev == CLOSED:

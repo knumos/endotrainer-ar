@@ -43,6 +43,11 @@ tracking:
   jaw_max_jump_frac: 0.25 # se prefiere el blob a menos de 0,25 x altura de la posicion previa (no salta a otro objeto del color)
   jaw_merge_ratio: 1.25   # 1 blob >= 1,25 x area de UNA cinta abierta = cintas juntas = CERRADA
   jaw_hold_s: 0.4         # si falta una cinta (y no es cierre) se mantiene estado y apertura hasta 0,4 s; luego como 1.3.23
+  # PROTOTIPO (rama phys/deteccion-mordazas, APROXIMADO): false = 1.3.24 identico. true (o dict con lost_hold_s,
+  # approach_s, approach_frac, approach_open_frac, strong_merge_ratio, unknown_without_ref): una cinta perdida no cierra
+  # (sin dato), una cinta que crece no cierra salvo que se vea a las mordazas acercarse o area >= 1,7x, y el tope de
+  # oclusion de 0,3 s cuenta desde el primer frame sin marcador (retencion de posicion en segundos). Solo Python (no web).
+  jaw_robust: false
   depth:                # 3D, APROXIMADO: profundidad monocular por tamano aparente del marcador (no estereo)
     enabled: false      # false (por defecto desde 1.3.20) = punta siempre apoyada en el tejido, como 1.3.13
     marker_mm: 10       # diametro equivalente (mm) de UNA marca de color; se usa el area de las dos /2; se congela al cerrar
