@@ -120,7 +120,56 @@ def perfil_render_d(perfil, gl_timers=False):
     return cfg
 
 
-def run_case(preset, modo, segundos, backend_name, w=1280, h=720, perfil=None, gl_timers=False):
+def activar_perfil_kernels():
+    """Envuelve ti.init para encender el profiler de kernels de Taichi (CUDA: eventos por kernel; CPU: tiempo de
+    host). Solo para el caso --perfil-fisica: el profiler sincroniza tras cada kernel, asi que sus tiempos NO se
+    mezclan con las columnas fps de los casos normales."""
+    import taichi as ti
+    if getattr(ti.init, "_endo_kprof", False):
+        return
+    orig = ti.init
+
+    def init(*args, **kw):
+        kw["kernel_profiler"] = True
+        return orig(*args, **kw)
+    init._endo_kprof = True
+    ti.init = init
+
+
+def kernels_info(frames):
+    """{kernel: {llamadas, total_ms, medio_ms, max_ms, ms_por_frame}} del profiler de Taichi (vacio si no esta)."""
+    try:
+        import taichi as ti
+        kp = ti.profiler.kernel_profiler.get_default_kernel_profiler()
+        kp._update_records(); kp._count_statistics()
+        out = {}
+        for name, s in kp._statistical_results.items():
+            out[name] = {"llamadas": s.counter, "total_ms": round(s.total_time, 3),
+                         "medio_ms": round(s.total_time / max(1, s.counter), 4), "max_ms": round(s.max_time, 4),
+                         "ms_por_frame": round(s.total_time / max(1, frames), 4)}
+        return dict(sorted(out.items(), key=lambda kv: -kv[1]["total_ms"]))
+    except Exception as e:   # noqa
+        return {"error": repr(e)}
+
+
+def etapas_info(sim):
+    """Etapas por frame {etapa: {medio, p95}} (sin gl_/cpu_, que van en gl_ms) + desglose de tejido_paso en solver
+    (sim_ms: kernels XPBD + sync) y logica Python del tejido (resto). Solo lee contadores ya existentes."""
+    import numpy as np
+    rep = sim.stage_report()
+    et = {k: v for k, v in rep.items() if not k.startswith(("gl_", "cpu_"))}
+    sm = list(sim.tissue.sim_ms)
+    solver = float(np.mean(sm)) if sm else 0.0
+    tp = (et.get("tejido_paso") or {}).get("medio")
+    des = {"solver_ms": round(solver, 2), "solver_p95": round(float(np.percentile(sm, 95)), 2) if sm else 0.0}
+    if tp is not None:
+        des["logica_tejido_ms"] = round(max(0.0, tp - solver), 2)
+    return {"etapas": et, "fisica_desglose": des}
+
+
+def run_case(preset, modo, segundos, backend_name, w=1280, h=720, perfil=None, gl_timers=False, kprof=False):
+    if kprof:
+        activar_perfil_kernels()
     from endotrainer.sim3d.app3d import Sim3D, synthetic_box_frame, OPEN, CLOSED
     t_build = time.perf_counter(); vram0 = vram_used_mb()
     lc = {"sim3d_gpu": {"render_d": perfil_render_d(perfil, gl_timers)}} if (perfil or gl_timers) else None
@@ -144,6 +193,9 @@ def run_case(preset, modo, segundos, backend_name, w=1280, h=720, perfil=None, g
         sim.frame(raw, now, *inputs(now)); now += dt
     build_s = time.perf_counter() - t_build
     sim.frame_ms.clear(); sim.render_ms.clear(); sim.tissue.sim_ms.clear(); sim.stage_ms.clear()
+    if kprof:
+        import taichi as ti
+        ti.profiler.clear_kernel_profiler_info()
     mem0 = rss_mb(); mem_pk = mem0 or 0; vram_pk = vram0 or 0; n = 0
     tend = time.perf_counter() + segundos
     while time.perf_counter() < tend:
@@ -164,7 +216,22 @@ def run_case(preset, modo, segundos, backend_name, w=1280, h=720, perfil=None, g
             "render_ms_medio": round(mean(rm), 2), "frame_ms_medio": round(mean(fm), 2),
             "ram_proceso_mb": round(mem_pk, 0) if mem_pk else None,
             "vram_usada_mb": round(vram_pk - (vram0 or 0), 0) if vram0 is not None else None,
-            **render_d_info(sim, perfil)}
+            **render_d_info(sim, perfil), **etapas_info(sim),
+            **(perfil_kernels(n) if kprof else {})}
+
+
+def perfil_kernels(frames):
+    """Caso --kprof: kernels individuales + agrupados por kernel Python (_solve, _predict, ...) con lanzamientos/frame."""
+    import re
+    ks = kernels_info(frames); grp = {}
+    for name, v in ks.items():
+        if name == "error":
+            continue
+        g = re.sub(r"_c\d+_\d+_kernel_\d+_\w+$", "", name)
+        d = grp.setdefault(g, {"lanzamientos_por_frame": 0.0, "ms_por_frame": 0.0})
+        d["lanzamientos_por_frame"] = round(d["lanzamientos_por_frame"] + v["llamadas"] / max(1, frames), 2)
+        d["ms_por_frame"] = round(d["ms_por_frame"] + v["ms_por_frame"], 4)
+    return {"perfil_fisica": True, "kernels": ks, "kernels_por_tipo": dict(sorted(grp.items(), key=lambda kv: -kv[1]["ms_por_frame"]))}
 
 
 def render_d_info(sim, perfil):
@@ -237,7 +304,7 @@ def texto(sis, res, ver, segundos, ab=None):
          f"RESULTADOS ({segundos:.0f} s por caso, sin webcam, entradas sintéticas; p1 = el 1 % de fotogramas más lentos)",
          f"  {'modo':<10}{'calidad':<8}{'fps tot':>8}{'p1':>6}{'física':>8}{'p1':>6}{'render':>8}{'p1':>6}{'subp':>5}{'ms/sub':>7}{'RAM MB':>8}{'VRAM':>6}  ok"
          + ("  perfil D  GPU ms" if any("render_d" in r for r in res) else "")]
-    for r in res:
+    for r in [x for x in res if not x.get("perfil_fisica")]:
         if "error" in r:
             L.append(f"  {r['modo']:<10}{r['preset']:<8}  ERROR: {r['error'][:90]}"); continue
         v = lambda k: "-" if r.get(k) is None else f"{r[k]:.0f}" if isinstance(r[k], float) and r[k] >= 100 else str(r[k])
@@ -247,12 +314,40 @@ def texto(sis, res, ver, segundos, ab=None):
                  + (f"  {r['render_d'].get('perfil', '-'):<9}" + (f"{sum(x['medio'] for k, x in r['gl_ms'].items() if k.startswith('gl_')):7.2f}"
                     if r.get("gl_ms") else "      -") if "render_d" in r else ""))
     L += ["", "VEREDICTO", *ver, "", "Umbral usado: 30 fps de media y 20 fps en el p1 (criterio APROXIMADO)."]
+    L += texto_etapas(res)
     if ab:
         L += ["", "A/B OPCION D (pares intercalados; sin regresion = fps medio >= 0,97 x A y p1 >= 0,95 x A, APROXIMADO)"]
         for d in ab:
             L.append(f"  {d['modo']:<10}{d['preset']:<8}{d['a']} {d['fps_medio_a']} fps -> {d['b']} {d['fps_medio_b']} fps · "
                      f"x{d['ratio_medio']} (p1 x{d['ratio_p1']}) · {d['pares']} pares · {'OK' if d['sin_regresion'] else 'REGRESION'}")
     return "\n".join(L)
+
+
+def texto_etapas(res):
+    """Seccion ETAPAS (ms medios por frame) y KERNELS (caso --perfil-fisica: profiler de Taichi)."""
+    L = []
+    ok_ = [r for r in res if "error" not in r and r.get("etapas") and not r.get("perfil_fisica")]
+    if ok_:
+        L += ["", "ETAPAS POR FRAME (ms medios; tejido_paso = solver + logica Python del tejido)"]
+        for r in ok_:
+            d = r.get("fisica_desglose") or {}
+            et = "  ".join(f"{k} {v['medio']:.2f}" for k, v in r["etapas"].items())
+            L.append(f"  {r['modo']:<10}{r['preset']:<8}{(r.get('render_d') or {}).get('perfil', '') or '':<6}"
+                     f"solver {d.get('solver_ms', 0):.2f} · logica {d.get('logica_tejido_ms', 0):.2f} · {et}")
+    for r in res:
+        if not r.get("perfil_fisica") or "error" in r:
+            continue
+        ks = r.get("kernels") or {}
+        L += ["", f"KERNELS DE FISICA · {r['modo']} · {r['preset']} · {r.get('backend')} · {r.get('frames')} frames "
+                  "(profiler de Taichi; sincroniza tras cada kernel, NO comparable con los fps de arriba)"]
+        if "error" in ks:
+            L.append(f"  profiler no disponible: {ks['error'][:120]}"); continue
+        for g, v in (r.get("kernels_por_tipo") or {}).items():
+            L.append(f"  {g:<44}{v['lanzamientos_por_frame']:>9.1f} lanz/frame{v['ms_por_frame']:>10.3f} ms/frame")
+        L.append(f"  {'kernel':<44}{'llamadas':>9}{'ms/frame':>10}{'medio ms':>10}{'max ms':>9}")
+        for k, v in list(ks.items())[:20]:
+            L.append(f"  {k[:44]:<44}{v['llamadas']:>9}{v['ms_por_frame']:>10.3f}{v['medio_ms']:>10.4f}{v['max_ms']:>9.3f}")
+    return L
 
 
 def main():
@@ -268,11 +363,14 @@ def main():
     ap.add_argument("--repeticiones", type=int, default=3, help="pares A/B por caso (con --ab-render-d)")
     ap.add_argument("--gl-timers", action="store_true", help="timers GL por pasada (columnas gl_ms en el JSON)")
     ap.add_argument("--perfil", help=argparse.SUPPRESS)     # interno: perfil D del subproceso
+    ap.add_argument("--perfil-fisica", action="store_true",
+                    help="caso extra por modo (preset 1.o, 15 s) con el profiler de kernels de Taichi: seccion KERNELS")
+    ap.add_argument("--kprof", action="store_true", help=argparse.SUPPRESS)   # interno: subproceso con profiler
     a = ap.parse_args()
     if a.caso:
         p, m = a.caso.split(":")
         try:
-            r = run_case(p, m, a.segundos, a.backend, perfil=a.perfil, gl_timers=a.gl_timers)
+            r = run_case(p, m, a.segundos, a.backend, perfil=a.perfil, gl_timers=a.gl_timers, kprof=a.kprof)
         except Exception as e:   # noqa
             r = {"preset": p, "modo": m, "error": repr(e)}
         print("@@RESULT@@" + json.dumps(r, default=float)); return 0
@@ -287,11 +385,18 @@ def main():
         if pf:
             perfil_render_d(pf)               # valida antes de lanzar subprocesos
     reps = max(1, a.repeticiones) if a.ab_render_d else 1
-    runs = [(m, p, pf) for m in modos for p in presets for _ in range(reps) for pf in perfiles]   # A,B,A,B... intercalados
+    runs = [(m, p, pf, False) for m in modos for p in presets for _ in range(reps) for pf in perfiles]   # A,B,A,B... intercalados
+    if a.perfil_fisica:                       # al final: el profiler no perturba los pares A/B
+        runs += [(m, presets[0], perfiles[0], True) for m in modos]
     total = len(runs); i = 0
-    for m, p, pf in runs:
-        i += 1; print(f"[{i}/{total}] {m} · calidad {p}" + (f" · D {pf}" if pf else "") + f" ({a.segundos:.0f} s + arranque)...", flush=True)
-        cmd = [sys.executable, os.path.abspath(__file__), "--caso", f"{p}:{m}", "--segundos", str(a.segundos)]
+    for m, p, pf, kp in runs:
+        i += 1
+        seg = min(a.segundos, 15.0) if kp else a.segundos
+        print(f"[{i}/{total}] {m} · calidad {p}" + (f" · D {pf}" if pf else "") + (" · perfil kernels" if kp else "")
+              + f" ({seg:.0f} s + arranque)...", flush=True)
+        cmd = [sys.executable, os.path.abspath(__file__), "--caso", f"{p}:{m}", "--segundos", str(seg)]
+        if kp:
+            cmd += ["--kprof"]
         if a.backend:
             cmd += ["--backend", a.backend]
         if pf:
@@ -299,7 +404,7 @@ def main():
         if a.gl_timers:
             cmd += ["--gl-timers"]
         try:
-            out = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT, timeout=a.segundos * 6 + 300)
+            out = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT, timeout=seg * 6 + 300)
             line = next((l for l in out.stdout.splitlines() if l.startswith("@@RESULT@@")), None)
             r = json.loads(line[10:]) if line else {"preset": p, "modo": m, "error": (out.stderr or "sin salida").strip()[-300:]}
         except subprocess.TimeoutExpired:
@@ -307,8 +412,9 @@ def main():
         res.append(r)
         print("     " + (f"ERROR {r['error'][:120]}" if "error" in r else
                          f"{r['fps_total_medio']} fps (p1 {r['fps_total_p1']}) · {r['backend']}"), flush=True)
-    ver = veredicto([r for r in res if (r.get("render_d") or {}).get("perfil") in (None, perfiles[0])], sis)
-    ab = ab_deltas(res, perfiles) if a.ab_render_d else None
+    medidos = [r for r in res if not r.get("perfil_fisica")]
+    ver = veredicto([r for r in medidos if (r.get("render_d") or {}).get("perfil") in (None, perfiles[0])], sis)
+    ab = ab_deltas(medidos, perfiles) if a.ab_render_d else None
     os.makedirs(a.salida, exist_ok=True); stamp = datetime.now().strftime("%Y%m%d_%H%M")
     base = os.path.join(a.salida, f"rendimiento_{stamp}")
     txt = texto(sis, res, ver, a.segundos, ab)
