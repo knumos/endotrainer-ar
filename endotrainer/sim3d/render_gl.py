@@ -175,7 +175,12 @@ class LapRenderer:
         ctx = self.ctx
         self.info = ctx.info.get("GL_RENDERER", "?")
         self.p_bg = ctx.program(vertex_shader=VS_BG, fragment_shader=FS_BG)
-        self.p_mesh = ctx.program(vertex_shader=VS_MESH, fragment_shader=FS_MESH)
+        from .sombra import sombra_cfg, inject
+        self.sombra = sombra_cfg(cfg)          # sim3d_gpu.sombra; OFF = shader de 1.3.26 sin tocar (imagen identica)
+        self._sombra_on = bool(self.sombra["activa"])
+        self._fs_mesh_src = inject(FS_MESH) if self._sombra_on else FS_MESH
+        self.p_mesh = ctx.program(vertex_shader=VS_MESH, fragment_shader=self._fs_mesh_src)
+        self.sombra_last = None                # (n, A, B, P) del ultimo frame (tests y capturas)
         self.p_pts = ctx.program(vertex_shader=VS_PTS, fragment_shader=FS_PTS)
         self.p_post = ctx.program(vertex_shader=VS_POST, fragment_shader=FS_POST)
         quad = self.b_quad = ctx.buffer(np.array([-1, -1, 1, -1, -1, 1, 1, 1], np.float32))
@@ -265,6 +270,11 @@ class LapRenderer:
         pm = self.p_mesh
         _u(pm, "mvp", mvp); _u(pm, "eye", eye); _u(pm, "power", self.rc["light_power"])
         _u(pm, "rough", 0.42); _u(pm, "wet", 0.7); _u(pm, "alpha", 1.0); _u(pm, "procedural", 0.0)
+        if self._sombra_on:                    # sombra sobre estructuras estaticas y tejido; nunca sobre instrumentos
+            from .sombra import project_tools
+            n_, A_, B_, P_ = self.sombra_last = project_tools(tools, t, self.sombra)
+            _u(pm, "nsh", int(n_)); _u(pm, "shA", A_); _u(pm, "shB", B_); _u(pm, "shP", P_)
+            _u(pm, "shI", float(self.sombra["intensidad"])); _u(pm, "shV", float(self.sombra["vastago_intensidad"]))
         for s, vao in zip(t.scene.structures, self.static):
             if s["name"] in getattr(t, "vasos_ligados", {}):
                 vao = self.static_done.get(s["name"], vao)
@@ -289,6 +299,8 @@ class LapRenderer:
             self.vao_t.render()
         ctx.disable(self.mgl.BLEND)
         _u(pm, "procedural", 0.0); _u(pm, "alpha", 1.0); _u(pm, "rough", 0.25); _u(pm, "wet", 1.6)
+        if self._sombra_on:
+            _u(pm, "nsh", 0)                   # instrumentos y mallas extra (hilo, aguja) sin sombra
         extra = t.extra_meshes() if hasattr(t, "extra_meshes") else []
         front = bool(self.rc.get("tools_in_front", True))
         tool_meshes = list(self._tool_meshes(tools))
