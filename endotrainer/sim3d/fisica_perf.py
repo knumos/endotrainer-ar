@@ -9,14 +9,14 @@ eventos y puntuacion identicos bit a bit al camino original en la caja (CPU x64)
                      por linea).
   kernel_subpaso  C  XPBD: un kernel por subpaso (predict + 8 colores + colisiones). OFF: no hay CUDA en la caja;
                      pendiente de medir en el PC con GPU (CPU x64: identico bit a bit, sin ganancia).
-  puntas_args     D  XPBD: puntas (actual/anterior/radio) como argumentos del kernel desde estado en el host; sin
-                     to_numpy/from_numpy por paso.
+  puntas_args     D  XPBD: las puntas (actual/anterior/radio) se guardan en el host y se suben en UNA llamada con
+                     argumentos escalares; sin to_numpy + 3 from_numpy por paso. Los kernels no cambian.
   dist_vec        G  Distancia a estructuras criticas vectorizada por estructura (todos los segmentos a la vez).
   solape_gpu      E  Sin ti.sync al final del paso: la CPU sigue (deteccion, logica) mientras la GPU integra; se
                      sincroniza al leer posiciones. OFF por defecto. El timer de calidad adaptativa mide del
                      lanzamiento al final de la sincronizacion.
 """
-FISICA_PERF_DEFAULT = {"hud_panel": "on", "kernel_subpaso": "off", "puntas_args": "off", "dist_vec": "off",
+FISICA_PERF_DEFAULT = {"hud_panel": "on", "kernel_subpaso": "off", "puntas_args": "on", "dist_vec": "off",
                        "solape_gpu": "off"}
 
 

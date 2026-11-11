@@ -52,14 +52,17 @@ class XPBDSolver:
         self.w.copy_from(self.w0); self.grab.fill(0); self.goff.fill(0); self.push.fill(0)
         self.active.fill(1); self.stretch.fill(1.0)
         self.tip.fill(-10.0); self.tip_prev.fill(-10.0); self.tip_r.fill(0.0)
+        # D (puntas_args): copia en el host de las puntas escritas (evita leerlas de la GPU en cada paso)
+        self._h_tip = np.full((2, 3), -10.0, np.float32); self._h_prev = np.full((2, 3), -10.0, np.float32)
+        self._h_r = np.zeros(2, np.float32)
         self._owners = [None, None]
 
     def _perf_flags(self):
-        """fisica-perf C (kernel_subpaso), leido una vez de cfg['fisica_perf']."""
+        """fisica-perf C (kernel_subpaso) y D (puntas_args), leidos una vez de cfg['fisica_perf']."""
         f = self.__dict__.get("_fp")
         if f is None:
             from .fisica_perf import fp_on
-            f = self._fp = (fp_on(self.cfg, "kernel_subpaso"), False)
+            f = self._fp = (fp_on(self.cfg, "kernel_subpaso"), fp_on(self.cfg, "puntas_args"))
         return f
 
     # ---------------------------------------------------------------- kernels
@@ -143,9 +146,9 @@ class XPBDSolver:
             else:
                 self.v[i] = ti.Vector([0.0, 0.0, 0.0])
 
-    # ------------------------------------------- fisica-perf C (los kernels de arriba quedan intactos)
+    # ------------------------------------------- fisica-perf C/D (los kernels de arriba quedan intactos)
     # C: mismas operaciones en el mismo orden que _predict/_solve/_collide_update, pero en UN kernel por subpaso
-    # (bucles de nivel superior: Taichi los ejecuta en orden con barrera entre ellos).
+    # (bucles de nivel superior: Taichi los ejecuta en orden con barrera entre ellos). D: _set_tips.
     @ti.func
     def _pred_i(self, i, dt, g, damp, a, q0, q1, t0, t1):
         self.xp[i] = self.x[i]
@@ -185,6 +188,15 @@ class XPBDSolver:
             self.v[i] = ti.Vector([0.0, 0.0, 0.0])
 
     @ti.kernel
+    def _set_tips(self, q00: ti.f32, q01: ti.f32, q02: ti.f32, q10: ti.f32, q11: ti.f32, q12: ti.f32,
+                  t00: ti.f32, t01: ti.f32, t02: ti.f32, t10: ti.f32, t11: ti.f32, t12: ti.f32, r0: ti.f32, r1: ti.f32):
+        """D: tip_prev/tip/tip_r en UNA llamada con argumentos escalares (~1 us/arg; un vec3 cuesta ~20 us en
+        Taichi 1.7) en vez de to_numpy + 3 from_numpy por paso. Los campos quedan con los mismos valores f32."""
+        self.tip_prev[0] = ti.Vector([q00, q01, q02]); self.tip_prev[1] = ti.Vector([q10, q11, q12])
+        self.tip[0] = ti.Vector([t00, t01, t02]); self.tip[1] = ti.Vector([t10, t11, t12])
+        self.tip_r[0] = r0; self.tip_r[1] = r1
+
+    @ti.kernel
     def _substep(self, dt: ti.f32, dt2: ti.f32, g: ti.f32, damp: ti.f32, a: ti.f32):
         """C: predict + 8 colores + colisiones en UN kernel por subpaso (puntas leidas de los campos)."""
         for i in range(self.n):
@@ -206,16 +218,21 @@ class XPBDSolver:
         """tips: lista de 2 posiciones 3D (o None) de las puntas en este frame.
         owners: mano de cada ranura (opcional). Si una ranura cambia de dueno (p. ej. la izquierda pasa a la ranura 0
         al perderse la derecha) no se interpola desde la punta del dueno anterior: tip_prev = tip (sin barrido)."""
-        fused, _ = self._perf_flags()
-        tp = self.tip.to_numpy(); tips = tips or [None, None]
+        fused, args = self._perf_flags()
+        tp = self._h_tip.copy() if args else self.tip.to_numpy(); tips = tips or [None, None]
         cur = np.array([t if t is not None else (-10, -10, -10) for t in tips], np.float32)
         for k in range(2):
             if tips[k] is not None and (tp[k, 0] < -5.0 or (owners is not None and owners[k] != self._owners[k])):
                 tp[k] = cur[k]
         if owners is not None:
             self._owners = [owners[k] if tips[k] is not None else None for k in range(2)]
-        self.tip_prev.from_numpy(tp); self.tip.from_numpy(cur)
-        self.tip_r.from_numpy(np.array([(tip_radius or [0, 0])[k] if tips[k] is not None else 0 for k in range(2)], np.float32))
+        rr = np.array([(tip_radius or [0, 0])[k] if tips[k] is not None else 0 for k in range(2)], np.float32)
+        if args:          # D: estado en el host (sin leer de la GPU) + una subida con argumentos escalares
+            self._h_prev, self._h_tip, self._h_r = tp, cur, rr
+            self._set_tips(*(float(v) for v in tp.ravel()), *(float(v) for v in cur.ravel()), float(rr[0]), float(rr[1]))
+        else:
+            self.tip_prev.from_numpy(tp); self.tip.from_numpy(cur)
+            self.tip_r.from_numpy(rr)
         h = dt / substeps
         g, damp = float(self.cfg["gravity"]), float(self.cfg["damping"]) ** (1.0 / substeps * 10)
         for s in range(substeps):

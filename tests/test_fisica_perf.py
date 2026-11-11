@@ -113,6 +113,29 @@ class TestSolverIdentico(unittest.TestCase):
     def test_c_anastomosis(self):          # mismo solver en bowel.py
         self._cmp({"kernel_subpaso": "on"}, "anastomosis")
 
+    def test_d_puntas_args(self):
+        self._cmp({"puntas_args": "on"})
+
+    def test_d_anastomosis(self):
+        self._cmp({"puntas_args": "on"}, "anastomosis")
+
+    def test_c_mas_d(self):
+        self._cmp({"kernel_subpaso": "on", "puntas_args": "on"})
+
+    def test_d_campos_al_dia(self):
+        """D sigue escribiendo tip/tip_prev/tip_r en la GPU (una llamada): mismos valores que el camino original."""
+        from endotrainer.sim3d.xpbd import XPBDSolver
+        sim = self.Sim3D(320, 180, "test", "cpu", verbose=False, local_cfg={"sim3d_gpu": {"fisica_perf": {"puntas_args": "on"}}})
+        S = sim.tissue.solver; self.assertTrue(S._perf_flags()[1])
+        S.step(1 / 60, 2, [np.array([0.01, 0.02, 0.03]), None], [0.0012, 0.0], ["izquierda", None])
+        S.step(1 / 60, 2, [np.array([0.011, 0.02, 0.03]), np.array([0.0, 0.0, 0.01])], [0.0012, 0.0015], ["izquierda", "derecha"])
+        np.testing.assert_array_equal(S.tip.to_numpy(), np.array([[0.011, 0.02, 0.03], [0.0, 0.0, 0.01]], np.float32))
+        np.testing.assert_array_equal(S.tip_prev.to_numpy(), np.array([[0.01, 0.02, 0.03], [0.0, 0.0, 0.01]], np.float32))
+        np.testing.assert_array_equal(S.tip_r.to_numpy(), np.array([0.0012, 0.0015], np.float32))
+        np.testing.assert_array_equal(S.tip.to_numpy(), S._h_tip)
+        S.reset(); self.assertTrue((S._h_tip == -10).all()); self.assertTrue((S.tip.to_numpy() == -10).all())
+        sim.renderer.release()
+
 
 if __name__ == "__main__":
     unittest.main()
