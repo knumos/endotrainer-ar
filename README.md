@@ -160,6 +160,22 @@ Verde = trayectoria / zona segura · Amarillo = objetivos (puntos, estaciones, m
 La anatomia es **esquematica y aproximada** (posiciones, trayectos y grosores elegidos para la practica en box-trainer, no anatomia real ni a escala). Revisar (1.3.0): estaciones JES y JSCCR, variabilidad de la cólica derecha, holgura tráquea/recurrente, trayecto del conducto torácico, nivel de ligadura de la VMI, nervios hipogástricos. Revisar: relaciones de ureter / vasos iliacos / nervio obturador en el modo pelvico y el 6; posiciones de AP, bronquio, recurrente y frenico en VATS; arco no-go de pared anterior en TAMIS; textos de los pasos.
 
 ## Changelog
+### 1.3.26 (temporizadores en tiempo real y diagnóstico de mordazas)
+- **Los tiempos de la simulación ya no dependen de los fps** (`sim3d_gpu.timers.tiempo_real`, **encendido**; parche de EndoPhys). Antes cada frame contaba como 1/60 s, así que con la cámara a 8-12 fps todo iba unas 5 veces más lento. Ahora se usa el tiempo real entre frames, con un tope de 0,15 s por frame:
+  - **Ligadura con energía: ~0,3 s** a cualquier fps (antes 1,4 s a 12 fps y nunca a 8 fps). Se reinicia si sueltas la energía, sales del pedículo, se pierde la punta o pasan más de 0,3 s sin frames. Un solo frame largo nunca completa una ligadura. La regla de 3 mm de las estructuras críticas sigue igual.
+  - **Conflicto del puerto único: ~1 s** de choque real cuenta como ~1 s.
+  - **Aguja: 3 mm/s** a cualquier fps.
+  - **Nudo:** con 12 fps o menos el primer lazo **ahora sí se aprieta** (~1,7 s); antes se quedaba en el tiempo límite de 6 s sin tensión.
+  - Para volver al comportamiento anterior: en `config.yaml`, `sim3d_gpu: {timers: {tiempo_real: false}}` (idéntico a 1.3.25). El paso del solver XPBD (1/60) no cambia.
+- **Detección robusta de mordazas (`tracking.jaw_robust`): EXPERIMENTAL y APAGADA.** Con `false` (por defecto) todo es exactamente igual que en 1.3.24/1.3.25. Para probarla, en `config.yaml` dentro de `tracking:` pon `jaw_robust: true`. Con ella:
+  - una cinta perdida ya no cierra la pinza (queda "sin dato");
+  - un blob único solo es cierre si se vio a las mordazas acercarse o si es claramente la suma de las dos cintas;
+  - si la pinza está muy abierta o muy cerca de la cámara (dos cintas más separadas que el límite, hasta 2 veces el límite y de tamaño parecido), ya no se lee como CERRADA: se mantiene el estado y luego se lee ABIERTA;
+  - la tecla `j` (modo 2D) ahora también guarda el área del blob con la pinza cerrada; la consola la imprime para copiarla a `config.yaml` como `tracking.jaw_closed_area_px`. Solo la usa `jaw_robust` y ayuda a detectar un cierre rápido. Los `config.yaml` sin esa línea siguen funcionando.
+  - Coste conocido: sin `jaw_closed_area_px`, un cierre muy brusco con las cintas montadas puede no detectarse.
+- **Informe con calidad del tracking:** el JSON de sesión (2D en `calidad_tracking`, 3D en `tracking.calidad_tracking`) añade, por mano, el % de frames con la cinta vista, el % con 2, 1 o 0 blobs, los cambios ABIERTA/CERRADA por minuto, los cierres sospechosos (cerrada sin ver dos cintas ni la fusión), los cierres breves (< 0,3 s), las retenciones y oclusiones; en 3D también la media de marcadores ArUco vistos, el % de frames con 3 o más y los ms por etapa. Solo se añaden campos; no cambia nada de la detección ni de la puntuación.
+- Pruebas nuevas: `tests/test_timers_tiempo_real.py`, `tests/test_jaw_robust_proto.py`, `tests/test_v1326_tracking.py`.
+- Sin cambios en: `hold_frames` 5, tope de 300 ms, histéresis 0,035/0,06, antirrebote 80 ms, suelo adaptativo 0,7, dt de XPBD, flags experimentales, profundidad y collar ArUco (apagados), anatomía ni web.
 ### 1.3.25 (rendimiento GTX 1050)
 Integra la rama `phys/fps-gtx1050` de EndoPhys (6 commits sobre 1.3.21, aplicados sobre 1.3.24 sin conflictos). Objetivo: más fps en el portátil con GTX 1050, sin cambiar la física, el tracking ni la puntuación.
 - **Mapa de alturas del tejido** (raycast de las puntas): `np.matmul` en lugar de `np.einsum`. Resultado idéntico bit a bit y unas 10 veces más rápido; es la parte de CPU que más crecía con la malla (ultra, CPU del box: pinzas 20,8 → 7,6 ms por frame).
