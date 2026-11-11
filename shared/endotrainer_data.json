@@ -2248,6 +2248,8 @@
    "crit_m": 0.002,
    "cooldown_s": 1.5
   },
+  "alertas_por_mano": true,
+  "_alertas_por_mano": "1.3.29 (decisión de Oswaldo; mecanismo de EndoPhys 11/11, colecistectomía): en TODOS los procedimientos 3D de tejido, invasión = un episodio por mano mientras la punta siga a < crit_m de alguna crítica (mismo enfriamiento cooldown_s), y aviso térmico como máximo 1/s por mano; el evento lista todas las críticas implicadas (estructuras). Antes (<= 1.3.28) se contaba por estructura: en cruces estrechos y bifurcaciones una sola posición de la punta contaba contra dos críticas. Las puntuaciones de 1.3.29 NO son comparables con versiones anteriores. false = conteo por estructura de 1.3.28.",
   "virtual_scope": {
    "trocar": [
     0.05,
@@ -6228,13 +6230,12 @@
      }
     ],
     "keep_fat_penalty": 5,
-    "alertas_por_mano": true,
-    "_alertas_por_mano": "EndoPhys 11/11: invasión = un episodio por mano mientras la punta siga a < 2 mm de alguna crítica; aviso térmico como máximo 1/s por mano. En los cruces estrechos (colédoco/A. hepática dcha. +0,9 mm, colédoco/porta +1,6, hepática propia/porta +2,1) una sola posición de la punta contaba contra dos críticas. El evento lista todas las críticas implicadas.",
     "cvs_gate": {
      "min_pct": 90,
      "cooldown_s": 2.0,
      "penalty": 10
     },
+    "_cvs_gate": "1.3.29 (decisión de Oswaldo): el % de cada zona CVS cuenta todos los tets perdidos de la zona, por disección o por desgarro. Cada intento de ligar sin CVS resta penalty por pedículo: cístico y A. cística son errores distintos (2 intentos = 2 penalizaciones); cooldown_s es por estructura (el mismo pedículo antes de 2 s no vuelve a contar).",
     "phase_order": [
      "movilizacion",
      "ganglios",

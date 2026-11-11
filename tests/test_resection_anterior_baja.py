@@ -232,6 +232,7 @@ class TestRABEngine(unittest.TestCase):
         for i, n in enumerate(("Plexo hipogástrico superior (promontorio)", "Uréter izq.")):
             u = next(s for s in t.scene.structures if s["name"] == n)
             before = t.invasions
+            t._alerts("izquierda", np.array([0.05, 0.035, 0.05]), 1 + 3 * i)        # 1.3.29 (alertas_por_mano en todos los modos): sale de la zona crítica entre una y otra
             t._alerts("izquierda", np.asarray(u["pts"][1]), 2 + 3 * i)
             self.assertGreater(t.invasions, before, n)
 

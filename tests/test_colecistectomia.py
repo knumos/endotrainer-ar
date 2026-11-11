@@ -511,9 +511,81 @@ class TestColMotor(unittest.TestCase):
             if per_hand:
                 ev = [e for e in t.events if e["tipo"] == "invasion_zona_critica"][0]
                 self.assertEqual(set(ev["estructuras"]), {CBD, RHA})
-        self.assertTrue(_raw()["alertas_por_mano"])
-        for proc in ("hemicolectomia_der", "apendicectomia", "resection_anterior_baja", "gastrectomia_distal"):
-            self.assertNotIn("alertas_por_mano", app3d.proc_cfg(proc), proc)            # otros modos: por estructura (igual que antes)
+        for proc in app3d.PROCEDURES:                                                       # 1.3.29 (Oswaldo): por mano en TODOS los modos
+            self.assertIs(app3d.proc_cfg(proc).get("alertas_por_mano"), True, proc)
+        self.assertNotIn("alertas_por_mano", _raw())                                         # viene de sim3d_gpu, no del modo
+        c = copy.deepcopy(app3d.proc_cfg(PROC)); c.pop("alertas_por_mano")                  # sin la clave: por mano (defecto 1.3.29)
+        self.assertTrue(bool(c.get("alertas_por_mano", True)))
+
+    def test_alertas_por_mano_por_defecto_en_otro_modo(self):
+        """1.3.29: el conteo por mano también rige fuera de colecistectomía (hemicolectomía derecha): una punta quieta con
+        ruido junto a dos críticas cuenta 1 invasión y como máximo 1 aviso térmico/s; con false, el conteo de 1.3.28."""
+        import copy
+        g = app3d.proc_cfg("hemicolectomia_der"); t0 = Tissue3D(g, "test")
+        crit = [s for s in t0.scene.structures if s.get("critical")]
+        best = None                                                                          # punto con dos críticas a < 2 mm (rejilla)
+        for i, a in enumerate(crit):
+            for b in crit[i + 1:]:
+                for pa in np.asarray(a["pts"]):
+                    for pb in np.asarray(b["pts"]):
+                        q = (pa + pb) / 2; d = t0.structure_distances(q)
+                        if d[a["name"]] < 0.0015 and d[b["name"]] < 0.0015:
+                            best = q; break
+                    if best is not None: break
+                if best is not None: break
+            if best is not None: break
+        if best is None:                                                                     # sin cruce: una sola crítica basta para el episodio
+            s = crit[0]; best = np.asarray(s["pts"])[0] + [0, 0, s["radius"] * 0.5]
+        res = {}
+        for per_hand in (True, False):
+            c = copy.deepcopy(g); c["alertas_por_mano"] = per_hand; t = Tissue3D(c, "test")
+            rng = np.random.default_rng(5); now = 0.0
+            for _ in range(90):
+                now += 1 / 30; p = best + rng.normal(0, 0.0003, 3)
+                t._alerts("izquierda", p, now); t._alerts("derecha", p, now)
+            res[per_hand] = t.invasions
+        self.assertEqual(res[True], 2)                                                      # 1 episodio por mano
+        self.assertGreaterEqual(res[False], res[True])
+
+    def test_desgarro_cuenta_para_cvs(self):
+        """1.3.29 (Oswaldo): los tets perdidos por DESGARRO cuentan para el % de cada zona CVS, igual que la disección."""
+        t = self._t("baja"); lab, m, cvs, _ = t.mob_zones[0]; self.assertTrue(cvs)
+        before = t.cvs_zone_pcts()[lab]
+        zi = np.nonzero(m & t.active)[0]; k = zi[len(zi) // 2]
+        idx = np.unique(t.scene.T[k]); t.grab["izquierda"] = {"idx": idx}
+        grab = t.solver.grab.to_numpy(); grab[idx] = 1; t.solver.grab.from_numpy(grab)
+        n = len(t.active); hi = np.ones(n); hi[zi] = 5.0                                    # estiramiento forzado en la zona
+        real = t.solver.stretch
+
+        class _S:
+            def to_numpy(self):
+                return hi.copy()
+        t.solver.stretch = _S()
+        try:
+            t._check_tear(1.0); t._check_tear(1.0 + t.cfg["tear"].get("hold_s", 0.15) + 0.01)
+        finally:
+            t.solver.stretch = real
+        self.assertEqual(t.tears, 1); self.assertNotIn("izquierda", t.grab)
+        after = t.cvs_zone_pcts()[lab]
+        self.assertGreater(after, before)                                                   # el desgarro sube el % CVS
+        self.assertAlmostEqual(after, t.hemi_status()["cvs"]["zonas"][lab], places=1)
+
+    def test_cvs_penaliza_por_estructura_dos_intentos(self):
+        """1.3.29 (Oswaldo): intentar ligar sin CVS el cístico y luego la A. cística = 2 penalizaciones (−10 cada una);
+        el mismo pedículo dentro de los 2 s de enfriamiento = 1; pasado el enfriamiento vuelve a contar."""
+        from endotrainer.sim3d.scoring import summarize
+        st = {s["name"]: s for s in self._t().scene.structures}
+
+        def seg(t):
+            return summarize({"procedimiento": PROC, "diseccion_3d": t.report()})["seguridad"]
+        t = self._t(); s0 = seg(t)
+        _hold(t, _safe_point(t, st[CYD])); _hold(t, _safe_point(t, st[CYA]))               # dos estructuras distintas
+        self.assertEqual(t.cvs_blocked, 2); self.assertEqual(s0 - seg(t), 20)
+        t = self._t(); q = _safe_point(t, st[CYD])
+        _hold(t, q); t.t -= 1.0; _hold(t, q)                                               # mismo pedículo, < 2 s
+        self.assertEqual(t.cvs_blocked, 1); self.assertEqual(s0 - seg(t), 10)
+        t.t += 2.5; _hold(t, q)                                                            # pasado el enfriamiento
+        self.assertEqual(t.cvs_blocked, 2)
 
     def test_cvs_zones_safe_all_presets(self):
         """EndoPhys 11/11: ningún tet de zona CVS (incluido el respaldo de mallas gruesas) a < 3 mm de una crítica, y el

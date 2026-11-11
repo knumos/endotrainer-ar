@@ -427,10 +427,11 @@ class Tissue3D:
             for b in self.bleeds:
                 if b["coag"] is None and np.linalg.norm(b["p"] - p) < self.cfg["bleed"]["radius_m"]:
                     b["coag"] = now; self._event("coagulacion", now)
-            ka = ("energia", hand) if self.cfg.get("alertas_por_mano") else ("energia", name)
+            per_hand = bool(self.cfg.get("alertas_por_mano", True))     # 1.3.29: por mano en todos los modos (false = 1.3.28)
+            ka = ("energia", hand) if per_hand else ("energia", name)
             if dist < cc["thermal_spread_m"] and now - self._last_alert.get(ka, -1e9) > 1.0:
-                self.thermal += 1; self._last_alert[ka] = now    # 1 aviso/s por estructura (o por mano con alertas_por_mano)
-                extra = {"estructuras": self._criticals_within(p, cc["thermal_spread_m"])} if self.cfg.get("alertas_por_mano") else {}
+                self.thermal += 1; self._last_alert[ka] = now    # 1 aviso/s por mano (o por estructura con alertas_por_mano: false)
+                extra = {"estructuras": self._criticals_within(p, cc["thermal_spread_m"])} if per_hand else {}
                 self._event("energia_cerca_critica", now, estructura=name, dist_mm=round(dist * 1000, 1), **extra)
                 self._banner(f"ENERGÍA A {dist * 1000:.1f} mm DE {name.upper()} (difusión térmica)", now)
         elif dist < 0.001:
@@ -472,10 +473,11 @@ class Tissue3D:
         name, dist = self.nearest_critical(p)
         lvl = 2 if dist < a["crit_m"] else (1 if dist < a["warn_m"] else 0)
         self.alert_levels[hand] = (lvl, name, dist)
-        # EndoPhys (col 11/11), opcional `alertas_por_mano`: un episodio por mano mientras la punta siga a < crit_m de
-        # ALGUNA crítica. Sin la clave, una por estructura (antes): en un cruce estrecho (colédoco/A. hepática dcha.
-        # +0,9 mm) la crítica más cercana alterna con el ruido de tracking y una sola posición contaba 2 invasiones.
-        per_hand = bool(self.cfg.get("alertas_por_mano"))
+        # EndoPhys (col 11/11) `alertas_por_mano`, por defecto en TODOS los modos desde 1.3.29: un episodio por mano mientras
+        # la punta siga a < crit_m de ALGUNA crítica. Con false, una por estructura (1.3.28): en un cruce estrecho
+        # (colédoco/A. hepática dcha. +0,9 mm) la crítica más cercana alterna con el ruido de tracking y una sola posición
+        # contaba 2 invasiones.
+        per_hand = bool(self.cfg.get("alertas_por_mano", True))
         key = (hand, "*") if per_hand else (hand, name)
         if lvl == 2:
             if key not in self._inside and now - self._last_alert.get(key, -1e9) > a["cooldown_s"]:
