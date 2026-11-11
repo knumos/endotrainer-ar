@@ -18,6 +18,7 @@ La version modular parte de la geometria del original y la mejora (ver Changelog
 
 ## Primer uso (v1.1) — empieza aquí
 Guía paso a paso: **[docs/GUIA_PRIMER_USO.md](docs/GUIA_PRIMER_USO.md)** (qué imprimir, cintas, luz, asistente, problemas). Hoja ArUco: `docs/imprimir/hoja_aruco_A4.pdf`.
+Cámara lenta o dudas de formato: `diag_camara_windows.bat` (o `python tools/diag_camara.py`) mide fps reales por formato y resolución y recomienda el bloque `camera:` de `config.yaml` (informe en `informes/`).
 - `run3d_windows.bat` (sin argumentos) = menú; la primera vez abre el **asistente** (`--setup`: cámara, colores cian/verde/hilo con clics, ArUco 4/4 → `config.yaml`) y el **diagnóstico** (`--check`: backend CUDA/Vulkan/CPU, OpenGL, cámaras y calidad elegida por FPS medido → `preset_medido.json`).
 - `--selftest`: prueba los 13 procedimientos y escribe `informes/autotest_*.txt` para enviar. Si el 3D falla, se abre la versión 2D automáticamente (`informes/error_3d_*.txt`).
 - Pasos guiados en pantalla (`p`/`b`), resumen final con puntuación orientativa (APROXIMADA) y `sessions/progreso.csv` (Excel).
@@ -174,7 +175,9 @@ La anatomia es **esquematica y aproximada** (posiciones, trayectos y grosores el
   - la tecla `j` (modo 2D) ahora también guarda el área del blob con la pinza cerrada; la consola la imprime para copiarla a `config.yaml` como `tracking.jaw_closed_area_px`. Solo la usa `jaw_robust` y ayuda a detectar un cierre rápido. Los `config.yaml` sin esa línea siguen funcionando.
   - Coste conocido: sin `jaw_closed_area_px`, un cierre muy brusco con las cintas montadas puede no detectarse.
 - **Informe con calidad del tracking:** el JSON de sesión (2D en `calidad_tracking`, 3D en `tracking.calidad_tracking`) añade, por mano, el % de frames con la cinta vista, el % con 2, 1 o 0 blobs, los cambios ABIERTA/CERRADA por minuto, los cierres sospechosos (cerrada sin ver dos cintas ni la fusión), los cierres breves (< 0,3 s), las retenciones y oclusiones; en 3D también la media de marcadores ArUco vistos, el % de frames con 3 o más y los ms por etapa. Solo se añaden campos; no cambia nada de la detección ni de la puntuación.
-- Pruebas nuevas: `tests/test_timers_tiempo_real.py`, `tests/test_jaw_robust_proto.py`, `tests/test_v1326_tracking.py`.
+- **Preset automático en la GTX 1050 de 4 GB:** esa tarjeta reporta 4096 MiB y el tope de 1.3.25 (< 4096) no la cubría, así que `auto` elegía `ultra`. Ahora, con CUDA y una GPU de la clase GTX 9xx / GTX 1010-1060 (también Ti), MX o GT, `auto` no pasa de `media` **cuando no hay `preset_medido.json`**. Un `--preset` explícito o el preset medido con `--check` siempre mandan. Solo se tomó este tope por nombre de la rama `phys/exp-rendimiento` (APROXIMADO).
+- **Diagnóstico de cámara (herramienta nueva, no cambia el simulador):** con la cámara libre, doble clic en `diag_camara_windows.bat` (o `python tools/diag_camara.py --camera 0`). Mide los fps reales por backend, formato (MJPG/YUY2/NV12) y resolución, y deja en `informes/diag_camara_*.md` la tabla y el bloque `camera:` recomendado para `config.yaml`. Tarda 1-3 minutos.
+- Pruebas nuevas: `tests/test_timers_tiempo_real.py`, `tests/test_jaw_robust_proto.py`, `tests/test_v1326_tracking.py`, `tests/test_diag_camara.py` (y casos nuevos en `tests/test_low_vram_preset.py`).
 - Sin cambios en: `hold_frames` 5, tope de 300 ms, histéresis 0,035/0,06, antirrebote 80 ms, suelo adaptativo 0,7, dt de XPBD, flags experimentales, profundidad y collar ArUco (apagados), anatomía ni web.
 ### 1.3.25 (rendimiento GTX 1050)
 Integra la rama `phys/fps-gtx1050` de EndoPhys (6 commits sobre 1.3.21, aplicados sobre 1.3.24 sin conflictos). Objetivo: más fps en el portátil con GTX 1050, sin cambiar la física, el tracking ni la puntuación.
