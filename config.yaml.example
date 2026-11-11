@@ -124,3 +124,9 @@ session:
 # pinza y de la punta en contacto). Solo ambiente/difuso, nunca brillo ni camara. auto = on en GPU modesta/normal con
 # preset media o mas; off en software, integrada y baja.
 #   render_d: {ao: off}
+# sombra_mapa (F4, off por defecto): shadow map ortografico CENITAL (luz direccional virtual desde arriba) 512^2 en
+# media, 1024^2 alta, 2048^2 ultra; proyectan estructuras, tejido, instrumentos e hilo/aguja; los instrumentos no la
+# reciben. Contraste ~0,30 tras el tonemap (rango 0,22-0,42 de Mishra et al. 2004). sombra_mapa_modo: mapa (defecto:
+# quita el oscurecimiento analitico, mantiene anillo de aviso y contacto) | ambas. La intensidad analitica 0,45 no
+# cambia. auto = on en GPU modesta/normal con preset media o mas; off en software, integrada y baja.
+#   render_d: {sombra_mapa: off, sombra_mapa_modo: mapa}
