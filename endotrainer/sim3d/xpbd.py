@@ -214,7 +214,7 @@ class XPBDSolver:
                          self.tip_r[1])
 
     # ---------------------------------------------------------------- API
-    def step(self, dt, substeps, tips=None, tip_radius=None, owners=None):
+    def step(self, dt, substeps, tips=None, tip_radius=None, owners=None, sync=True):
         """tips: lista de 2 posiciones 3D (o None) de las puntas en este frame.
         owners: mano de cada ranura (opcional). Si una ranura cambia de dueno (p. ej. la izquierda pasa a la ranura 0
         al perderse la derecha) no se interpola desde la punta del dueno anterior: tip_prev = tip (sin barrido)."""
@@ -245,7 +245,9 @@ class XPBDSolver:
                 self._collide_update(h, a)
         # CUDA/Vulkan lanzan kernels asincronos: sin sync, sim_ms solo medía el lanzamiento y la calidad adaptativa
         # (_adapt) no veia el coste real en GPU. Las posiciones se leen justo despues (render), asi que no se pierde solape.
-        ti.sync()
+        # fisica-perf E (solape_gpu): sync=False; el tejido sincroniza al leer (fisica_perf.sync_fisica).
+        if sync:
+            ti.sync()
 
     def positions(self):
         return self.x.to_numpy()

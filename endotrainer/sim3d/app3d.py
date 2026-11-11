@@ -684,7 +684,9 @@ class Sim3D:
         if self.port:
             self._port_collide(tools, tdt, now)
         self.tissue.step(dt, step_tools, now - self.t_start)
-        self._adapt()
+        solape = self.c["fisica_perf"]["solape_gpu"] == "on"
+        if not solape:
+            self._adapt()
         self._stage("tejido_paso")
         r0 = time.perf_counter()
         draw_tools = []
@@ -696,6 +698,9 @@ class Sim3D:
         if self.mirror:   # espejo: practicar el lado contralateral (la anatomia del JSON es la pared DERECHA)
             out = np.ascontiguousarray(out[:, ::-1])
         self.render_ms.append((time.perf_counter() - r0) * 1000)
+        if solape:          # fisica-perf E: el render ya leyo posiciones (sync); _adapt ve el sim_ms de ESTE paso
+            from .fisica_perf import sync_fisica
+            sync_fisica(self.tissue); self._adapt()
         self._stage("render")
         for k_, v_ in self.renderer.last_timings.items():   # solo con --gl-timers (vacio si off)
             self.stage_ms.setdefault(k_, deque(maxlen=600)).append(v_)

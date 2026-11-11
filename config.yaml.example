@@ -139,5 +139,7 @@ session:
 # puntas_args (D, on): las puntas del instrumento se suben a la GPU en una llamada por paso y no se vuelven a leer.
 # dist_vec (G, on): distancia de la punta a las estructuras criticas con todos los segmentos a la vez (avisos e
 # invasiones identicos al calculo segmento a segmento).
+# solape_gpu (E, off): la CPU sigue con la logica y el inicio del render mientras la GPU integra; se sincroniza al leer
+# posiciones. La calidad adaptativa mide del lanzamiento al fin de esa espera. Experimental hasta medirlo con CUDA.
 # sim3d_gpu:
-#   fisica_perf: {hud_panel: on, kernel_subpaso: off, puntas_args: on, dist_vec: on}
+#   fisica_perf: {hud_panel: on, kernel_subpaso: off, puntas_args: on, dist_vec: on, solape_gpu: off}

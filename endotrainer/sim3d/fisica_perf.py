@@ -42,3 +42,36 @@ def fp_on(cfg, key):
     if not isinstance(fp, dict) or set(fp) != set(FISICA_PERF_DEFAULT):
         fp = fisica_perf_cfg(fp if isinstance(fp, dict) else None)[0]
     return fp[key] == "on"
+
+
+# ------------------------------------------------------------------ E (solape_gpu)
+def paso_solver(tejido, dt, tips, tr, owners):
+    """Paso del solver + timer sim_ms del tejido. Sin solape: como siempre (ti.sync dentro de step y sim_ms al
+    momento). Con solape_gpu: no sincroniza; guarda el instante de lanzamiento y sync_fisica() (al leer
+    posiciones, antes de leer campos del solver o al empezar el paso siguiente) espera a la GPU y anota en sim_ms el
+    tiempo de lanzamiento -> fin de la sincronizacion. Si la GPU es el cuello de botella (el caso que importa para la
+    calidad adaptativa) ese intervalo es el coste real del paso; si la CPU tarda mas, lo sobrestima (nunca lo
+    subestima, asi que _adapt no sube subpasos de mas). Las lecturas de campos (to_numpy) de Taichi esperan a los
+    kernels previos en orden: el resultado fisico no cambia."""
+    import time
+    sync_fisica(tejido)
+    solape = tejido.__dict__.get("_solape")
+    if solape is None:
+        solape = tejido._solape = fp_on(tejido.cfg, "solape_gpu")
+    t0 = time.perf_counter()
+    tejido.solver.step(dt, tejido.substeps, tips, tr, owners, sync=not solape)
+    tejido._pos = None
+    if solape:
+        tejido._fis_t0 = t0
+    else:
+        tejido.sim_ms.append((time.perf_counter() - t0) * 1000)
+
+
+def sync_fisica(tejido):
+    """E: si hay un paso lanzado sin sincronizar, ti.sync() y anota sim_ms. No-op en el resto de casos."""
+    t0 = tejido.__dict__.get("_fis_t0")
+    if t0 is not None:
+        import time
+        import taichi as ti
+        ti.sync(); tejido._fis_t0 = None
+        tejido.sim_ms.append((time.perf_counter() - t0) * 1000)

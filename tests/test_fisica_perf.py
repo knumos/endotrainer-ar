@@ -122,6 +122,27 @@ class TestSolverIdentico(unittest.TestCase):
     def test_c_mas_d(self):
         self._cmp({"kernel_subpaso": "on", "puntas_args": "on"})
 
+    def test_e_solape(self):
+        self._cmp({"solape_gpu": "on"})
+
+    def test_e_solape_anastomosis(self):
+        self._cmp({"solape_gpu": "on"}, "anastomosis")
+
+    def test_e_timer_y_adapt(self):
+        """E: cada frame deja exactamente un sim_ms (anotado al sincronizar) y _adapt lo ve en ese mismo frame."""
+        from endotrainer.sim3d.app3d import Sim3D, synthetic_box_frame, OPEN, CLOSED
+        sim = Sim3D(320, 180, "test", "cpu", verbose=False, local_cfg={"sim3d_gpu": {"fisica_perf": {"solape_gpu": "on"}}})
+        T = sim.tissue; seen = []; orig = sim._adapt
+        sim._adapt = lambda: (seen.append((len(T.sim_ms), T.__dict__.get("_fis_t0"))), orig())
+        R0, t0 = sim.scope.pose(); raw = synthetic_box_frame(sim, R0, t0, 320, 180)
+        for i in range(6):
+            sim.frame(raw.copy(), 1.0 + i / 60, {"izquierda": (150, 90 + i)}, {"izquierda": CLOSED if i > 2 else OPEN})
+        self.assertTrue(T._solape)
+        self.assertEqual([n for n, _ in seen], list(range(1, 7)))
+        self.assertTrue(all(p is None for _, p in seen))
+        self.assertEqual(len(T.sim_ms), 6); self.assertTrue(all(v > 0 for v in T.sim_ms))
+        sim.renderer.release()
+
     def test_d_campos_al_dia(self):
         """D sigue escribiendo tip/tip_prev/tip_r en la GPU (una llamada): mismos valores que el camino original."""
         from endotrainer.sim3d.xpbd import XPBDSolver

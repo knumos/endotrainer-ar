@@ -5,6 +5,7 @@ import time
 import numpy as np
 from .scene import Scene, poly_dist
 from .xpbd import XPBDSolver
+from .fisica_perf import paso_solver, sync_fisica
 from .timers import timers_cfg, event_dt, LEGACY_LIGATION_CAP_S, LEGACY_LIGATION_GAP_S
 
 OPEN, CLOSED = "ABIERTA", "CERRADA"
@@ -121,6 +122,7 @@ class Tissue3D:
     # ------------------------------------------------------------------ geometria
     def positions(self):
         if self._pos is None:
+            sync_fisica(self)
             self._pos = self.solver.positions()
         return self._pos
 
@@ -438,10 +440,7 @@ class Tissue3D:
         for hand in list(self._ligation_hold):
             if hand not in tools or tools[hand].get("pos") is None:
                 self._ligation_hold.pop(hand, None)
-        t0 = time.perf_counter()
-        self.solver.step(dt, self.substeps, tips, tr, owners)
-        self._pos = None
-        self.sim_ms.append((time.perf_counter() - t0) * 1000)
+        paso_solver(self, dt, tips, tr, owners)          # sim_ms (con solape_gpu: al sincronizar)
         if self.grab:
             self._check_tear(now)
         self._smoke_step(tdt)
@@ -492,6 +491,7 @@ class Tissue3D:
         grab = self.solver.grab.to_numpy(); grab[g["idx"]] = 0; self.solver.grab.from_numpy(grab)
 
     def _check_tear(self, now):
+        sync_fisica(self)
         tc = self.cfg["tear"]
         st = self.solver.stretch.to_numpy(); st[~self.active] = 1.0
         x = self.positions()
