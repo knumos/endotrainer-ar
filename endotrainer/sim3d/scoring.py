@@ -37,6 +37,8 @@ def summarize(rep, history=None):
                  sangrados_sin_coagular=sb, grasa_retirada_pct=d.get("grasa_retirada_pct", 0),
                  ganglios_expuestos=len(d.get("ganglios_expuestos", {})))
         pen += 12 * inv + 6 * th + 8 * tc + 2 * max(0, tears - tc) + 5 * sb
+        ncvs, nkeep = d.get("ligaduras_antes_de_cvs", 0), d.get("grasa_preservar_avisos", 0)    # G5 / G7 (solo modos que los tienen)
+        pen += float((cfg.get("cvs_gate") or {}).get("penalty", 10)) * ncvs + float(cfg.get("keep_fat_penalty", 5)) * nkeep
         expo = list((d.get("exposicion_ganglios") or {}).values())
         prog = 100 * float(np.mean(expo)) if expo else d.get("grasa_retirada_pct", 0)
         if "movilizacion_pct" in d and (nxt_cfg or d.get("pediculos_total", 0)):
@@ -58,6 +60,14 @@ def summarize(rep, history=None):
                 tips.append("Reconstrucción en modo separado: " + nxt + ". Sin sección intestinal ni extracción de pieza simuladas.")
             elif cfg.get("nota_no_simulado"):
                 tips.append(cfg["nota_no_simulado"])
+            if "cvs" in d:                     # G5: línea propia en el resumen y el consejo más importante primero
+                cv = d["cvs"] or {}
+                s["cvs_linea"] = ("CVS lograda" + (f" ({cv['t']:.0f} s)" if cv.get("t") is not None else "") if cv.get("lograda") else "CVS NO lograda") \
+                    + f" · intentos de ligar sin CVS (bloqueados) {ncvs}" + (f" · avisos de grasa a preservar {nkeep}" if "grasa_preservar_avisos" in d else "")
+                if ncvs:
+                    tips.insert(0, f"{ncvs} intento(s) de ligar sin CVS (bloqueados, error de seguridad): " + cfg.get("tips_cvs", "cumple los tres criterios de la CVS antes de ligar."))
+            if nkeep:                          # G7
+                tips.insert(1 if ncvs else 0, f"{nkeep} aviso(s) de grasa a preservar: " + cfg.get("tips_keep_fat", "no diseques en las zonas marcadas."))
         ex = d.get("escision")
         if ex:
             s.update(anillo_marcado_pct=ex["anillo_marcado_pct"], espesor_completo_pct=ex["espesor_completo_pct"],
@@ -142,6 +152,8 @@ def _lines(s, rep):
         elif "pediculos_ligados" in s:
             gang = f" · ganglios expuestos {s['ganglios_expuestos']}" if (rep.get("diseccion_3d") or {}).get("exposicion_ganglios") else ""
             L.append(f"Pedículos {s['pediculos_ligados']}/{s['pediculos_total']}{gang} · movilización {s['movilizacion_pct']}% (APROXIMADO)")
+            if s.get("cvs_linea"):
+                L.append(s["cvs_linea"] + " (APROXIMADO)")
             if s.get("siguiente_anastomosis"):
                 L.append("Siguiente: " + s["siguiente_anastomosis"])
         else:

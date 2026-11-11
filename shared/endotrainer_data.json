@@ -5648,6 +5648,613 @@
      "Abre la ventana del mesoapéndice junto a la base con la pinza abierta; la pared cecal y el íleon son no-go térmicos.",
      "El cierre del muñón (endoloop/clips), la sección y la extracción no se simulan; revisa hemostasia y termina (q)."
     ]
+   },
+   "colecistectomia": {
+    "title": "Colecistectomía laparoscópica · visión crítica de seguridad (CVS) antes de ligar cístico y arteria (APROXIMADO)",
+    "engine": "tissue",
+    "side": "abdomen superior derecho",
+    "nivel": 1,
+    "track": "básicos benignos",
+    "fat_thickness_m": 0.022,
+    "_mapa": "Triángulo hepatocístico visto desde la óptica umbilical con el fondo vesicular traccionado a craneal y el infundíbulo a lateral. x = medial (A. hepática propia x≈0,006-0,012; vena porta x≈0,015; hepático común/colédoco x≈0,021-0,026) -> lateral (vesícula y lecho hepático, x≈0,1); y = craneal (hilio, base del segmento 4 y placa cística, y≈0) -> caudal (duodeno, y≈0,065); z hacia la óptica (z alto = ventral). La grasa y el tejido areolar del triángulo hepatocístico y del ligamento hepatoduodenal son la losa (fat_thickness_m 0,022). Línea R4U: base del S4 (0,012, 0,005) -> techo del surco de Rouvière (0,075, 0,054); en la imagen la disección segura queda por encima (craneal/ventral) de ella. La 'cara posterior' del triángulo se aproxima con la capa profunda de la losa. Esquema 2,5D APROXIMADO.",
+    "_fuentes": "CVS: tres criterios (triángulo hepatocístico limpio de grasa y tejido fibroso; tercio inferior de la placa cística expuesto; solo dos estructuras entran en la vesícula), ganglio cístico como marca de la emergencia de la A. cística y surco de Rouvière como plano del colédoco (Alius et al., Medicina 2023;59:1491, PMID 37629781, PMC10456257, texto completo). TG18 (Wakabayashi et al., J Hepatobiliary Pancreat Sci 2018;25:73-86, PMID 29095575): disecar por encima (ventral) de la línea base del S4 - techo del surco de Rouvière y cumplir los tres criterios de la CVS antes de dividir cualquier estructura. Línea R4U: Gupta y Jain, World J Surg 2021;45:1096-101, PMID 33491141. Guía multisociedad (Brunt et al., Surg Endosc 2020;34:2827-55, PMID 32399938). CVS como identificación de la diana y rescate (subtotal) (Strasberg, J Hepatobiliary Pancreat Sci 2019;26:123-7, PMID 30828991). Origen de la CVS: Strasberg et al., J Am Coll Surg 1995;180:101-25, PMID 8000648, y Strasberg y Brunt, J Am Coll Surg 2010;211:132-8, PMID 20610259 (solo metadatos, sin resumen ni texto abierto). Surco de Rouvière: prevalencia 78 %, contiene la vena porta derecha, la A. hepática derecha y el conducto hepático derecho; ~26 x 6,5 x 7,9 mm (Péré et al., Surg Radiol Anat 2020;42:1441-6, PMID 32681224); prevalencia agrupada 80 % (Manatakis et al., Anat Sci Int 2022;97:90-9, PMID 34542789); Hugh et al., Br J Surg 1997;84:1253-4, PMID 9313706 (solo título). A. hepática derecha: por detrás del hepático común en el 71,6 % y por delante en el 8,3 %; joroba de oruga (caterpillar) 13,3 %; fuera del triángulo 5 % (Dandekar et al., Anat Res Int 2015;2015:412595, PMID 26788371, PMC4695647); joroba de Moynihan 3,81 % en metaanálisis (Asghar et al., Surg Radiol Anat 2023;45:643-51, PMID 36932210). A. cística: nace de la A. hepática derecha en el 79 %, dentro del triángulo en el 81,5 %, anterior al hepático común en el 17,9 %, múltiple en el 8,9 % (Andall et al., Surg Radiol Anat 2016;38:529-39, PMID 26698600). Colédoco adulto Ø 4,97 mm (Chau et al., Eur J Radiol 2024;176:111472, PMID 38718450). Conducto cístico Ø medio 4,21 mm; desemboca en la cara lateral (derecha) del hepático común en el 63,9 % y a nivel medio en el 65,3 % (Plutecki et al., Ann Anat 2026;266:152857, PMID 42190897). Tríada portal en el ligamento hepatoduodenal (Nakashima y Bordoni, StatPearls 2022, PMID 32119375). APROXIMADO (no verificado en una fuente abierta en esta revisión): posiciones relativas exactas dentro del ligamento hepatoduodenal (colédoco a la derecha, A. hepática a la izquierda, porta posterior), calibres de la A. hepática, la porta (reducida para la losa), el conducto hepático derecho y la A. cística, y la división anterior/posterior de la A. cística; geometría 2,5D docente.",
+    "colors": {
+     "biliar": [
+      0.42,
+      0.68,
+      0.36
+     ],
+     "vesicula": [
+      0.5,
+      0.7,
+      0.42
+     ],
+     "referencia": [
+      0.62,
+      0.62,
+      0.92
+     ],
+     "intestino": [
+      0.9,
+      0.66,
+      0.58
+     ],
+     "nogo": [
+      0.75,
+      0.3,
+      0.3
+     ]
+    },
+    "structures": [
+     {
+      "name": "Conducto hepático común / colédoco (no-go)",
+      "kind": "biliar",
+      "critical": true,
+      "radius": 0.0025,
+      "pts": [
+       [
+        0.021,
+        0.006,
+        0.007
+       ],
+       [
+        0.023,
+        0.035,
+        0.007
+       ],
+       [
+        0.026,
+        0.07,
+        0.0065
+       ]
+      ]
+     },
+     {
+      "name": "Conducto hepático derecho (no-go)",
+      "kind": "biliar",
+      "critical": true,
+      "radius": 0.0015,
+      "pts": [
+       [
+        0.021,
+        0.006,
+        0.007
+       ],
+       [
+        0.032,
+        0.003,
+        0.0055
+       ],
+       [
+        0.043,
+        0.0005,
+        0.005
+       ]
+      ]
+     },
+     {
+      "name": "A. hepática común/propia (no-go)",
+      "kind": "arteria",
+      "critical": true,
+      "radius": 0.002,
+      "pts": [
+       [
+        0.006,
+        0.07,
+        0.008
+       ],
+       [
+        0.008,
+        0.04,
+        0.008
+       ],
+       [
+        0.012,
+        0.014,
+        0.0055
+       ]
+      ]
+     },
+     {
+      "name": "A. hepática derecha (no-go; cruza por detrás del hepático común)",
+      "kind": "arteria",
+      "critical": true,
+      "radius": 0.0015,
+      "pts": [
+       [
+        0.012,
+        0.014,
+        0.0055
+       ],
+       [
+        0.022,
+        0.017,
+        0.0016
+       ],
+       [
+        0.034,
+        0.0155,
+        0.002
+       ],
+       [
+        0.04,
+        0.0135,
+        0.0025
+       ],
+       [
+        0.044,
+        0.006,
+        0.0025
+       ]
+      ]
+     },
+     {
+      "name": "Vena porta (no-go, profunda)",
+      "kind": "vena",
+      "critical": true,
+      "radius": 0.0035,
+      "pts": [
+       [
+        0.015,
+        0.07,
+        0.0035
+       ],
+       [
+        0.0155,
+        0.05,
+        0.0035
+       ],
+       [
+        0.016,
+        0.032,
+        0.0035
+       ]
+      ]
+     },
+     {
+      "name": "Conducto cístico (ligar tras CVS)",
+      "kind": "biliar",
+      "critical": false,
+      "radius": 0.002,
+      "pts": [
+       [
+        0.0255,
+        0.042,
+        0.007
+       ],
+       [
+        0.034,
+        0.041,
+        0.009
+       ],
+       [
+        0.046,
+        0.038,
+        0.011
+       ],
+       [
+        0.056,
+        0.035,
+        0.012
+       ]
+      ],
+      "ligate": true
+     },
+     {
+      "name": "A. cística (ligar tras CVS)",
+      "kind": "arteria",
+      "critical": false,
+      "radius": 0.001,
+      "pts": [
+       [
+        0.04,
+        0.0135,
+        0.0025
+       ],
+       [
+        0.048,
+        0.018,
+        0.008
+       ],
+       [
+        0.056,
+        0.022,
+        0.0115
+       ],
+       [
+        0.062,
+        0.025,
+        0.0135
+       ]
+      ],
+      "ligate": true
+     },
+     {
+      "name": "Vesícula: cuello (pieza)",
+      "kind": "vesicula",
+      "critical": false,
+      "radius": 0.0035,
+      "pts": [
+       [
+        0.056,
+        0.035,
+        0.012
+       ],
+       [
+        0.061,
+        0.033,
+        0.0135
+       ],
+       [
+        0.065,
+        0.031,
+        0.0145
+       ]
+      ]
+     },
+     {
+      "name": "Vesícula: bolsa de Hartmann (pieza)",
+      "kind": "vesicula",
+      "critical": false,
+      "radius": 0.006,
+      "pts": [
+       [
+        0.064,
+        0.031,
+        0.0209
+       ],
+       [
+        0.068,
+        0.029,
+        0.0207
+       ],
+       [
+        0.072,
+        0.027,
+        0.0204
+       ],
+       [
+        0.076,
+        0.025,
+        0.02
+       ]
+      ]
+     },
+     {
+      "name": "Vesícula: cuerpo y fondo (pieza, tracción a craneal)",
+      "kind": "vesicula",
+      "critical": false,
+      "radius": 0.008,
+      "pts": [
+       [
+        0.076,
+        0.025,
+        0.02
+       ],
+       [
+        0.081,
+        0.0215,
+        0.0194
+       ],
+       [
+        0.086,
+        0.018,
+        0.0187
+       ],
+       [
+        0.091,
+        0.0145,
+        0.0181
+       ],
+       [
+        0.096,
+        0.011,
+        0.0177
+       ],
+       [
+        0.0995,
+        0.0085,
+        0.0175
+       ]
+      ]
+     },
+     {
+      "name": "Placa cística / lecho hepático (no-go: sangra si se profundiza)",
+      "kind": "nogo",
+      "critical": true,
+      "radius": 0.003,
+      "pts": [
+       [
+        0.064,
+        0.022,
+        0.005
+       ],
+       [
+        0.08,
+        0.014,
+        0.005
+       ],
+       [
+        0.0995,
+        0.004,
+        0.005
+       ]
+      ]
+     },
+     {
+      "name": "Duodeno (no-go térmico)",
+      "kind": "intestino",
+      "critical": true,
+      "radius": 0.006,
+      "pts": [
+       [
+        0.032,
+        0.066,
+        0.0163
+       ],
+       [
+        0.05,
+        0.065,
+        0.0177
+       ],
+       [
+        0.068,
+        0.064,
+        0.0188
+       ],
+       [
+        0.086,
+        0.063,
+        0.0179
+       ],
+       [
+        0.0995,
+        0.062,
+        0.0163
+       ]
+      ]
+     },
+     {
+      "name": "Surco de Rouvière (referencia R4U)",
+      "kind": "referencia",
+      "critical": false,
+      "radius": 0.0012,
+      "pts": [
+       [
+        0.075,
+        0.054,
+        0.003
+       ],
+       [
+        0.095,
+        0.051,
+        0.003
+       ]
+      ]
+     },
+     {
+      "name": "Base del segmento 4 (referencia R4U)",
+      "kind": "referencia",
+      "critical": false,
+      "radius": 0.0012,
+      "pts": [
+       [
+        0.0,
+        0.004,
+        0.012
+       ],
+       [
+        0.012,
+        0.005,
+        0.012
+       ]
+      ]
+     }
+    ],
+    "nodes": [
+     {
+      "name": "Ganglio cístico (Mascagni/Lund; referencia de la A. cística)",
+      "c": [
+       0.05,
+       0.0215,
+       0.0145
+      ],
+      "r": 0.003
+     }
+    ],
+    "contacts_intended": [
+     [
+      "Conducto hepático común / colédoco (no-go)",
+      "Conducto hepático derecho (no-go)"
+     ],
+     [
+      "Conducto hepático común / colédoco (no-go)",
+      "Conducto cístico (ligar tras CVS)"
+     ],
+     [
+      "Conducto cístico (ligar tras CVS)",
+      "Vesícula: cuello (pieza)"
+     ],
+     [
+      "A. hepática común/propia (no-go)",
+      "A. hepática derecha (no-go; cruza por detrás del hepático común)"
+     ],
+     [
+      "A. hepática derecha (no-go; cruza por detrás del hepático común)",
+      "A. cística (ligar tras CVS)"
+     ],
+     [
+      "A. cística (ligar tras CVS)",
+      "Vesícula: cuello (pieza)"
+     ],
+     [
+      "Vesícula: cuello (pieza)",
+      "Vesícula: bolsa de Hartmann (pieza)"
+     ],
+     [
+      "Vesícula: bolsa de Hartmann (pieza)",
+      "Vesícula: cuerpo y fondo (pieza, tracción a craneal)"
+     ],
+     [
+      "A. cística (ligar tras CVS)",
+      "Vesícula: bolsa de Hartmann (pieza)"
+     ]
+    ],
+    "mobilization": [
+     {
+      "label": "Triángulo hepatocístico, cara anterior (CVS 1, APROXIMADO)",
+      "cvs": true,
+      "hud": "anterior",
+      "min": [
+       0.031,
+       0.009,
+       0.0115
+      ],
+      "max": [
+       0.058,
+       0.036,
+       0.03
+      ],
+      "linea": {
+       "a": [
+        0.012,
+        0.005
+       ],
+       "b": [
+        0.075,
+        0.054
+       ],
+       "lado": "craneal",
+       "margen_m": 0.0
+      }
+     },
+     {
+      "label": "Triángulo hepatocístico, cara posterior (CVS 1, vista posterior, APROXIMADO)",
+      "cvs": true,
+      "hud": "posterior",
+      "min": [
+       0.031,
+       0.009,
+       0.007
+      ],
+      "max": [
+       0.058,
+       0.036,
+       0.0115
+      ],
+      "linea": {
+       "a": [
+        0.012,
+        0.005
+       ],
+       "b": [
+        0.075,
+        0.054
+       ],
+       "lado": "craneal",
+       "margen_m": 0.0
+      }
+     },
+     {
+      "label": "Tercio inferior de la vesícula separado de la placa cística (CVS 2, APROXIMADO)",
+      "cvs": true,
+      "hud": "tercio inferior",
+      "min": [
+       0.06,
+       0.012,
+       0.0105
+      ],
+      "max": [
+       0.08,
+       0.032,
+       0.0135
+      ],
+      "linea": {
+       "a": [
+        0.012,
+        0.005
+       ],
+       "b": [
+        0.075,
+        0.054
+       ],
+       "lado": "craneal",
+       "margen_m": 0.0
+      }
+     }
+    ],
+    "keep_fat": [
+     {
+      "label": "Grasa medial e inferior al colédoco (lig. hepatoduodenal)",
+      "min": [
+       0.0,
+       0.044,
+       0.0
+      ],
+      "max": [
+       0.0185,
+       0.07,
+       0.03
+      ]
+     },
+     {
+      "label": "Por debajo de la línea R4U (lado caudal: colédoco, unión cístico-coledociana)",
+      "min": [
+       0.0185,
+       0.0,
+       0.0
+      ],
+      "max": [
+       0.1,
+       0.07,
+       0.03
+      ],
+      "linea": {
+       "a": [
+        0.012,
+        0.005
+       ],
+       "b": [
+        0.075,
+        0.054
+       ],
+       "lado": "caudal",
+       "margen_m": 0.005
+      }
+     }
+    ],
+    "keep_fat_penalty": 5,
+    "cvs_gate": {
+     "min_pct": 90,
+     "cooldown_s": 2.0,
+     "penalty": 10
+    },
+    "phase_order": [
+     "movilizacion",
+     "ganglios",
+     "control_vascular"
+    ],
+    "phase_labels": {
+     "movilizacion": "visión crítica de seguridad (CVS)",
+     "ganglios": "referencia (ganglio cístico)",
+     "control_vascular": "cístico y A. cística (tras CVS)"
+    },
+    "final_phase_label": "completo (sección y extracción no simuladas)",
+    "fase_ganglios": "referencia (ganglio cístico)",
+    "hud_nodes_label": "Referencias: ",
+    "tips_nodos": "Ganglio cístico (Mascagni/Lund): marca la emergencia de la A. cística; es una referencia, no una diana oncológica.",
+    "tips_movilizacion": "CVS: limpia el triángulo hepatocístico (cara anterior y posterior) de grasa y tejido fibroso y separa el tercio inferior de la vesícula de la placa cística; solo dos estructuras deben entrar en la vesícula.",
+    "tips_cvs": "Sin visión crítica de seguridad no se liga: el cístico y la A. cística solo se dividen tras cumplir los tres criterios (TG18). Si no se logra, estrategia de rescate (subtotal o colangiografía; no simuladas).",
+    "tips_keep_fat": "Grasa que debe preservarse: no diseques medial e inferior al colédoco ni por debajo de la línea surco de Rouvière - base del S4.",
+    "nota_no_simulado": "No se simulan clips ni sección del cístico y de la arteria, colangiografía, extracción de la vesícula del lecho, colecistitis ni variantes (A. cística doble, joroba de la A. hepática derecha).",
+    "hints": [
+     "Tracción: fondo a craneal e infundíbulo (bolsa de Hartmann) a lateral para abrir el triángulo hepatocístico.",
+     "Localiza el surco de Rouvière y la base del segmento 4: diseca siempre por encima (ventral) de esa línea; el colédoco queda por debajo.",
+     "CVS 1: limpia el triángulo hepatocístico de grasa y tejido fibroso, cara anterior y posterior; el ganglio cístico marca la A. cística.",
+     "CVS 2: separa el tercio inferior de la vesícula de la placa cística sin entrar en el hígado (sangrado).",
+     "CVS 3: solo dos estructuras entran en la vesícula. Hasta entonces el simulador NO deja ligar (error de seguridad).",
+     "Liga el cístico y la A. cística cerca de la vesícula con energía sostenida 0,3 s, lejos del colédoco y de la A. hepática derecha (APROXIMADO; sin clips). Sin CVS: rescate (subtotal/colangiografía), no simulado."
+    ]
    }
   },
   "min_proj_tet_vol": 0.3,
@@ -5679,7 +6286,8 @@
     "anastomosis_gastroyeyunal": "L",
     "resection_anterior_baja": "M",
     "anastomosis_colorrectal": "N",
-    "apendicectomia": "A"
+    "apendicectomia": "A",
+    "colecistectomia": "B"
    },
    "progresion": {
     "bloquea": false,

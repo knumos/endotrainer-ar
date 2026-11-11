@@ -8,6 +8,22 @@ from .xpbd import XPBDSolver
 from .timers import timers_cfg, event_dt, LEGACY_LIGATION_CAP_S, LEGACY_LIGATION_GAP_S
 
 OPEN, CLOSED = "ABIERTA", "CERRADA"
+
+
+def _zones(spec):
+    """G6: `mobilization` / `keep_fat` aceptan una zona (dict, forma antigua) o una lista de zonas etiquetadas."""
+    if not spec:
+        return []
+    return [spec] if isinstance(spec, dict) else list(spec)
+
+
+def _line_side(c, ln):
+    """Máscara de los centroides al lado `craneal` (y menor) o `caudal` (y mayor) de la recta a-b en el plano (x, y),
+    con un margen opcional en y (m). Sirve, p. ej., para la línea R4U (surco de Rouvière - base del S4)."""
+    (ax, ay), (bx, by) = ln["a"], ln["b"]
+    yl = ay + (c[:, 0] - ax) * (by - ay) / (bx - ax)
+    m = float(ln.get("margen_m", 0.0))
+    return c[:, 1] <= yl - m if ln.get("lado", "craneal") == "craneal" else c[:, 1] >= yl + m
 _FACES = [(1, 2, 3), (0, 3, 2), (0, 1, 3), (0, 2, 1)]   # caras exteriores (tet orientado det>0)
 
 
@@ -37,10 +53,28 @@ class Tissue3D:
             self.node_cols.append(np.nonzero(col)[0])
         zone = cfg.get("mobilization")
         self.mobilization_tets = np.zeros(len(self.fat), bool)
-        if zone:
-            lo, hi = np.asarray(zone["min"]), np.asarray(zone["max"])
-            self.mobilization_tets = self.fat & np.all((self.cent0 >= lo) & (self.cent0 <= hi), axis=1)
+        # G6: zonas de movilización etiquetadas (lista). Con una sola zona en dict la máscara es la de siempre.
+        multi = isinstance(zone, list)
+        self.mob_zones = [(z.get("label", f"zona {i + 1}"), self._zone_mask(z, fallback=multi), bool(z.get("cvs")), z.get("hud"))
+                          for i, z in enumerate(_zones(zone))]
+        for _, m, _, _ in self.mob_zones:
+            self.mobilization_tets |= m
+        # G7: zonas de grasa a preservar (limpiarlas penaliza; no bloquea)
+        self.keep_zones = [(z.get("label", f"grasa a preservar {i + 1}"), self._zone_mask(z, fallback=False))
+                           for i, z in enumerate(_zones(cfg.get("keep_fat")))]
         self.reset()
+
+    def _zone_mask(self, z, fallback=True):
+        """Tets de grasa con el centroide en la AABB [min, max] (y al lado pedido de `linea`, si la hay).
+        fallback: malla muy gruesa (preset test) con <3 tets -> los 3 de grasa más cercanos al centro (como los ganglios)."""
+        c = self.cent0; lo, hi = np.asarray(z["min"], float), np.asarray(z["max"], float)
+        side = _line_side(c, z["linea"]) if z.get("linea") else np.ones(len(c), bool)
+        m = self.fat & side & np.all((c >= lo) & (c <= hi), axis=1)
+        if fallback and m.sum() < 3:
+            ctr = (lo + hi) / 2; ctr[2] = min(ctr[2], float(c[self.fat, 2].max()))
+            cand = np.nonzero(self.fat & side)[0]
+            m = np.zeros(len(c), bool); m[cand[np.argsort(np.linalg.norm(c[cand] - ctr, axis=1))[:3]]] = True
+        return m
 
     # ------------------------------------------------------------------ estado
     def reset(self):
@@ -56,6 +90,8 @@ class Tissue3D:
         self._last_clear = {}; self.t = 0.0; self.sim_ms = []; self._t_last = None
         self.exposed_at = {}
         self.vasos_ligados = {}; self._ligation_hold = {}
+        self.cvs_at = None; self.cvs_blocked = 0; self._last_cvs_block = {}          # G5
+        self.keep_fat_hits = 0; self._last_keep = {}                                  # G7
         ex = self.cfg.get("excision")
         self.ex = None if not ex else {"marked": set(), "full": set(), "margin_min": None, "close": 0, "deep": 0, "freed_t": None, "_last": -9.0}
 
@@ -199,6 +235,8 @@ class Tissue3D:
             self._check_tear(now)
         self._smoke_step(tdt)
         self._exposure(now)
+        if self.cfg.get("cvs_gate") and self.cvs_at is None:
+            self.cvs_ok(now)
         if now > self.banner_until:
             self.banner = None
 
@@ -303,11 +341,50 @@ class Tissue3D:
             if prev and prev[0] == target and 0 < now - prev[2] <= LEGACY_LIGATION_GAP_S:
                 held += prev[1]
         if held >= 0.3 - 1e-9:
+            if not self.cvs_ok(now):          # G5: sin CVS la ligadura NO se ejecuta y cuenta como error de seguridad
+                self._cvs_block(target, now)
+                return
             self.vasos_ligados[target] = round(now, 2)
             self._event("vaso_ligado", now, estructura=target)
             self._banner(f"PEDÍCULO LIGADO (APROXIMADO): {target}", now)
         else:
             self._ligation_hold[hand] = (target, held, now)
+
+    # ------------------------------------------------------------------ G5 compuerta CVS / G7 grasa a preservar
+    def cvs_zone_pcts(self):
+        zs = [z for z in self.mob_zones if z[2]] or self.mob_zones
+        return {lab: 100.0 * float((~self.active & m).sum()) / max(1, int(m.sum())) for lab, m, _, _ in zs}
+
+    def cvs_ok(self, now=None):
+        """True si no hay compuerta (cvs_gate) o si TODAS las zonas marcadas cvs llegan a min_pct (por defecto 90 %)."""
+        g = self.cfg.get("cvs_gate")
+        if not g or self.cvs_at is not None:
+            return True
+        if all(v >= float(g.get("min_pct", 90)) for v in self.cvs_zone_pcts().values()):
+            self.cvs_at = round(self.t if now is None else now, 2)
+            self._event("cvs_lograda", self.cvs_at)
+            self._banner("VISIÓN CRÍTICA DE SEGURIDAD LOGRADA: ya puedes ligar cístico y A. cística", self.cvs_at, 2.5)
+            return True
+        return False
+
+    def _cvs_block(self, target, now):
+        g = self.cfg["cvs_gate"]
+        if now - self._last_cvs_block.get(target, -1e9) >= float(g.get("cooldown_s", 2.0)):
+            self._last_cvs_block[target] = now; self.cvs_blocked += 1
+            self._event("ligadura_antes_de_CVS", now, estructura=target,
+                        zonas_pct={k: round(v, 1) for k, v in self.cvs_zone_pcts().items()})
+        self._banner(f"SIN VISIÓN CRÍTICA DE SEGURIDAD: NO SE LIGA {target.upper()} (error de seguridad)", now, 2.5)
+
+    def _keep_fat(self, sel, now):
+        for lab, m in self.keep_zones:
+            k = int(m[sel].sum())
+            if k and now - self._last_keep.get(lab, -1e9) >= 1.0:      # 1 aviso/s por zona
+                self._last_keep[lab] = now; self.keep_fat_hits += 1
+                self._event("grasa_preservar_disecada", now, zona=lab, tets=k)
+                self._banner(f"GRASA A PRESERVAR: {lab}", now, 1.5)
+
+    def keep_fat_pcts(self):
+        return {lab: round(100.0 * float((~self.active & m).sum()) / max(1, int(m.sum())), 1) for lab, m in self.keep_zones}
 
     def _clear_and_energy(self, hand, p, jaw, cautery, now, dt):
         cc = self.cfg["clear"]
@@ -323,6 +400,8 @@ class Tissue3D:
         cent = self._centroids()
         sel = np.nonzero(self.active & self.fat & (np.linalg.norm(cent - p, axis=1) < r))[0]
         n = self._deactivate(sel); self.cleared_fat += n
+        if self.keep_zones and n:
+            self._keep_fat(sel, now)
         if self.ex is not None and n:
             self._excision(sel, now, p)
         name, dist = self.nearest_critical(p)
@@ -432,8 +511,13 @@ class Tissue3D:
         return 100.0 * (~self.active & self.fat).sum() / max(1, self.fat.sum())
 
     def mobilization_pct(self):
+        if len(self.mob_zones) > 1:          # G6: la zona más atrasada (todas deben llegar al umbral)
+            return min(self.zone_pcts().values())
         zone = self.mobilization_tets
         return 100.0 * (~self.active & zone).sum() / max(1, zone.sum())
+
+    def zone_pcts(self):
+        return {lab: 100.0 * float((~self.active & m).sum()) / max(1, int(m.sum())) for lab, m, _, _ in self.mob_zones}
 
     def hemi_status(self):
         """Fases orientativas, no bloqueo de la interacción; sólo con zona definida."""
@@ -444,11 +528,23 @@ class Tissue3D:
         mob = self.mobilization_pct()
         nxt = self.cfg.get("next_anastomosis") or None        # G1: opcional (p. ej. apendicectomía: sin reconstrucción)
         final = "anastomosis (modo siguiente)" if nxt else self.cfg.get("final_phase_label", "completo")
-        phase = ("control vascular" if len(self.vasos_ligados) < total else self.cfg.get("fase_ganglios", "D2") if not nodes_done
-                 else "movilización" if mob < 90 else final)
-        return {"fase": phase, "completo": len(self.vasos_ligados) == total and nodes_done and mob >= 90,
-                "pediculos": len(self.vasos_ligados), "total": total, "movilizacion_pct": round(float(mob), 1),
-                "siguiente": nxt}
+        # G4: orden de fases configurable (phase_order); por defecto el de siempre: control vascular -> ganglios -> movilización
+        order = self.cfg.get("phase_order") or ["control_vascular", "ganglios", "movilizacion"]
+        labels = {"control_vascular": "control vascular", "ganglios": self.cfg.get("fase_ganglios", "D2"), "movilizacion": "movilización",
+                  **(self.cfg.get("phase_labels") or {})}
+        pending = {"control_vascular": len(self.vasos_ligados) < total, "ganglios": not nodes_done, "movilizacion": mob < 90}
+        phase = next((labels[k] for k in order if pending.get(k)), final)
+        out = {"fase": phase, "completo": len(self.vasos_ligados) == total and nodes_done and mob >= 90,
+               "pediculos": len(self.vasos_ligados), "total": total, "movilizacion_pct": round(float(mob), 1),
+               "siguiente": nxt}
+        if len(self.mob_zones) > 1:                            # G6: % por zona (solo si hay varias)
+            out["zonas"] = {lab: round(v, 1) for lab, v in self.zone_pcts().items()}
+            out["zonas_hud"] = {(h or lab.split(" (")[0]): round(100.0 * float((~self.active & m).sum()) / max(1, int(m.sum())), 1)
+                                for lab, m, _, h in self.mob_zones}
+        if self.cfg.get("cvs_gate"):                           # G5
+            out["cvs"] = {"lograda": self.cvs_ok(), "t": self.cvs_at, "min_pct": float(self.cfg["cvs_gate"].get("min_pct", 90)),
+                          "zonas": {lab: round(v, 1) for lab, v in self.cvs_zone_pcts().items()}, "bloqueos": self.cvs_blocked}
+        return out
 
     def report(self):
         ms = np.array(self.sim_ms[-600:]) if self.sim_ms else np.zeros(1)
@@ -466,4 +562,9 @@ class Tissue3D:
                 "sim_ms_medio": round(float(ms.mean()), 2), "sim_ms_p95": round(float(np.percentile(ms, 95)), 2),
                 **({"movilizacion_pct": round(float(self.mobilization_pct()), 1), "fases_hemicolectomia": self.hemi_status()} if self.cfg.get("mobilization") else {}),
                 **({"escision": self.excision_report()} if self.ex is not None else {}),
+                **({"movilizacion_zonas": {lab: round(v, 1) for lab, v in self.zone_pcts().items()}} if len(self.mob_zones) > 1 else {}),
+                **({"cvs": {"lograda": self.cvs_ok(), "t": self.cvs_at}, "ligaduras_antes_de_cvs": self.cvs_blocked}
+                   if self.cfg.get("cvs_gate") else {}),
+                **({"grasa_preservar_avisos": self.keep_fat_hits, "grasa_preservar_retirada_pct": self.keep_fat_pcts()}
+                   if self.keep_zones else {}),
                 "eventos": self.events[-50:]}

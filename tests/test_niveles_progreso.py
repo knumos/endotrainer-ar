@@ -90,15 +90,15 @@ class Recomendacion(unittest.TestCase):
         s1 = scoring.summarize(apx())
         self.assertIn("repetir apendicectomia (menú A) (1/2", s1["siguiente_recomendado"])
         s2 = scoring.summarize(apx(), [{"procedimiento": "apendicectomia", "cumple_umbral": "si"}])
-        self.assertEqual(s2["siguiente_recomendado_id"], "pelvis")
-        self.assertIn("pelvis (menú 1) · Nivel 2", s2["siguiente_recomendado"]); self.assertIn("sube de nivel", s2["siguiente_recomendado"])
-        self.assertTrue(any(l.startswith("Siguiente recomendado: pelvis") and "no bloquea" in l for l in s2["lineas"]))
+        self.assertEqual(s2["siguiente_recomendado_id"], "colecistectomia")
+        self.assertIn("colecistectomia (menú B) · Nivel 1", s2["siguiente_recomendado"]); self.assertNotIn("sube de nivel", s2["siguiente_recomendado"])   # A -> B (mismo nivel)
+        self.assertTrue(any(l.startswith("Siguiente recomendado: colecistectomia") and "no bloquea" in l for l in s2["lineas"]))
 
     def test_racha_rota(self):
         h = [{"procedimiento": "apendicectomia", "cumple_umbral": "si"}, {"procedimiento": "apendicectomia", "cumple_umbral": "no"}]
         self.assertIn("(1/2", scoring.summarize(apx(), h)["siguiente_recomendado"])
         h = [{"procedimiento": "apendicectomia", "cumple_umbral": "si"}, {"procedimiento": "pelvis", "cumple_umbral": "no"}]
-        self.assertEqual(scoring.summarize(apx(), h)["siguiente_recomendado_id"], "pelvis")     # otros modos no rompen la racha
+        self.assertEqual(scoring.summarize(apx(), h)["siguiente_recomendado_id"], "colecistectomia")     # otros modos no rompen la racha
         h = [{"procedimiento": "apendicectomia"}]                                                  # fila antigua sin columna
         self.assertIn("(1/2", scoring.summarize(apx(), h)["siguiente_recomendado"])
 
@@ -161,7 +161,7 @@ class CSV(unittest.TestCase):
                 r = apx(); r["fecha"] = "2026-11-11"; return r
         with tempfile.TemporaryDirectory() as d:
             s1 = app3d.save_report(Stub(), d); s2 = app3d.save_report(Stub(), d)
-            self.assertIn("(1/2", s1["siguiente_recomendado"]); self.assertEqual(s2["siguiente_recomendado_id"], "pelvis")
+            self.assertIn("(1/2", s1["siguiente_recomendado"]); self.assertEqual(s2["siguiente_recomendado_id"], "colecistectomia")
             self.assertEqual(len(rows(os.path.join(d, "progreso.csv"))), 3)
 
 

@@ -22,7 +22,7 @@ def cfg3d():
     return shared.data()["sim3d_gpu"]
 
 
-PROCEDURES = ["pelvis", "anastomosis", "anastomosis_colon", "vats", "tamis", "uniportal", "tamis_cierre", "ivor_abdominal", "ivor_toracica", "ivor_anastomosis", "hemicolectomia_der", "hemicolectomia_izq", "anastomosis_ileocolica", "gastrectomia_distal", "anastomosis_gastroyeyunal", "resection_anterior_baja", "anastomosis_colorrectal", "apendicectomia"]
+PROCEDURES = ["pelvis", "anastomosis", "anastomosis_colon", "vats", "tamis", "uniportal", "tamis_cierre", "ivor_abdominal", "ivor_toracica", "ivor_anastomosis", "hemicolectomia_der", "hemicolectomia_izq", "anastomosis_ileocolica", "gastrectomia_distal", "anastomosis_gastroyeyunal", "resection_anterior_baja", "anastomosis_colorrectal", "apendicectomia", "colecistectomia"]
 
 
 def _merge(a, b):
@@ -720,7 +720,8 @@ class Sim3D:
         entries = [f"{nd['name'].replace('Ganglio ', '')} {100 * self.tissue.node_exposure(i):.0f}%"
                    for i, nd in enumerate(self.c["nodes"])]
         width = max(1, int(self.c.get("hud_nodes_per_line", len(entries))))
-        return [("Ganglios: " if i == 0 else "          ") + ", ".join(entries[i:i + width])
+        lab = self.c.get("hud_nodes_label", "Ganglios: ")      # G11: p. ej. "Referencias: " (colecistectomía)
+        return [(lab if i == 0 else " " * len(lab)) + ", ".join(entries[i:i + width])
                 for i in range(0, len(entries), width)]
 
     def _hud(self, out, tools):
@@ -743,6 +744,13 @@ class Sim3D:
         hemi = getattr(T, "hemi_status", lambda: None)()
         if hemi:
             lines.insert(3, f"Fase: {hemi['fase']} · pedículos {hemi['pediculos']}/{hemi['total']} · movilización {hemi['movilizacion_pct']:.0f}% (APROXIMADO)")
+            if hemi.get("cvs"):                 # G5: estado de la compuerta CVS en el HUD
+                cv = hemi["cvs"]
+                lines.insert(4, "CVS: LOGRADA · ya puedes ligar cístico y A. cística" if cv["lograda"] else
+                             "CVS: " + " · ".join(f"{k} {v:.0f}%" for k, v in (hemi.get("zonas_hud") or cv["zonas"]).items())
+                             + f" (cada zona ≥{cv['min_pct']:.0f}%) · NO LIGAR todavía" + (f" · bloqueos {cv['bloqueos']}" if cv["bloqueos"] else ""))
+            elif hemi.get("zonas_hud"):         # G6 sin compuerta
+                lines.insert(4, "Zonas: " + " · ".join(f"{k} {v:.0f}%" for k, v in hemi["zonas_hud"].items()))
             if hemi.get("siguiente") and (hemi["completo"] or self.hint_i == len(self.hints) - 1):
                 lines.append("Siguiente: " + hemi["siguiente"]["mode"] + " (menú " + hemi["siguiente"]["menu"] + ")")
         ex = getattr(T, "excision_report", lambda: None)()
@@ -1010,6 +1018,7 @@ def _demo_generic(sim, run, proj):
     c = sim.c; top = c["fat_thickness_m"]; nodes = [np.asarray(nd["c"]) for nd in c["nodes"]]
     if not nodes:   # G2: sin ganglios (p. ej. apendicectomía) -> dos pasadas sobre la zona de movilización o el 1.er pedículo
         mob = c.get("mobilization"); lig = [st for st in c["structures"] if st.get("ligate") and not st.get("critical")]
+        mob = mob[0] if isinstance(mob, list) and mob else mob     # G6: lista de zonas -> la primera
         if mob:
             ctr = (np.asarray(mob["min"], float) + np.asarray(mob["max"], float)) / 2
             dx = 0.25 * (mob["max"][0] - mob["min"][0])

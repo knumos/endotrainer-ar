@@ -208,7 +208,7 @@ class TestApxDatos(unittest.TestCase):
 
     def test_menu_and_wiring(self):
         bat = _read("run3d_windows.bat")
-        self.assertIn("choice /c 123456789CEFGHIJKLMNA ", bat)
+        self.assertIn("choice /c 123456789CEFGHIJKLMNAB ", bat)   # B (colecistectomía) después de A
         self.assertIn('if "%OPT%"=="21" set "PROC=apendicectomia"', bat)
         old = ["pelvis", "anastomosis", "anastomosis_colon", "vats", "tamis", "uniportal", "__2d"]
         for i, p in enumerate(old, 1):
@@ -222,7 +222,8 @@ class TestApxDatos(unittest.TestCase):
         for p in ("run3d.sh", "main3d.py"):
             self.assertIn(PROC, _read(p))
         from endotrainer.sim3d.app3d import PROCEDURES, engine_of
-        self.assertIn(PROC, PROCEDURES); self.assertEqual(PROCEDURES[-1], PROC); self.assertEqual(engine_of(PROC), "tissue")
+        self.assertIn(PROC, PROCEDURES); self.assertEqual(PROCEDURES[PROCEDURES.index("anastomosis_colorrectal") + 1], PROC)   # A tras los modos previos
+        self.assertEqual(engine_of(PROC), "tissue")
 
     def test_levels_metadata(self):
         from endotrainer import shared

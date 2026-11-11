@@ -2,7 +2,7 @@
 REM ======================================================================
 REM  Endotrainer 3D - lanzador para Windows + NVIDIA
 REM  Uso: run3d_windows.bat                 (menu)
-REM       run3d_windows.bat pelvis|anastomosis|anastomosis_colon|vats|tamis|uniportal|tamis_cierre|ivor_abdominal|ivor_toracica|ivor_anastomosis|hemicolectomia_der|hemicolectomia_izq|anastomosis_ileocolica|gastrectomia_distal|anastomosis_gastroyeyunal|resection_anterior_baja|anastomosis_colorrectal|apendicectomia [opciones]
+REM       run3d_windows.bat pelvis|anastomosis|anastomosis_colon|vats|tamis|uniportal|tamis_cierre|ivor_abdominal|ivor_toracica|ivor_anastomosis|hemicolectomia_der|hemicolectomia_izq|anastomosis_ileocolica|gastrectomia_distal|anastomosis_gastroyeyunal|resection_anterior_baja|anastomosis_colorrectal|apendicectomia|colecistectomia [opciones]
 REM       run3d_windows.bat --setup         asistente de primer uso (camara, colores, ArUco)
 REM       run3d_windows.bat --check         diagnostico rapido + elige calidad por FPS
 REM       run3d_windows.bat --selftest      autodiagnostico completo -> carpeta informes\
@@ -104,7 +104,7 @@ if not exist ".primer_uso_ok" if "%~1"=="" (
 
 REM ---- 5. Procedimiento ----
 set "PROC="
-for %%P in (pelvis anastomosis anastomosis_colon vats tamis uniportal tamis_cierre ivor_abdominal ivor_toracica ivor_anastomosis hemicolectomia_der hemicolectomia_izq anastomosis_ileocolica gastrectomia_distal anastomosis_gastroyeyunal resection_anterior_baja anastomosis_colorrectal apendicectomia) do (
+for %%P in (pelvis anastomosis anastomosis_colon vats tamis uniportal tamis_cierre ivor_abdominal ivor_toracica ivor_anastomosis hemicolectomia_der hemicolectomia_izq anastomosis_ileocolica gastrectomia_distal anastomosis_gastroyeyunal resection_anterior_baja anastomosis_colorrectal apendicectomia colecistectomia) do (
   if /i "%~1"=="%%P" set "PROC=%%P"
 )
 if defined PROC (
@@ -125,6 +125,7 @@ echo   == N0 Habilidades basicas ==
 echo    2 Anastomosis intestino delgado
 echo   == N1 Procedimientos basicos ==
 echo    A Apendicectomia: arteria apendicular + ventana en la base (APROXIMADO)
+echo    B Colecistectomia: vision critica de seguridad antes de ligar (APROXIMADO)
 echo   == N2 Intermedios ==
 echo    1 Linfadenectomia pelvica + diseccion
 echo    4 VATS izquierda (4L / 7 / 10L)
@@ -148,7 +149,7 @@ echo   == Herramientas ==
 echo    7 Version 2D (sin GPU)
 echo    8 Asistente de camara y colores
 echo    9 Autodiagnostico (informe para enviar)
-choice /c 123456789CEFGHIJKLMNA /n /m "Numero: "
+choice /c 123456789CEFGHIJKLMNAB /n /m "Numero: "
 set "OPT=%errorlevel%"
 if "%OPT%"=="1" set "PROC=pelvis"
 if "%OPT%"=="2" set "PROC=anastomosis"
@@ -170,5 +171,6 @@ if "%OPT%"=="18" set "PROC=anastomosis_gastroyeyunal"
 if "%OPT%"=="19" set "PROC=resection_anterior_baja"
 if "%OPT%"=="20" set "PROC=anastomosis_colorrectal"
 if "%OPT%"=="21" set "PROC=apendicectomia"
+if "%OPT%"=="22" set "PROC=colecistectomia"
 if "%OPT%"=="9" ( "%VPY%" main3d.py --selftest & start "" "%~dp0informes" & goto :menu )
 exit /b 0

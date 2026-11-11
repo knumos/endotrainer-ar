@@ -114,7 +114,7 @@ class TestRABData(unittest.TestCase):
             with open(os.path.join(root, name), encoding="utf-8") as fh:
                 return fh.read()
         bat = read("run3d_windows.bat")
-        self.assertIn("choice /c 123456789CEFGHIJKLMNA ", bat)   # A (apendicectomía) añadida al final
+        self.assertIn("choice /c 123456789CEFGHIJKLMNAB ", bat)   # A (apendicectomía) y B (colecistectomía) añadidas al final
         self.assertIn('if "%OPT%"=="19" set "PROC=resection_anterior_baja"', bat)
         self.assertIn('if "%OPT%"=="20" set "PROC=anastomosis_colorrectal"', bat)
         for p in (PROC, "anastomosis_colorrectal"):
