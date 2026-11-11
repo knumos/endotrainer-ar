@@ -6,7 +6,7 @@ import unittest
 
 import numpy as np
 
-from endotrainer.sim3d import render_gl, sombra
+from endotrainer.sim3d import render_d as D, render_gl, sombra
 
 HAVE = bool(importlib.util.find_spec("taichi")) and bool(importlib.util.find_spec("moderngl"))
 H = lambda s: hashlib.sha256(s.encode() if isinstance(s, str) else s).hexdigest()
@@ -124,7 +124,7 @@ class RenderOff(unittest.TestCase):
             self.assertIn(k, t)
         gl_sum = sum(v["medio"] for k, v in t.items() if k.startswith("gl_"))
         self.assertGreater(gl_sum, 0.0)
-        self.assertEqual(len(b.renderer.timers.q), 7)          # reservadas una vez, no por frame
+        self.assertEqual(len(b.renderer.timers.q), len(D.PASES))   # reservadas una vez, no por frame (F1: + gotas)
         out = np.zeros((180, 320, 3), np.uint8); b.show_gl = True; b.gl_panel(out)
         self.assertGreater(int(out.sum()), 0)
         a.renderer.release(); b.renderer.release()

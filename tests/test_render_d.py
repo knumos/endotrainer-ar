@@ -91,12 +91,12 @@ class Flags(unittest.TestCase):
 
     def test_valores_y_bool(self):
         f, av = D.render_d_cfg({"render_d": {"sangre": True, "detalle": "ON", "ao": False, "ssao": "auto", "gl_timers": "on"}})
-        self.assertEqual((f["sangre"], f["detalle"], f["ao"], f["ssao"]), ("on", "on", "off", "auto"))
+        self.assertEqual((f["sangrado"], f["detalle"], f["ao"], f["ssao"]), ("on", "on", "off", "auto"))
         self.assertTrue(f["gl_timers"]); self.assertEqual(av, []); self.assertTrue(D.any_on(f))
 
     def test_invalidos_off_con_aviso(self):
         f, av = D.render_d_cfg({"render_d": {"sangre": "quizas", "modo": "turbo", "nada": 1}})
-        self.assertEqual(f["sangre"], "off"); self.assertEqual(f["modo"], "off")
+        self.assertEqual(f["sangrado"], "off"); self.assertEqual(f["modo"], "off")
         self.assertEqual(len(av), 3)
 
     def test_cli(self):
@@ -143,7 +143,7 @@ class Presupuesto(unittest.TestCase):
 
     def test_suma_media_dentro(self):
         # efectos de media en la 1050 (§4): sangre + detalle + ao + sombra <= 1,0 ms
-        s = sum(D.effect_budget_ms(e, "media", "modesta") for e in ("sangre", "detalle", "ao", "ssao", "sombra_mapa"))
+        s = sum(D.effect_budget_ms(e, "media", "modesta") for e in ("sangrado", "detalle", "ao", "ssao", "sombra_mapa"))
         self.assertLessEqual(s, D.budget_ms("media", "modesta") + 1e-9)
 
 

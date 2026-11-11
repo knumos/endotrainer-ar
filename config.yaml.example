@@ -104,3 +104,8 @@ session:
 # sombra_celdas (F0-c, on por defecto): la sombra analitica y el rayo de las puntas calculan solo las celdas del
 # heightmap que leen (mismo resultado exacto que 1.3.29, sin rehacer el mapa 72x72 en cada paso). off = mapa completo.
 #   render_d: {sombra_celdas: on}
+# sangrado (F1, off por defecto; APROXIMADO, solo visual): mancha en textura de reposo + charco sobre el heightmap +
+# gotas, a partir de los desgarros ya existentes (no cambia fisica, eventos ni puntuacion). auto = on salvo GPU por
+# software; textura 128^2 (iGPU / modesta baja), 256^2 (modesta media/alta, normal) o 512^2 (normal alta/ultra).
+# Alias aceptado: sangre. Sin heightmap/desgarros (anastomosis) se desactiva con aviso.
+#   render_d: {sangrado: off}
