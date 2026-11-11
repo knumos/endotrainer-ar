@@ -304,8 +304,9 @@ class RenderOffIdentico(unittest.TestCase):
 class RenderOn(unittest.TestCase):
     def test_fisica_identica_on_off(self):
         for proc in ("pelvis", "colecistectomia", "anastomosis"):
-            a3, off = _sim(proc, None); a3, on = _sim(proc, {"sangrado": "on"})
-            ho, po, eo = _guion(a3, off, 40, coag_at=30); hn, pn, en = _guion(a3, on, 40, coag_at=30)
+            # secuencial: un contexto GL standalone vivo a la vez (moderngl no cambia de contexto actual por llamada)
+            a3, off = _sim(proc, None); ho, po, eo = _guion(a3, off, 40, coag_at=30); off.renderer.release()
+            a3, on = _sim(proc, {"sangrado": "on"}); hn, pn, en = _guion(a3, on, 40, coag_at=30)
             self.assertEqual(po, pn, proc); self.assertEqual(eo, en, proc)
             if proc != "anastomosis":
                 self.assertIsNotNone(on.renderer.sangrado); self.assertNotEqual(ho[-1], hn[-1])
@@ -313,7 +314,7 @@ class RenderOn(unittest.TestCase):
             else:                                   # tubos sin heightmap ni desgarros: efecto off, shader de 1.3.29
                 self.assertIsNone(on.renderer.sangrado); self.assertEqual(ho, hn)
                 self.assertIn("heightmap", on.renderer.rd_motivos["sangrado"])
-            off.renderer.release(); on.renderer.release()
+            on.renderer.release()
 
     def test_roi_mas_roja_y_fondo_intacto(self):
         out = {}

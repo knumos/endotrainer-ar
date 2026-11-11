@@ -109,3 +109,8 @@ session:
 # software; textura 128^2 (iGPU / modesta baja), 256^2 (modesta media/alta, normal) o 512^2 (normal alta/ultra).
 # Alias aceptado: sangre. Sin heightmap/desgarros (anastomosis) se desactiva con aviso.
 #   render_d: {sangrado: off}
+# detalle (F2, off por defecto; alias detalle_normal): la grasa procedural se muestrea en la posicion de REPOSO del
+# tejido (textura 3D 64^3 precalculada + surface gradient, sin tangentes): el relieve se pega al tejido al traccionar y
+# sustituye 7 fbm por fragmento por 2 lecturas de textura. auto = on salvo GPU por software. Cambia el aspecto de la
+# grasa frente a 1.3.29 (OK visual pendiente). Sin grasa procedural (anastomosis) se desactiva con aviso.
+#   render_d: {detalle: off}

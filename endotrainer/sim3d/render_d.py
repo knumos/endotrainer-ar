@@ -12,8 +12,8 @@ Flags (sim3d_gpu.render_d; defaults EN CODIGO, shared/endotrainer_data.json no c
   gl_timers   False | True   timers GL_TIME_ELAPSED por pasada + desglose CPU (independiente de modo)
   csv         True           con gl_timers, run_live escribe informes/render_pasadas_<stamp>.csv
   <efecto>    "off" | "auto" | "on"   ("on" fuerza el efecto aunque el tier diga que no)
-Efectos: instr_cache (F0-b), sangrado (F1, sangre_vis.py; alias 'sangre' del diseno). Reservados (sin efecto hasta su
-fase): detalle (F2), ao (F3a), ssao (F3b), sombra_mapa (F4).
+Efectos: instr_cache (F0-b), sangrado (F1, sangre_vis.py; alias 'sangre' del diseno), detalle (F2, detalle_normal.py;
+alias 'detalle_normal'). Reservados (sin efecto hasta su fase): ao (F3a), ssao (F3b), sombra_mapa (F4).
 config.yaml:  sim3d_gpu: {render_d: {instr_cache: on}}   (tambien se acepta sim3d: {render_d: ...})
 CLI main3d:   --render-d off|auto|on   --gl-timers
 """
@@ -26,9 +26,9 @@ from datetime import datetime
 
 VALID = ("off", "auto", "on")
 MODOS = ("por_efecto", "off", "auto", "on")
-IMPLEMENTED = ("instr_cache", "sangrado")                         # efectos con codigo (F0-b, F1)
-RESERVED = ("detalle", "ao", "ssao", "sombra_mapa")               # F2-F4: se aceptan y se ignoran
-ALIAS = {"sangre": "sangrado"}                                    # nombre del diseno -> clave del flag
+IMPLEMENTED = ("instr_cache", "sangrado", "detalle")              # efectos con codigo (F0-b, F1, F2)
+RESERVED = ("ao", "ssao", "sombra_mapa")                          # F3-F4: se aceptan y se ignoran
+ALIAS = {"sangre": "sangrado", "detalle_normal": "detalle"}       # nombre del diseno/otro -> clave del flag
 EFFECTS = IMPLEMENTED + RESERVED
 # sombra_celdas (F0-c): alturas bajo las puntas sin heightmap completo. Resultado identico -> ON siempre; no es un
 # efecto visual (no cuenta para any_on ni para modo off). 'off' = heightmap completo de v1.3.29 (kill switch).
