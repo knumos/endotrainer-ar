@@ -100,13 +100,40 @@ def cap_low_vram(preset, active, vram_mib=None):
     return PRESET_LADDER[max(PRESET_LADDER.index(preset), PRESET_LADDER.index(LOW_VRAM_MAX_PRESET))]
 
 
+# 1.3.26 (de phys/exp-rendimiento 2829f2b, solo el tope por NOMBRE): una GTX 1050 de 4 GB da 4096 MiB en Windows y el
+# tope < 4096 MiB no la cubre (auto elegia ultra). GPU NVIDIA de la clase GTX 9xx / GTX 1010-1060 (incl. Ti), MX y GT:
+# en auto y SIN preset medido, como mucho 'media'. APROXIMADO (criterio de rendimiento). No hay tope por VRAM < 6 GB.
+MODEST_GPU_PATTERNS = (r"\bGTX\s*(9\d\d|10[1-6]0)", r"\bMX\s*\d", r"\bGT\s*\d")
+
+
+def modest_gpu_name(info=None):
+    """True si el nombre de la primera GPU de nvidia-smi es de la clase GTX 9xx/10x0 (hasta 1060), MX o GT."""
+    import re
+    info = backend.nvidia_info() if info is None else info
+    if not info:
+        return False
+    name = str(info).splitlines()[0].split(",")[0]
+    return any(re.search(p, name, re.I) for p in MODEST_GPU_PATTERNS)
+
+
+def cap_modest_gpu(preset, active, info=None):
+    """Baja un preset de la tabla a LOW_VRAM_MAX_PRESET con CUDA y GPU modesta por nombre."""
+    if active != "cuda" or preset not in PRESET_LADDER or not modest_gpu_name(info):
+        return preset
+    return PRESET_LADDER[max(PRESET_LADDER.index(preset), PRESET_LADDER.index(LOW_VRAM_MAX_PRESET))]
+
+
 def choose_preset(active, requested=None):
     """Orden: preset pedido > preset medido en esta maquina (preset_medido.json) > tabla por backend.
-    En auto, con CUDA y < 4 GB de VRAM, nunca por encima de 'media' (cap_low_vram)."""
+    En auto, con CUDA y < 4 GB de VRAM, nunca por encima de 'media' (cap_low_vram). 1.3.26: sin preset medido, una GPU
+    de la clase GTX 10xx / MX / GT tampoco pasa de 'media' (cap_modest_gpu); el preset medido manda."""
     c = cfg3d()
     if requested and requested != "auto":
         return requested
-    return cap_low_vram(cached_preset(active) or c["auto_preset"].get(active, "baja"), active)
+    measured = cached_preset(active)
+    if measured:
+        return cap_low_vram(measured, active)
+    return cap_modest_gpu(cap_low_vram(c["auto_preset"].get(active, "baja"), active), active)
 
 
 def pick_by_fps(results, target_ms):
