@@ -187,3 +187,7 @@ Uso en el modo: colédoco r = 2,5 mm (Chau); cístico r = 2 mm (Plutecki), unido
 ## Render D, F2: detalle de normales en reposo (`render_d.detalle`, 11/11/2026), APROXIMADO
 - Mikkelsen MS. Bump Mapping Unparametrized Surfaces on the GPU. *Journal of Graphics, GPU, and Game Tools* 2010;15(1):49-61. doi:10.1080/2151237X.2010.10390651 (metadatos comprobados en Crossref el 11/11/2026). Técnica de *surface gradient*: perturbar la normal con el gradiente de una altura proyectado al plano tangente, sin tangentes ni UV. Técnica gráfica, no clínica.
 - **APROXIMADO (criterio visual, sin cita):** frecuencias 900 y 260 ciclos de red por metro y amplitud β = 0,72, elegidas para parecerse a la grasa procedural de v1.3.29; textura 64³ tileable. No representa medidas histológicas de lobulillos ni capilares.
+
+## Render D, F3a: oclusión ambiental (`render_d.ao`, 11/11/2026), APROXIMADO
+- Quilez I. *Sphere ambient occlusion*. https://iquilezles.org/articles/sphereao/ (página leída el 11/11/2026): oclusión analítica de una esfera de radio r a distancia d sobre un punto con normal n, con el término coseno: bloqueo = cos θ · (r/d)². Aquí se aplica a la esfera centrada en el punto más cercano de cada cápsula (aproximación habitual para cápsulas). Técnica gráfica, no clínica.
+- **APROXIMADO (criterio visual):** intensidad 0,5; volumen 64×48×16 con normal cenital; máximo por estructura y suma entre estructuras; solo ambiente y difuso. Con la luz coaxial del laparoscopio no hay un "AO físico" que imitar: es una pista perceptiva de profundidad.

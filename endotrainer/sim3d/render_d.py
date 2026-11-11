@@ -13,7 +13,8 @@ Flags (sim3d_gpu.render_d; defaults EN CODIGO, shared/endotrainer_data.json no c
   csv         True           con gl_timers, run_live escribe informes/render_pasadas_<stamp>.csv
   <efecto>    "off" | "auto" | "on"   ("on" fuerza el efecto aunque el tier diga que no)
 Efectos: instr_cache (F0-b), sangrado (F1, sangre_vis.py; alias 'sangre' del diseno), detalle (F2, detalle_normal.py;
-alias 'detalle_normal'). Reservados (sin efecto hasta su fase): ao (F3a), ssao (F3b), sombra_mapa (F4).
+alias 'detalle_normal'), ao (F3a, ao_vol.py: volumen horneado + capsulas). Reservados (sin efecto hasta su fase):
+ssao (F3b), sombra_mapa (F4).
 config.yaml:  sim3d_gpu: {render_d: {instr_cache: on}}   (tambien se acepta sim3d: {render_d: ...})
 CLI main3d:   --render-d off|auto|on   --gl-timers
 """
@@ -26,8 +27,8 @@ from datetime import datetime
 
 VALID = ("off", "auto", "on")
 MODOS = ("por_efecto", "off", "auto", "on")
-IMPLEMENTED = ("instr_cache", "sangrado", "detalle")              # efectos con codigo (F0-b, F1, F2)
-RESERVED = ("ao", "ssao", "sombra_mapa")                          # F3-F4: se aceptan y se ignoran
+IMPLEMENTED = ("instr_cache", "sangrado", "detalle", "ao")        # efectos con codigo (F0-b, F1, F2, F3a)
+RESERVED = ("ssao", "sombra_mapa")                                # F3b-F4: se aceptan y se ignoran
 ALIAS = {"sangre": "sangrado", "detalle_normal": "detalle"}       # nombre del diseno/otro -> clave del flag
 EFFECTS = IMPLEMENTED + RESERVED
 # sombra_celdas (F0-c): alturas bajo las puntas sin heightmap completo. Resultado identico -> ON siempre; no es un
@@ -36,7 +37,7 @@ RENDER_D_DEFAULT = {"modo": "por_efecto", "gl_timers": False, "csv": True, "somb
 
 # Pasadas instrumentadas (orden del frame). Futuras: sombra_mapa, ssao, sangre.
 PASES = ("bg", "estaticas", "tejido", "instrumentos", "extras", "humo", "gotas", "post")
-CPU_ETAPAS = ("cpu_subida_cam", "cpu_uniforms", "cpu_sombra", "cpu_sync_fisica", "cpu_normales", "cpu_sangre", "cpu_sangrado", "cpu_mallas_instr",
+CPU_ETAPAS = ("cpu_subida_cam", "cpu_uniforms", "cpu_sombra", "cpu_sync_fisica", "cpu_normales", "cpu_sangre", "cpu_sangrado", "cpu_ao", "cpu_mallas_instr",
               "cpu_readback", "cpu_flip")
 
 # ------------------------------------------------------------------ tiers de GPU de render (F0-c)
@@ -109,7 +110,7 @@ EFFECT_BUDGET_MS = {
     "sombra_mapa": {"baja": 0.0, "media": 0.30, "alta": 0.40, "ultra": 0.60, "integrada": 0.0},
 }
 CPU_SAVING_MS = {"instr_cache": -1.3}      # MEDIDO en el box (1,36 ms); se informa aparte
-D_COSTE = ("gl_gotas", "cpu_sangrado")      # pasadas/etapas que solo existen con efectos D (panel g)
+D_COSTE = ("gl_gotas", "cpu_sangrado", "cpu_ao")      # pasadas/etapas que solo existen con efectos D (panel g)
 
 
 def _preset_key(preset):
