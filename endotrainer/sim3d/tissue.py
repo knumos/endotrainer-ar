@@ -135,6 +135,8 @@ class Tissue3D:
 
     def surface(self):
         """(caras Fx3, vertices vivos) de la frontera de los tets activos; cache por version de topologia."""
+        if self._surf is None and self._surf_rapida_on():
+            self._surf = self._surface_rapida()
         if self._surf is None:
             T = self.scene.T[self.active]
             F = np.concatenate([T[:, list(f)] for f in _FACES])
@@ -149,6 +151,52 @@ class Tissue3D:
             F[flip] = F[flip][:, [0, 2, 1]]
             self._surf = F.astype(np.int32)
         return self._surf
+
+    # ------------------------------------------------------------------ F0-d: frontera rapida tras cada desgarro
+    # surface() rehacia np.unique(axis=0) sobre las 4 caras de TODOS los tets activos en cada cambio de topologia
+    # (~47-50 ms en el box, ~150-180 ms en el Ryzen 5 2500U de Oswaldo: los picos de cpu_sombra, primer usuario del
+    # frame). Las caras de todos los tets (orden cara-mayor como el original), su orientacion (depende solo de X en
+    # reposo) y un id entero por cara sin orientar se calculan UNA vez; cada reconstruccion es un bincount de los ids de
+    # los tets activos + una mascara. Mismas caras, mismo orden, misma orientacion -> mismo array (test bit a bit).
+    # Kill switch: render_d.superficie_rapida: off vuelve al np.unique de v1.3.29.
+    def _surf_rapida_on(self):
+        rd = self.cfg.get("render_d") or {}
+        v = rd.get("superficie_rapida", True) if isinstance(rd, dict) else True
+        return not (v is False or str(v).strip().lower() in ("off", "false", "0", "no"))
+
+    def _surface_prep(self):
+        pre = getattr(self, "_surf_pre", None)
+        if pre is None:
+            T = self.scene.T; nT = len(T)
+            F = np.concatenate([T[:, list(f)] for f in _FACES])
+            opp = np.concatenate([T[:, k] for k in range(4)])
+            X = self.scene.X
+            n = np.cross(X[F[:, 1]] - X[F[:, 0]], X[F[:, 2]] - X[F[:, 0]])
+            flip = (n * (X[opp] - X[F[:, 0]])).sum(1) > 0
+            F[flip] = F[flip][:, [0, 2, 1]]
+            key = np.sort(F, axis=1).astype(np.int64); nv = np.int64(len(X))
+            _, fid = np.unique((key[:, 0] * nv + key[:, 1]) * nv + key[:, 2], return_inverse=True)
+            pre = self._surf_pre = (F.astype(np.int32), fid.ravel().astype(np.int64), np.tile(np.arange(nT), 4), int(fid.max()) + 1)
+        return pre
+
+    def _surface_rapida(self):
+        F, fid, tet, nk = self._surface_prep()
+        act = self.active[tet]
+        cnt = np.bincount(fid[act], minlength=nk)
+        return np.ascontiguousarray(F[act & (cnt[fid] == 1)])
+
+    def _surface_ref(self):
+        """Camino de v1.3.29 (np.unique axis=0), para tests y el kill switch."""
+        old = self._surf; self._surf = None
+        try:
+            rd = self.cfg.get("render_d"); self.cfg["render_d"] = {**(rd if isinstance(rd, dict) else {}), "superficie_rapida": "off"}
+            return self.surface()
+        finally:
+            if rd is None:
+                self.cfg.pop("render_d", None)
+            else:
+                self.cfg["render_d"] = rd
+            self._surf = old
 
     def _heightmap(self, g=72):
         """Altura maxima de la superficie por celda (g x g). Cache por posiciones (cambian en cada paso) y topologia:

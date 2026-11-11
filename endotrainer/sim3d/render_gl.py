@@ -266,6 +266,15 @@ def gl_projection(K, w, h, near, far):
     return P @ cv2gl
 
 
+def _cv2_ok():
+    """F0-d: la lectura rapida necesita OpenCV (ya es dependencia de la app); sin el, camino de 1.3.29."""
+    try:
+        import cv2  # noqa: F401
+        return True
+    except Exception:  # noqa
+        return False
+
+
 def create_context():
     import moderngl
     errs = []
@@ -306,8 +315,38 @@ class LapRenderer:
         from .sombra import sombra_cfg, inject
         self.sombra = sombra_cfg(cfg)          # sim3d_gpu.sombra; OFF = shader de 1.3.26 sin tocar (imagen identica)
         self._sombra_on = bool(self.sombra["activa"])
-        self._fs_mesh_src = inject(FS_MESH) if self._sombra_on else FS_MESH
-        self.p_mesh = ctx.program(vertex_shader=VS_MESH, fragment_shader=self._fs_mesh_src)
+        # F1 (render_d.sangrado) y F2 (render_d.detalle): solo si el efecto queda activo se crean sus recursos y se
+        # inyecta su GLSL (OFF = shaders de 1.3.29). Los recursos se crean ANTES del programa: si fallan, el efecto queda
+        # off con aviso y el programa (y todos los VAO) se crean una sola vez con los shaders que correspondan.
+        self.sangrado = None; self.detalle = None; self._det_gmax = None; self._bl_res = []; self._dn_res = []
+        self.ao = None; self._ao_res = []
+        if self.rd_act.get("detalle") and not (float(getattr(tissue, "procedural", 1.0)) > 0.5 and hasattr(getattr(tissue, "scene", None), "X")):
+            self.rd_act["detalle"] = False; self.rd_motivos["detalle"] = "sin grasa procedural en este procedimiento"
+        if self.rd_act.get("sangrado") and not (hasattr(tissue, "height_cells") and hasattr(tissue, "bleeds")):
+            self.rd_act["sangrado"] = False; self.rd_motivos["sangrado"] = "sin heightmap/desgarros en este procedimiento"
+        for e_, init_, rel_, que in (("detalle", self._init_detalle, self._release_detalle, "la textura 3D"),
+                                     ("sangrado", self._init_sangrado, self._release_sangrado, "texturas/programa"),
+                                     ("ao", self._init_ao, self._release_ao, "la textura 3D de AO")):
+            if self.rd_act.get(e_):
+                try:
+                    init_(tissue, len(tissue.scene.X))
+                except Exception as e:         # noqa  p.ej. sin texturas 3D/float: efecto off sin excepcion
+                    rel_()
+                    self.rd_act[e_] = False; self.rd_motivos[e_] = f"init fallo: {e!r}"[:160]
+                    self.rd_avisos.append(f"render_d.{e_} desactivado: fallo al crear {que}")
+        self._vs_mesh_src, fs = self._mesh_sources()
+        self._fs_mesh_src = inject(fs) if self._sombra_on else fs
+        try:
+            self.p_mesh = ctx.program(vertex_shader=self._vs_mesh_src, fragment_shader=self._fs_mesh_src)
+        except Exception as e:                 # noqa  fallback: efectos off, aviso y shaders de 1.3.29
+            if self._vs_mesh_src is VS_MESH:
+                raise
+            for e_, rel_ in (("sangrado", self._release_sangrado), ("detalle", self._release_detalle), ("ao", self._release_ao)):
+                if self.rd_act.get(e_):
+                    rel_(); self.rd_act[e_] = False; self.rd_motivos[e_] = f"shader fallo: {e!r}"[:160]
+                    self.rd_avisos.append(f"render_d.{e_} desactivado: el shader no compila")
+            self._vs_mesh_src = VS_MESH; self._fs_mesh_src = inject(FS_MESH) if self._sombra_on else FS_MESH
+            self.p_mesh = ctx.program(vertex_shader=VS_MESH, fragment_shader=self._fs_mesh_src)
         self.sombra_last = None                # (n, A, B, P) del ultimo frame (tests y capturas)
         self.p_pts = ctx.program(vertex_shader=VS_PTS, fragment_shader=FS_PTS)
         self.p_post = ctx.program(vertex_shader=VS_POST, fragment_shader=FS_POST)
@@ -319,6 +358,9 @@ class LapRenderer:
         self.dep_tex = ctx.depth_texture((w, h))
         self.fbo = ctx.framebuffer([self.col_tex], self.dep_tex)
         self.out_rb = ctx.renderbuffer((w, h), 3); self.out = ctx.framebuffer([self.out_rb])
+        self._lectura_rapida = self.rd.get("lectura_rapida", "on") != "off" and _cv2_ok()
+        if self._lectura_rapida:               # F0-d: buffer de lectura reutilizado (sin 2,7 MB nuevos por frame)
+            self._rb_buf = bytearray(w * h * 4); self._rb_img = np.frombuffer(self._rb_buf, np.uint8).reshape(h, w, 4)
         # estructuras estaticas
         self.static = []; self.static_done = {}; self._static_bufs = []
         for s in tissue.scene.structures:
@@ -351,6 +393,107 @@ class LapRenderer:
         self.b_smoke = ctx.buffer(reserve=4 * 4 * cfg["smoke"]["max"])
         self.vao_smoke = ctx.vertex_array(self.p_pts, [(self.b_smoke, "3f 1f", "pos", "age")])
         self.tool_vaos = []
+
+    def _mesh_sources(self):
+        """(VS, FS sin sombra) con los efectos que siguen activos. Sin efectos = las constantes de 1.3.29 (mismo objeto)."""
+        vs, fs = VS_MESH, FS_MESH
+        if self.detalle is not None:
+            from . import detalle_normal as DN
+            vs = DN.inject_vs(vs); fs = DN.inject_fs(fs, self._det_gmax)
+        if self.sangrado is not None:
+            from . import sangre_vis as SV
+            vs = SV.inject_vs(vs); fs = SV.inject_fs(fs)
+        if self.ao is not None:
+            from . import ao_vol as AV
+            fs = AV.inject_fs(fs)
+        return vs, fs
+
+    def _init_detalle(self, tissue, n=None):
+        """F2: texturas 3D (RGBA8 64^3 con mipmaps + R16F capilares) y buffer rp = scene.X. UNA vez (nada por frame)."""
+        from . import detalle_normal as DN
+        ctx, mgl = self.ctx, self.mgl
+        rgba, self._det_gmax, cap = DN.campo_cacheado()
+        n = rgba.shape[0]
+        self.det_tex = ctx.texture3d((n, n, n), 4, np.ascontiguousarray(rgba).tobytes())
+        self.det_tex.repeat_x = self.det_tex.repeat_y = self.det_tex.repeat_z = True
+        self.det_tex.build_mipmaps(); self.det_tex.filter = (mgl.LINEAR_MIPMAP_LINEAR, mgl.LINEAR)
+        self.det_cap = ctx.texture3d((n, n, n), 1, np.ascontiguousarray(cap).tobytes(), dtype="f2")
+        self.det_cap.repeat_x = self.det_cap.repeat_y = self.det_cap.repeat_z = True
+        self.det_cap.filter = (mgl.LINEAR, mgl.LINEAR)
+        self.b_rp = ctx.buffer(np.ascontiguousarray(tissue.scene.X, np.float32).tobytes())
+        self._dn_res = [self.det_tex, self.det_cap, self.b_rp]
+        self.detalle = {"textura": n, "gmax": round(float(self._det_gmax), 4), "mb": round((rgba.nbytes * 8 / 7 + cap.nbytes) / 2**20, 2)}
+
+    def _init_ao(self, tissue, n=None):
+        """F3a: hornea el volumen de AO de las estructuras (numpy, una vez) y crea su textura 3D R8. Sin estructuras
+        (anastomosis) no hay volumen: solo capsulas de instrumentos."""
+        import time
+        from . import ao_vol as AV
+        t0 = time.perf_counter(); hv = AV.hornear(tissue); ms = (time.perf_counter() - t0) * 1e3
+        self.ao_tex = None; self._ao_box = None
+        if hv is not None:
+            vol, vmin, vsize = hv; nz, ny, nx = vol.shape
+            self.ao_tex = self.ctx.texture3d((nx, ny, nz), 1, np.ascontiguousarray(vol).tobytes())
+            self.ao_tex.repeat_x = self.ao_tex.repeat_y = self.ao_tex.repeat_z = False
+            self.ao_tex.filter = (self.mgl.LINEAR, self.mgl.LINEAR)
+            self._ao_res = [self.ao_tex]; self._ao_box = (tuple(map(float, vmin)), tuple(map(float, vsize)))
+        self.ao = {"volumen": None if hv is None else list(hv[0].shape[::-1]), "horneado_ms": round(ms, 1),
+                   "intensidad": AV.AO["intensidad"], "capsulas_max": AV.AO["max_capsulas"]}
+
+    def _release_ao(self):
+        for r in getattr(self, "_ao_res", []):
+            try:
+                r.release()
+            except Exception:  # noqa
+                pass
+        self._ao_res = []; self.ao = None
+
+    def _release_detalle(self):
+        for r in getattr(self, "_dn_res", []):
+            try:
+                r.release()
+            except Exception:  # noqa
+                pass
+        self._dn_res = []; self.detalle = None
+
+    def _init_sangrado(self, tissue, n):
+        """F1: estado numpy + texturas (mancha N^2 RGB32F, charco 72^2 RG32F), buffer ruv y programa de gotas.
+        Todo se crea UNA vez aqui (nada por frame)."""
+        from . import sangre_vis as SV
+        ctx, mgl = self.ctx, self.mgl
+        n_tex, dmax = SV.resolucion(self.tier, self.preset)
+        self.sangrado = SV.SangradoVis(tissue, n_tex, dmax)
+        self.bl_st = ctx.texture((n_tex, n_tex), 3, dtype="f4"); self.bl_st.filter = (mgl.LINEAR, mgl.LINEAR)
+        self.bl_st.repeat_x = self.bl_st.repeat_y = False
+        self.bl_st.write(np.zeros((n_tex, n_tex, 3), np.float32).tobytes())
+        self.bl_pool = ctx.texture((72, 72), 2, dtype="f4"); self.bl_pool.filter = (mgl.LINEAR, mgl.LINEAR)
+        self.bl_pool.repeat_x = self.bl_pool.repeat_y = False
+        self.bl_pool.write(np.zeros((72, 72, 2), np.float32).tobytes())
+        self.b_ruv = ctx.buffer(reserve=n * 12)
+        self.p_drops = ctx.program(vertex_shader=VS_PTS, fragment_shader=SV.fs_gotas(FS_PTS))
+        self.b_drops = ctx.buffer(reserve=4 * 4 * dmax)
+        self.vao_drops = ctx.vertex_array(self.p_drops, [(self.b_drops, "3f 1f", "pos", "age")])
+        self._bl_res = [self.bl_st, self.bl_pool, self.b_ruv, self.vao_drops, self.b_drops, self.p_drops]
+
+    def _release_sangrado(self):
+        for r in getattr(self, "_bl_res", []):
+            try:
+                r.release()
+            except Exception:  # noqa
+                pass
+        self._bl_res = []; self.sangrado = None
+
+    def _sangrado_frame(self, x, now):
+        """Actualiza el estado numpy y sube solo lo que cambio (rectangulo sucio de la mancha, charco 72^2)."""
+        sv = self.sangrado
+        trel = sv.actualizar(x, now)
+        d = sv.mancha.tomar_sucio()
+        if d is not None:
+            x0, y0, w_, h_, data = d
+            self.bl_st.write(data, viewport=(x0, y0, w_, h_))
+        if sv.charco_cambio:
+            self.bl_pool.write(sv.charco.textura().tobytes()); sv.charco_cambio = False
+        return trel
 
     def _mesh_vao(self, V, N, C, B, F):
         ctx = self.ctx
@@ -421,6 +564,11 @@ class LapRenderer:
             if frame_bgr.shape[1] != self.w or frame_bgr.shape[0] != self.h:
                 frame_bgr = cv2.resize(frame_bgr, (self.w, self.h))
             self.cam_tex.write(np.ascontiguousarray(frame_bgr).tobytes())
+        if self.sangrado is not None:          # F1: subir texturas ANTES de dibujar (si no, el driver espera a las pasadas
+            with tm.cpu("cpu_sync_fisica"):    # del frame que ya las leen: en llvmpipe costaba ~3 ms de espera)
+                xs = t.positions()
+            with tm.cpu("cpu_sangrado"):
+                self._bl_t = self._sangrado_frame(xs.astype(np.float32), now)
         near, far = 0.005, 2.0
         P = gl_projection(K, self.w, self.h, near, far)
         V = np.eye(4); V[:3, :3] = R; V[:3, 3] = np.ravel(tvec)
@@ -446,6 +594,19 @@ class LapRenderer:
                 n_, A_, B_, P_ = self.sombra_last = project_tools(tools, t, self.sombra)
                 _u(pm, "nsh", int(n_)); _u(pm, "shA", A_); _u(pm, "shB", B_); _u(pm, "shP", P_)
                 _u(pm, "shI", float(self.sombra["intensidad"])); _u(pm, "shV", float(self.sombra["vastago_intensidad"]))
+        if self.sangrado is not None:          # charco tambien sobre estructuras (huecos de diseccion); mancha solo tejido
+            self.bl_st.use(2); self.bl_pool.use(3)
+            _u(pm, "bl_st", 2); _u(pm, "bl_pool", 3); _u(pm, "bl_on", 1.0); _u(pm, "bl_field", tuple(map(float, t.cfg["field_m"])))
+        if self.ao is not None:                # F3a: volumen (unidad 6) + capsulas de los instrumentos de este frame
+            with tm.cpu("cpu_ao"):
+                from .ao_vol import capsulas_instr, AO as _AO
+                nc, cA, cB, cR = capsulas_instr(tools)
+                _u(pm, "ao_on", 1.0); _u(pm, "ao_vol", 0.0); _u(pm, "ao_I", float(_AO["intensidad"])); _u(pm, "ao_n", int(nc))
+                _u(pm, "aoA", cA); _u(pm, "aoB", cB); _u(pm, "aoR", cR)
+                if self.ao_tex is not None:
+                    self.ao_tex.use(6); _u(pm, "ao_tex", 6); _u(pm, "ao_min", self._ao_box[0]); _u(pm, "ao_size", self._ao_box[1])
+        if self.detalle is not None:           # F2: unidades 4/5 (0/1 = post, 2/3 = sangrado)
+            self.det_tex.use(4); self.det_cap.use(5); _u(pm, "det_tex", 4); _u(pm, "det_cap", 5)
         with tm.pase("estaticas"):
             for s, vao in zip(t.scene.structures, self.static):
                 if s["name"] in getattr(t, "vasos_ligados", {}):
@@ -461,14 +622,24 @@ class LapRenderer:
             if self.b_idx is not None:
                 self.b_idx.release()
             self.b_idx = ctx.buffer(F.astype(np.int32).tobytes() if len(F) else b"\x00" * 12)
-            self.vao_t = ctx.vertex_array(pm, [(self.b_pos, "3f", "pos"), (self.b_nrm, "3f", "nrm"), (self.b_col, "3f", "col"),
-                                                (self.b_bld, "1f", "blood")], self.b_idx, skip_errors=True)
+            attrs = [(self.b_pos, "3f", "pos"), (self.b_nrm, "3f", "nrm"), (self.b_col, "3f", "col"), (self.b_bld, "1f", "blood")]
+            if self.sangrado is not None:      # F1: uv de reposo + peso de cara hacia arriba (cambia solo con la topologia)
+                from .sangre_vis import ruv_reposo
+                self.b_ruv.write(ruv_reposo(t.scene.X, F, t.cfg["field_m"]).tobytes())
+                attrs.append((self.b_ruv, "3f", "ruv"))
+            if self.detalle is not None:       # F2: posicion de reposo (indices de vertice estables con la topologia)
+                attrs.append((self.b_rp, "3f", "rp"))
+            self.vao_t = ctx.vertex_array(pm, attrs, self.b_idx, skip_errors=True)
             self._topo = t.topo
         with tm.cpu("cpu_normales"):
             self.b_pos.write(x.tobytes()); self.b_nrm.write(vertex_normals(x, F).tobytes())
         with tm.cpu("cpu_sangre"):
             self.b_bld.write(t.bleed_weights(x, now).astype(np.float32).tobytes())
+        if self.sangrado is not None:
+            _u(pm, "bl_t", float(self._bl_t))
         _u(pm, "rough", self.rc["spec_rough"]); _u(pm, "wet", 1.0); _u(pm, "procedural", self.proc_tex); _u(pm, "alpha", opacity)
+        if self.ao is not None and self.ao_tex is not None:
+            _u(pm, "ao_vol", 1.0)              # volumen solo sobre el tejido (en los tubos se autoocluiria)
         with tm.pase("tejido"):
             if opacity < 0.999:
                 ctx.enable(self.mgl.BLEND); ctx.blend_func = self.mgl.SRC_ALPHA, self.mgl.ONE_MINUS_SRC_ALPHA
@@ -478,6 +649,10 @@ class LapRenderer:
         _u(pm, "procedural", 0.0); _u(pm, "alpha", 1.0); _u(pm, "rough", 0.25); _u(pm, "wet", 1.6)
         if self._sombra_on:
             _u(pm, "nsh", 0)                   # instrumentos y mallas extra (hilo, aguja) sin sombra
+        if self.sangrado is not None:
+            _u(pm, "bl_on", 0.0)               # ni mancha ni charco sobre instrumentos/hilo
+        if self.ao is not None:
+            _u(pm, "ao_on", 0.0)               # F3a: sin AO sobre instrumentos/hilo
         front = bool(self.rc.get("tools_in_front", True))
         cache = self.rd_act.get("instr_cache", False)      # F0-b: OFF = camino de v1.3.29 (crear/liberar por frame)
         with tm.cpu("cpu_mallas_instr"):
@@ -507,6 +682,16 @@ class LapRenderer:
                 _u(self.p_pts, "mvp", mvp); _u(self.p_pts, "scale", self.h * 0.06); _u(self.p_pts, "life", self.cfg["smoke"]["life_s"])
                 self.vao_smoke.render(self.mgl.POINTS, vertices=len(sm))
                 ctx.depth_mask = True; ctx.disable(self.mgl.BLEND)
+        if self.sangrado is not None and len(self.sangrado.gotas.d):
+            with tm.pase("gotas"):             # F1: gotas (programa propio; el humo no cambia)
+                gd = self.sangrado.gotas.d
+                ctx.enable(self.mgl.BLEND); ctx.blend_func = self.mgl.SRC_ALPHA, self.mgl.ONE_MINUS_SRC_ALPHA
+                ctx.enable(self.mgl.PROGRAM_POINT_SIZE); ctx.depth_mask = False
+                self.b_drops.write(np.ascontiguousarray(gd[:, [0, 1, 2, 6]], np.float32).tobytes())
+                _u(self.p_drops, "mvp", mvp); _u(self.p_drops, "scale", self.h * 0.012)
+                _u(self.p_drops, "life", float(self.sangrado.cfg["gota_vida_s"]))
+                self.vao_drops.render(self.mgl.POINTS, vertices=len(gd))
+                ctx.depth_mask = True; ctx.disable(self.mgl.BLEND)
         # post
         self.out.use(); ctx.disable(self.mgl.DEPTH_TEST)
         self.col_tex.use(0); self.dep_tex.use(1)
@@ -516,10 +701,16 @@ class LapRenderer:
         _u(pp, "znear", near); _u(pp, "zfar", far); _u(pp, "circle", self.rc.get("circle", 1.12) * self.w / self.h)
         with tm.pase("post"):
             self.vao_post.render(self.mgl.TRIANGLE_STRIP)
-        with tm.cpu("cpu_readback"):
-            img = np.frombuffer(self.out.read(components=3), np.uint8).reshape(self.h, self.w, 3)
-        with tm.cpu("cpu_flip"):
-            img = np.ascontiguousarray(img[::-1, :, ::-1])
+        if self._lectura_rapida:               # F0-d: RGBA (camino rapido de glReadPixels) en un buffer fijo + volteo y
+            with tm.cpu("cpu_readback"):       # RGB->BGR con OpenCV (SIMD): mismos bytes que el camino de 1.3.29
+                self.out.read_into(self._rb_buf, components=4)
+            with tm.cpu("cpu_flip"):
+                img = cv2.cvtColor(cv2.flip(self._rb_img, 0), cv2.COLOR_RGBA2BGR)
+        else:
+            with tm.cpu("cpu_readback"):
+                img = np.frombuffer(self.out.read(components=3), np.uint8).reshape(self.h, self.w, 3)
+            with tm.cpu("cpu_flip"):
+                img = np.ascontiguousarray(img[::-1, :, ::-1])
         if tm.enabled:
             self.last_timings = tm.collect()   # tras el readback: la GPU ya termino, q.elapsed no espera
         return img
@@ -556,6 +747,12 @@ class LapRenderer:
             r["timers_descartados"] = self.timers.descartadas
         if self.rd_avisos:
             r["avisos"] = list(self.rd_avisos)
+        if self.ao is not None:
+            r["ao"] = {**self.ao, "nota": "AO APROXIMADO (pista perceptiva; volumen de estructuras + capsulas de instrumentos)"}
+        if self.detalle is not None:
+            r["detalle"] = {**self.detalle, "nota": "detalle de normales en reposo, frecuencias/amplitud APROXIMADO (visual)"}
+        if self.sangrado is not None:
+            r["sangrado"] = {**self.sangrado.estado(), "nota": "sangrado visual APROXIMADO (unidades didacticas, no mL)"}
         return r
 
     def release(self):
@@ -567,6 +764,7 @@ class LapRenderer:
             self.timers.release()
         for sl in getattr(self, "_tool_slots", []) + getattr(self, "_extra_slots", []):
             sl.release()
+        self._release_sangrado(); self._release_detalle(); self._release_ao()
         objects = [self.vao_t, self.b_idx, self.b_pos, self.b_nrm, self.b_col, self.b_bld,
                    self.vao_smoke, self.b_smoke, self.vao_bg, self.vao_post, self.b_quad,
                    self.fbo, self.out, self.out_rb, self.cam_tex, self.col_tex, self.dep_tex,

@@ -104,3 +104,23 @@ session:
 # sombra_celdas (F0-c, on por defecto): la sombra analitica y el rayo de las puntas calculan solo las celdas del
 # heightmap que leen (mismo resultado exacto que 1.3.29, sin rehacer el mapa 72x72 en cada paso). off = mapa completo.
 #   render_d: {sombra_celdas: on}
+# superficie_rapida y lectura_rapida (F0-d, on por defecto; mismo resultado exacto que 1.3.29): la frontera del tejido
+# tras cada desgarro se rehace con un recuento por cara precalculado (antes np.unique: picos de ~50 ms en el box y
+# ~150-180 ms en un Ryzen 5 2500U, medidos como cpu_sombra) y el frame final se lee en RGBA a un buffer fijo y se voltea
+# con OpenCV (antes lectura RGB + volteo numpy). off = camino de 1.3.29 (kill switch).
+#   render_d: {superficie_rapida: on, lectura_rapida: on}
+# sangrado (F1, off por defecto; APROXIMADO, solo visual): mancha en textura de reposo + charco sobre el heightmap +
+# gotas, a partir de los desgarros ya existentes (no cambia fisica, eventos ni puntuacion). auto = on salvo GPU por
+# software; textura 128^2 (iGPU / modesta baja), 256^2 (modesta media/alta, normal) o 512^2 (normal alta/ultra).
+# Alias aceptado: sangre. Sin heightmap/desgarros (anastomosis) se desactiva con aviso.
+#   render_d: {sangrado: off}
+# detalle (F2, off por defecto; alias detalle_normal): la grasa procedural se muestrea en la posicion de REPOSO del
+# tejido (textura 3D 64^3 precalculada + surface gradient, sin tangentes): el relieve se pega al tejido al traccionar y
+# sustituye 7 fbm por fragmento por 2 lecturas de textura. auto = on salvo GPU por software. Cambia el aspecto de la
+# grasa frente a 1.3.29 (OK visual pendiente). Sin grasa procedural (anastomosis) se desactiva con aviso.
+#   render_d: {detalle: off}
+# ao (F3a, off por defecto): oclusion ambiental APROXIMADA = volumen 3D 64x48x16 horneado al arrancar con las
+# estructuras (oscurece la grasa junto a vasos/conductos) + capsulas de los instrumentos (oscurece alrededor de la
+# pinza y de la punta en contacto). Solo ambiente/difuso, nunca brillo ni camara. auto = on en GPU modesta/normal con
+# preset media o mas; off en software, integrada y baja.
+#   render_d: {ao: off}
