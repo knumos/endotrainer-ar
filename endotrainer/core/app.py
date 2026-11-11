@@ -403,6 +403,12 @@ def run(cfg, camera_index=None, test=False):
         print("[error] Sin soporte de ventana (OpenCV headless). Usa --render-all DIR."); return
     print(f"=== Endotrainer AR v{__import__('endotrainer').__version__} ===  (h = ayuda en pantalla; arrastra con el raton para simular la punta)")
     t_demo = time.time()
+    from endotrainer.core.recorder import SessionRecorder, frame_record
+    import atexit
+    rec = SessionRecorder(cfg.get("session"), sessions)        # OFF por defecto (session.record_video)
+    if rec.start(cam.fps_reported or cc.get("fps", 30)):
+        cam.on_frame = rec.submit_raw; atexit.register(rec.stop)
+    st.recorder = rec; ev_n = 0
     while True:
         frame = cam.read()
         now = time.time(); fps = 0.9 * fps + 0.1 / max(now - last, 1e-6); last = now
@@ -412,8 +418,18 @@ def run(cfg, camera_index=None, test=False):
                 "izquierda": (*T.to_px(0.15 + 0.35 * math.sin(tt * 0.7), 0.35 * math.sin(tt * 1.1)), 0 if math.sin(tt * 0.5) > 0.6 else int(0.12 * T.u)),
                 "derecha": (*T.to_px(0.6 + 0.2 * math.cos(tt * 0.5), 0.3 * math.cos(tt * 0.9)), int(0.12 * T.u))})
         raw_holder["disp"] = display_frame(frame, st)
+        r0 = time.perf_counter()
         out = render(frame, st, fps, cam.status, now, fresh=cam.fresh)
-        cv2.imshow(WINDOW, out); k = cv2.waitKey(1) & 0xFF
+        shown = out
+        if rec.active:
+            if cam.fresh:
+                evs = st.grasp.events; ev_n = 0 if len(evs) < ev_n else ev_n
+                rec.log_frame(frame_record(cam.frame_index, rec.rel_time(cam.frame_t), st.tracker, st.grasp, None,
+                                           {"render": (time.perf_counter() - r0) * 1000}, [dict(e, tipo="agarre") for e in evs[ev_n:]]))
+                ev_n = len(evs)
+                rec.submit_overlay(out)
+            shown = rec.draw_rec(out.copy())
+        cv2.imshow(WINDOW, shown); k = cv2.waitKey(1) & 0xFF
         if k in (ord('q'), 27):
             break
         if k in KEYS_MODE:
@@ -438,6 +454,7 @@ def run(cfg, camera_index=None, test=False):
         elif k == ord('s'):
             p = os.path.join(shots, datetime.now().strftime("capture_%Y%m%d_%H%M%S_%f.png"))
             private_png(p, out); print("Captura guardada:", p)
+    cam.on_frame = None; rec.stop()
     if st.last_out is not None:
         st.session.save(st, st.alerts, st.last_out, sessions,
                         with_image=cfg.get("session", {}).get("save_image_on_exit", False) is True)

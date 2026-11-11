@@ -40,6 +40,7 @@ class Session:
             "pinza": st.grasp.report() if hasattr(st, "grasp") else None,
             "sutura": st.suture.report() if hasattr(st, "suture") else None,
             "bisel_deg": st.bevel, "horizonte_bloqueado": st.horizon_lock,
+            **({"grabacion": st.recorder.report()} if getattr(st, "recorder", None) is not None and st.recorder.enabled else {}),
             **({"calidad_tracking": st.tq.report()} if getattr(st, "tq", None) is not None and getattr(st, "tracker", None) is not None else {}),
         }
 

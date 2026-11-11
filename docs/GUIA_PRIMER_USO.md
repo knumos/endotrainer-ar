@@ -146,6 +146,8 @@ También puedes lanzar uno directamente, por ejemplo `run3d_windows.bat tamis` o
 ## Privacidad y modo de respaldo
 Si el 3D pasa automaticamente al 2D, al salir del 2D se guardan solo metricas/JSON por defecto. Una imagen requiere la tecla `e`/`s` o autorizar `session.save_image_on_exit: true` en `config.yaml` (valor de fabrica: `false`). Sin captura nueva, el 2D/3D pausa la puntuacion y avisa; el modo `--test` sigue siendo una simulacion deliberada.
 
+**Grabación de video (opcional, apagada por defecto).** Con `session.record_video: true` en `config.yaml` se graba el video crudo de la cámara (sin audio) en `sessions/video/` y en pantalla aparece **● REC**. **Apunta la cámara solo a la caja de entrenamiento: que no salgan caras, pantallas ni papeles.** Se borran solas las grabaciones de más de 14 días o cuando pasan de 5 GB en total (primero las más viejas). En el modo con inicio de sesión la grabación queda desactivada hasta que los resultados se guarden cifrados.
+
 No publicar la raiz del proyecto, `.git`, `sessions/`, `screenshots/`, `informes/` ni configuracion local. Para la web en el mismo PC, servir solo `web/` con `python3 -m http.server 8000 --bind 127.0.0.1 --directory web` y abrir `http://localhost:8000/?embedded`. Desde otro dispositivo, usar HTTPS y una distribucion minima, no el repo completo. Ver README para limites y fuentes JSON admitidas.
 
 ## 5. Si algo falla

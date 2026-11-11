@@ -1238,6 +1238,12 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
     from endotrainer.core.storage import private_dir, private_png
     private_dir("sessions"); private_dir("screenshots")
     clock = ScoringClock(); last_out = None
+    from endotrainer.core.recorder import SessionRecorder, frame_record
+    import atexit
+    rec = SessionRecorder(local_cfg.get("session"), local_cfg.get("sessions_dir", "sessions"))   # OFF por defecto
+    if rec.start(cam.fps_reported or cc.get("fps", 30)):
+        cam.on_frame = rec.submit_raw; atexit.register(rec.stop)
+    sim.recorder = rec; ev_n = 0
     sim.loop_ms = {"camara_lectura": deque(maxlen=600), "frame_3d": deque(maxlen=600), "pantalla": deque(maxlen=600)}
     while True:
         q0 = time.perf_counter()
@@ -1247,8 +1253,20 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
         out = live_frame(sim, raw, now, cam.fresh, last_out)
         if cam.fresh:
             last_out = out
+        if rec.active:
+            if cam.fresh:
+                evs = getattr(sim.tissue, "events", None) or []
+                ev_n = 0 if len(evs) < ev_n else ev_n
+                rec.log_frame(frame_record(cam.frame_index, rec.rel_time(cam.frame_t), sim.tracker, sim.grasp,
+                                           None if sim.mode == "virtual" else getattr(sim.reg, "n_seen", None),
+                                           {k_: v_[-1] for k_, v_ in sim.stage_ms.items() if len(v_)}, evs[ev_n:]))
+                ev_n = len(evs)
+                rec.submit_overlay(out)
+            shown = rec.draw_rec(out.copy())
+        else:
+            shown = out
         q2 = time.perf_counter()
-        cv2.imshow(WINDOW, out); k = cv2.waitKeyEx(1)
+        cv2.imshow(WINDOW, shown); k = cv2.waitKeyEx(1)
         sim.loop_ms["camara_lectura"].append((q1 - q0) * 1000); sim.loop_ms["frame_3d"].append((q2 - q1) * 1000)
         sim.loop_ms["pantalla"].append((time.perf_counter() - q2) * 1000)
         kc = k & 0xFF if k != -1 else -1
@@ -1273,7 +1291,7 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
         elif kc == ord('b'): sim.step_hint(-1)
         elif kc == ord('r'):
             if getattr(sim.tissue, "t", 0) > 10: save_report(sim)      # cada intento queda en progreso.csv
-            sim.tissue.reset(); sim.t_start = None; sim.hint_i = 0; sim._t_frame_last = None
+            sim.tissue.reset(); ev_n = 0; sim.t_start = None; sim.hint_i = 0; sim._t_frame_last = None
             sim.port_hits = 0; sim.port_conflict_s = 0.0; sim._port_in = False; sim._port_last_hit = -1e9; sim.port_min_mm = None
             sim.frame_ms.clear(); sim.render_ms.clear(); sim._track_frames = 0; sim._track_hits = {}; sim.stage_ms.clear(); sim._mouse_frames = 0; sim._jaw_diag = {}; sim.tq.reset()
             if sim.grasp is not None: sim.grasp.reset()
@@ -1281,6 +1299,7 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
             p = os.path.join("screenshots", datetime.now().strftime("py3d_%Y%m%d_%H%M%S_%f.png")); private_png(p, out); print("Captura:", p)
         elif kc == ord('j'):
             save_report(sim)
+    cam.on_frame = None; rec.stop()
     summ = save_report(sim); cam.release()
     if summ:
         from .scoring import render_summary
@@ -1296,6 +1315,8 @@ def save_report(sim, out_dir="sessions"):
     from endotrainer.core.storage import private_dir, private_open
     private_dir(out_dir)
     rep = sim.report()
+    if getattr(sim, "recorder", None) is not None and sim.recorder.enabled:
+        rep["grabacion"] = sim.recorder.report()
     p = os.path.join(out_dir, datetime.now().strftime("sesion3d_%Y%m%d_%H%M%S_%f.json"))
     try:
         from .scoring import summarize, append_csv

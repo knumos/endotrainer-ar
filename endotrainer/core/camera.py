@@ -127,6 +127,10 @@ class Camera:
         self.threaded = bool(threaded) and not test
         self._cond = threading.Condition(); self._seq = 0; self._read_seq = 0; self._latest = None
         self._stop = threading.Event(); self._thread = None
+        # grabacion de sesion (OFF por defecto): on_frame(frame, t_captura) -> indice; se llama en el hilo de captura
+        # (o en read() sin hilo) y solo encola (SessionRecorder.submit_raw no bloquea)
+        self.on_frame = None; self.frame_index = None; self.frame_t = None; self._latest_meta = (None, None)
+        self._meta = (None, None)
         self.wait_s = max(0.25, 3.0 / max(1.0, float(fps or 30)))
         if test:
             self.status = "Modo prueba (sin cámara)"
@@ -187,14 +191,26 @@ class Camera:
         self.status = f"Sin cámara {self.index}: reintentando (prueba --camera 1 o 2)"
         return False
 
+    def _hook(self, f, t):
+        cb = self.on_frame
+        if cb is None:
+            self._meta = (None, t); return
+        try:
+            self._meta = (cb(f, t), t)
+        except Exception:          # noqa: la grabacion nunca debe parar la captura
+            self._meta = (None, t)
+
     def _grab(self):
         """Una lectura del dispositivo -> (ok, frame); actualiza fallos/estado como antes."""
         if self._pending is not None:
             f, self._pending = self._pending, None
+            self._hook(f, time.perf_counter())
             return True, f
         ok, f = self.cap.read()
         if ok and f is not None and f.size:
-            self.fail, self.status = 0, ""; self._times.append(time.perf_counter())
+            t = time.perf_counter()
+            self.fail, self.status = 0, ""; self._times.append(t)
+            self._hook(f, t)
             return True, f
         self.fail += 1
         self.status = f"Fallo de lectura ({self.fail}), reintentando..."
@@ -213,7 +229,7 @@ class Camera:
             ok, f = self._grab()
             if ok:
                 with self._cond:
-                    self._latest = f; self._seq += 1; self._cond.notify_all()
+                    self._latest = f; self._latest_meta = self._meta; self._seq += 1; self._cond.notify_all()
             else:
                 self._stop.wait(0.01)
 
@@ -230,12 +246,15 @@ class Camera:
         self.fresh = False
         if self.test:
             self.fresh, self.frame_state = True, "sintetica"
-            return synthetic_frame(self.w, self.h, time.time())
+            f = synthetic_frame(self.w, self.h, time.time())
+            if self.on_frame is not None:
+                self._hook(f, time.perf_counter()); self.frame_index, self.frame_t = self._meta
+            return f
         if self.threaded:
             with self._cond:
                 got = self._cond.wait_for(lambda: self._seq != self._read_seq, timeout=self.wait_s)
                 if got:
-                    self._read_seq = self._seq; f = self._latest
+                    self._read_seq = self._seq; f = self._latest; self.frame_index, self.frame_t = self._latest_meta
             if got:
                 self.last_frame = f; self.fresh, self.frame_state = True, "vigente"
                 return f
@@ -244,7 +263,7 @@ class Camera:
         elif self.cap is not None:
             ok, f = self._grab()
             if ok:
-                self.last_frame = f
+                self.last_frame = f; self.frame_index, self.frame_t = self._meta
                 self.fresh, self.frame_state = True, "vigente"
                 return f
         elif not self.test and time.time() - self.last_try > self.reopen_interval:
