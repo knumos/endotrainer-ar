@@ -14,7 +14,8 @@ Flags (sim3d_gpu.render_d; defaults EN CODIGO, shared/endotrainer_data.json no c
   <efecto>    "off" | "auto" | "on"   ("on" fuerza el efecto aunque el tier diga que no)
 Efectos: instr_cache (F0-b), sangrado (F1, sangre_vis.py; alias 'sangre' del diseno), detalle (F2, detalle_normal.py;
 alias 'detalle_normal'), ao (F3a, ao_vol.py: volumen horneado + capsulas). Reservados (sin efecto hasta su fase):
-ssao (F3b), sombra_mapa (F4).
+ssao (F3b). sombra_mapa (F4, sombra_mapa.py: shadow map ortografico cenital; render_d.sombra_mapa_modo
+mapa|ambas).
 config.yaml:  sim3d_gpu: {render_d: {instr_cache: on}}   (tambien se acepta sim3d: {render_d: ...})
 CLI main3d:   --render-d off|auto|on   --gl-timers
 """
@@ -27,8 +28,8 @@ from datetime import datetime
 
 VALID = ("off", "auto", "on")
 MODOS = ("por_efecto", "off", "auto", "on")
-IMPLEMENTED = ("instr_cache", "sangrado", "detalle", "ao")        # efectos con codigo (F0-b, F1, F2, F3a)
-RESERVED = ("ssao", "sombra_mapa")                                # F3b-F4: se aceptan y se ignoran
+IMPLEMENTED = ("instr_cache", "sangrado", "detalle", "ao", "sombra_mapa")   # efectos con codigo (F0-b, F1, F2, F3a, F4)
+RESERVED = ("ssao",)                                              # F3b: se acepta y se ignora
 ALIAS = {"sangre": "sangrado", "detalle_normal": "detalle"}       # nombre del diseno/otro -> clave del flag
 EFFECTS = IMPLEMENTED + RESERVED
 # sombra_celdas (F0-c): alturas bajo las puntas sin heightmap completo. Resultado identico -> ON siempre; no es un
@@ -36,10 +37,11 @@ EFFECTS = IMPLEMENTED + RESERVED
 # superficie_rapida y lectura_rapida (F0-d): misma salida bit a bit, ON siempre; tampoco son efectos. 'off' = camino
 # de v1.3.29: np.unique de la frontera tras cada desgarro / lectura RGB + volteo numpy del frame final.
 KILL_SWITCHES = ("sombra_celdas", "superficie_rapida", "lectura_rapida")
-RENDER_D_DEFAULT = {"modo": "por_efecto", "gl_timers": False, "csv": True, **{k: "on" for k in KILL_SWITCHES}, **{e: "off" for e in EFFECTS}}
+RENDER_D_DEFAULT = {"modo": "por_efecto", "gl_timers": False, "csv": True, **{k: "on" for k in KILL_SWITCHES}, "sombra_mapa_modo": "mapa",
+                    **{e: "off" for e in EFFECTS}}
 
-# Pasadas instrumentadas (orden del frame). Futuras: sombra_mapa, ssao, sangre.
-PASES = ("bg", "estaticas", "tejido", "instrumentos", "extras", "humo", "gotas", "post")
+# Pasadas instrumentadas (orden del frame; sombra_mapa solo existe con F4 ON). Futura: ssao.
+PASES = ("sombra_mapa", "bg", "estaticas", "tejido", "instrumentos", "extras", "humo", "gotas", "post")
 CPU_ETAPAS = ("cpu_subida_cam", "cpu_uniforms", "cpu_sombra", "cpu_sync_fisica", "cpu_normales", "cpu_sangre", "cpu_sangrado", "cpu_ao", "cpu_mallas_instr",
               "cpu_readback", "cpu_flip")
 
@@ -113,7 +115,7 @@ EFFECT_BUDGET_MS = {
     "sombra_mapa": {"baja": 0.0, "media": 0.30, "alta": 0.40, "ultra": 0.60, "integrada": 0.0},
 }
 CPU_SAVING_MS = {"instr_cache": -1.3}      # MEDIDO en el box (1,36 ms); se informa aparte
-D_COSTE = ("gl_gotas", "cpu_sangrado", "cpu_ao")      # pasadas/etapas que solo existen con efectos D (panel g)
+D_COSTE = ("gl_gotas", "cpu_sangrado", "cpu_ao", "gl_sombra_mapa")      # pasadas/etapas que solo existen con efectos D (panel g)
 
 
 def _preset_key(preset):
@@ -190,6 +192,11 @@ def render_d_cfg(cfg=None, cli=None):
             if nv is None:
                 avisos.append(f"render_d.{k}={v!r} invalido -> on"); nv = "on"
             out[k] = "off" if nv == "off" else "on"
+        elif k == "sombra_mapa_modo":        # F4: 'mapa' (sin oscuro analitico; aviso y contacto se quedan) | 'ambas'
+            m = str(v).strip().lower()
+            if m not in ("mapa", "ambas"):
+                avisos.append(f"render_d.sombra_mapa_modo={v!r} invalido -> mapa"); m = "mapa"
+            out[k] = m
         elif k in ("gl_timers", "csv"):
             out[k] = bool(v) if not isinstance(v, str) else v.strip().lower() in ("1", "true", "on", "si", "sí", "yes")
         else:
