@@ -72,8 +72,16 @@ class Tissue3D:
         m = self.fat & side & np.all((c >= lo) & (c <= hi), axis=1)
         if fallback and m.sum() < 3:
             ctr = (lo + hi) / 2; ctr[2] = min(ctr[2], float(c[self.fat, 2].max()))
-            cand = np.nonzero(self.fat & side)[0]
-            m = np.zeros(len(c), bool); m[cand[np.argsort(np.linalg.norm(c[cand] - ctr, axis=1))[:3]]] = True
+            cand = np.nonzero(self.fat & side & ~m)[0]
+            # EndoPhys (col 11/11): el respaldo no toma tets cuyo centroide esté a < difusión térmica (3 mm) de una crítica
+            # (preset test: el respaldo cogía un tet a 0,56 mm de la placa y el cirujano ideal invadía)
+            crit = [s for s in self.scene.structures if s.get("critical")]
+            if crit and len(cand):
+                dc = np.min([poly_dist(c[cand], s["pts"]) - s["radius"] for s in crit], axis=0)
+                safe = cand[dc >= float(self.cfg["clear"]["thermal_spread_m"])]
+                if len(safe) >= 3 - int(m.sum()):
+                    cand = safe
+            m = m.copy(); m[cand[np.argsort(np.linalg.norm(c[cand] - ctr, axis=1))[:3 - int(m.sum())]]] = True
         return m
 
     # ------------------------------------------------------------------ estado
@@ -189,6 +197,11 @@ class Tissue3D:
         if not d:
             return None, 1e9
         k = min(d, key=d.get); return k, d[k]
+
+    def _criticals_within(self, p, r):
+        """Nombres de las críticas con la pared a < r de p (más cercana primero); para el evento con alertas_por_mano."""
+        d = [(v, s["name"]) for s, v in zip(self.scene.structures, self.structure_distances(p).values()) if s.get("critical") and v < r]
+        return [n for _, n in sorted(d)]
 
     # ------------------------------------------------------------------ paso
     def step(self, dt, tools, now=None):
@@ -411,9 +424,11 @@ class Tissue3D:
             for b in self.bleeds:
                 if b["coag"] is None and np.linalg.norm(b["p"] - p) < self.cfg["bleed"]["radius_m"]:
                     b["coag"] = now; self._event("coagulacion", now)
-            if dist < cc["thermal_spread_m"] and now - self._last_alert.get(("energia", name), -1e9) > 1.0:
-                self.thermal += 1; self._last_alert[("energia", name)] = now    # 1 aviso/s por estructura
-                self._event("energia_cerca_critica", now, estructura=name, dist_mm=round(dist * 1000, 1))
+            ka = ("energia", hand) if self.cfg.get("alertas_por_mano") else ("energia", name)
+            if dist < cc["thermal_spread_m"] and now - self._last_alert.get(ka, -1e9) > 1.0:
+                self.thermal += 1; self._last_alert[ka] = now    # 1 aviso/s por estructura (o por mano con alertas_por_mano)
+                extra = {"estructuras": self._criticals_within(p, cc["thermal_spread_m"])} if self.cfg.get("alertas_por_mano") else {}
+                self._event("energia_cerca_critica", now, estructura=name, dist_mm=round(dist * 1000, 1), **extra)
                 self._banner(f"ENERGÍA A {dist * 1000:.1f} mm DE {name.upper()} (difusión térmica)", now)
         elif dist < 0.001:
             self.contacts += 1
@@ -454,11 +469,16 @@ class Tissue3D:
         name, dist = self.nearest_critical(p)
         lvl = 2 if dist < a["crit_m"] else (1 if dist < a["warn_m"] else 0)
         self.alert_levels[hand] = (lvl, name, dist)
-        key = (hand, name)
+        # EndoPhys (col 11/11), opcional `alertas_por_mano`: un episodio por mano mientras la punta siga a < crit_m de
+        # ALGUNA crítica. Sin la clave, una por estructura (antes): en un cruce estrecho (colédoco/A. hepática dcha.
+        # +0,9 mm) la crítica más cercana alterna con el ruido de tracking y una sola posición contaba 2 invasiones.
+        per_hand = bool(self.cfg.get("alertas_por_mano"))
+        key = (hand, "*") if per_hand else (hand, name)
         if lvl == 2:
             if key not in self._inside and now - self._last_alert.get(key, -1e9) > a["cooldown_s"]:
                 self.invasions += 1; self._last_alert[key] = now
-                self._event("invasion_zona_critica", now, mano=hand, estructura=name, dist_mm=round(dist * 1000, 1))
+                extra = {"estructuras": self._criticals_within(p, a["crit_m"])} if per_hand else {}
+                self._event("invasion_zona_critica", now, mano=hand, estructura=name, dist_mm=round(dist * 1000, 1), **extra)
             self._inside.add(key)
         else:
             self._inside.discard(key)

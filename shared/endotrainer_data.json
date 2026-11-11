@@ -5967,17 +5967,17 @@
        [
         0.064,
         0.022,
-        0.005
+        0.004
        ],
        [
         0.08,
         0.014,
-        0.005
+        0.004
        ],
        [
         0.0995,
         0.004,
-        0.005
+        0.004
        ]
       ]
      },
@@ -6224,6 +6224,8 @@
      }
     ],
     "keep_fat_penalty": 5,
+    "alertas_por_mano": true,
+    "_alertas_por_mano": "EndoPhys 11/11: invasión = un episodio por mano mientras la punta siga a < 2 mm de alguna crítica; aviso térmico como máximo 1/s por mano. En los cruces estrechos (colédoco/A. hepática dcha. +0,9 mm, colédoco/porta +1,6, hepática propia/porta +2,1) una sola posición de la punta contaba contra dos críticas. El evento lista todas las críticas implicadas.",
     "cvs_gate": {
      "min_pct": 90,
      "cooldown_s": 2.0,
