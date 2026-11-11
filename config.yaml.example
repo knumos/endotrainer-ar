@@ -130,3 +130,9 @@ session:
 # quita el oscurecimiento analitico, mantiene anillo de aviso y contacto) | ambas. La intensidad analitica 0,45 no
 # cambia. auto = on en GPU modesta/normal con preset media o mas; off en software, integrada y baja.
 #   render_d: {sombra_mapa: off, sombra_mapa_modo: mapa}
+#
+# Rendimiento de fisica y HUD (fisica-perf; endotrainer/sim3d/fisica_perf.py). Kill switches on|off; solo vienen on
+# los que dan exactamente el mismo resultado (posiciones, imagen, eventos y puntuacion) que el camino original.
+# hud_panel (B, on): el panel de lineas del HUD se mezcla de una vez y solo en los pixeles de texto.
+# sim3d_gpu:
+#   fisica_perf: {hud_panel: on}

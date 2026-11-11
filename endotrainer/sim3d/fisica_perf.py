@@ -1,0 +1,42 @@
+"""fisica-perf: optimizaciones de rendimiento de fisica y HUD, cada una tras un kill switch.
+
+config.yaml -> sim3d_gpu.fisica_perf.<clave>: on | off. Un valor invalido vuelve al default con aviso.
+Ninguna cambia el resultado: solo se activan por defecto las que dan posiciones (pos_hash), imagen de render,
+eventos y puntuacion identicos bit a bit al camino original en la caja (CPU x64). Ver runs/fisica_perf_20261111.md.
+
+  hud_panel       B  HUD: una sola mezcla float32 para todo el panel de lineas (mascara compuesta) en vez de
+                     una por linea; identica bit a bit si las mascaras no se solapan (si se solapan, cae al camino
+                     por linea).
+  kernel_subpaso  C  XPBD: un kernel por subpaso (predict + 8 colores + colisiones). OFF: no hay CUDA en la caja;
+                     pendiente de medir en el PC con GPU (CPU x64: identico bit a bit, sin ganancia).
+  puntas_args     D  XPBD: puntas (actual/anterior/radio) como argumentos del kernel desde estado en el host; sin
+                     to_numpy/from_numpy por paso.
+  dist_vec        G  Distancia a estructuras criticas vectorizada por estructura (todos los segmentos a la vez).
+  solape_gpu      E  Sin ti.sync al final del paso: la CPU sigue (deteccion, logica) mientras la GPU integra; se
+                     sincroniza al leer posiciones. OFF por defecto. El timer de calidad adaptativa mide del
+                     lanzamiento al final de la sincronizacion.
+"""
+FISICA_PERF_DEFAULT = {"hud_panel": "on", "kernel_subpaso": "off", "puntas_args": "off", "dist_vec": "off",
+                       "solape_gpu": "off"}
+
+
+def fisica_perf_cfg(raw):
+    """dict de config (o None) -> ({clave: 'on'|'off'}, avisos). Claves desconocidas: aviso y se ignoran."""
+    out = dict(FISICA_PERF_DEFAULT); avisos = []
+    for k, v in (raw or {}).items():
+        if k not in FISICA_PERF_DEFAULT:
+            avisos.append(f"fisica_perf: clave desconocida '{k}' (se ignora)"); continue
+        s = ("on" if v else "off") if isinstance(v, bool) else str(v).strip().lower()   # YAML 1.1: on/off -> bool
+        if s not in ("on", "off"):
+            avisos.append(f"fisica_perf.{k}: valor '{v}' invalido (on|off); se usa {FISICA_PERF_DEFAULT[k]}")
+            s = FISICA_PERF_DEFAULT[k]
+        out[k] = s
+    return out, avisos
+
+
+def fp_on(cfg, key):
+    """cfg = config del procedimiento (self.c / tissue.cfg). Sin seccion fisica_perf -> defaults."""
+    fp = (cfg or {}).get("fisica_perf")
+    if not isinstance(fp, dict) or set(fp) != set(FISICA_PERF_DEFAULT):
+        fp = fisica_perf_cfg(fp if isinstance(fp, dict) else None)[0]
+    return fp[key] == "on"

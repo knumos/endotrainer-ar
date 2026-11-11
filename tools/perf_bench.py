@@ -167,12 +167,24 @@ def etapas_info(sim):
     return {"etapas": et, "fisica_desglose": des}
 
 
-def run_case(preset, modo, segundos, backend_name, w=1280, h=720, perfil=None, gl_timers=False, kprof=False):
+def fisica_perf_arg(txt):
+    """'hud_panel=off,dist_vec=on' -> {'hud_panel': 'off', 'dist_vec': 'on'} (sim3d_gpu.fisica_perf)."""
+    out = {}
+    for kv in (txt or "").split(","):
+        if kv.strip():
+            k, _, v = kv.partition("=")
+            out[k.strip()] = v.strip() or "on"
+    return out
+
+
+def run_case(preset, modo, segundos, backend_name, w=1280, h=720, perfil=None, gl_timers=False, kprof=False, fisica_perf=None):
     if kprof:
         activar_perfil_kernels()
     from endotrainer.sim3d.app3d import Sim3D, synthetic_box_frame, OPEN, CLOSED
     t_build = time.perf_counter(); vram0 = vram_used_mb()
     lc = {"sim3d_gpu": {"render_d": perfil_render_d(perfil, gl_timers)}} if (perfil or gl_timers) else None
+    if fisica_perf:
+        lc = lc or {"sim3d_gpu": {}}; lc["sim3d_gpu"]["fisica_perf"] = fisica_perf_arg(fisica_perf)
     sim = Sim3D(w, h, preset, backend_name, local_cfg=lc, verbose=False, procedure={**MODOS, **MODOS_EXTRA}[modo])
     sim._adapt = lambda: None                     # subpasos fijos: medimos el preset tal cual
     R0, t0 = sim.scope.pose(); raw = synthetic_box_frame(sim, R0, t0, w, h)
@@ -217,6 +229,7 @@ def run_case(preset, modo, segundos, backend_name, w=1280, h=720, perfil=None, g
             "ram_proceso_mb": round(mem_pk, 0) if mem_pk else None,
             "vram_usada_mb": round(vram_pk - (vram0 or 0), 0) if vram0 is not None else None,
             **render_d_info(sim, perfil), **etapas_info(sim),
+            **({"fisica_perf": dict(sim.c.get("fisica_perf") or {})} if fisica_perf else {}),
             **(perfil_kernels(n) if kprof else {})}
 
 
@@ -366,11 +379,14 @@ def main():
     ap.add_argument("--perfil-fisica", action="store_true",
                     help="caso extra por modo (preset 1.o, 15 s) con el profiler de kernels de Taichi: seccion KERNELS")
     ap.add_argument("--kprof", action="store_true", help=argparse.SUPPRESS)   # interno: subproceso con profiler
+    ap.add_argument("--fisica-perf", metavar="CLAVE=on|off,...",
+                    help="kill switches de fisica-perf para todos los casos, p. ej. hud_panel=off,dist_vec=off")
     a = ap.parse_args()
     if a.caso:
         p, m = a.caso.split(":")
         try:
-            r = run_case(p, m, a.segundos, a.backend, perfil=a.perfil, gl_timers=a.gl_timers, kprof=a.kprof)
+            r = run_case(p, m, a.segundos, a.backend, perfil=a.perfil, gl_timers=a.gl_timers, kprof=a.kprof,
+                         fisica_perf=a.fisica_perf)
         except Exception as e:   # noqa
             r = {"preset": p, "modo": m, "error": repr(e)}
         print("@@RESULT@@" + json.dumps(r, default=float)); return 0
@@ -397,6 +413,8 @@ def main():
         cmd = [sys.executable, os.path.abspath(__file__), "--caso", f"{p}:{m}", "--segundos", str(seg)]
         if kp:
             cmd += ["--kprof"]
+        if a.fisica_perf:
+            cmd += ["--fisica-perf", a.fisica_perf]
         if a.backend:
             cmd += ["--backend", a.backend]
         if pf:

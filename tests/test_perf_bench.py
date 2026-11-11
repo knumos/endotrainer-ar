@@ -61,6 +61,11 @@ class TestPerfBench(unittest.TestCase):
                         [{**r, "backend": "cuda", "fps_total_medio": 40, "fps_total_p1": 30}, k], [], 1)
         self.assertEqual(sum(1 for l in full.splitlines() if l.startswith("  una_mano  media") and "solver" not in l), 1)
 
+    def test_fisica_perf_arg(self):
+        self.assertEqual(pb.fisica_perf_arg("hud_panel=off, dist_vec=on,solape_gpu"),
+                         {"hud_panel": "off", "dist_vec": "on", "solape_gpu": "on"})
+        self.assertEqual(pb.fisica_perf_arg(None), {})
+
     def test_bat_perfil_fisica(self):
         bat = open(os.path.join(os.path.dirname(__file__), "..", "perf_render_d_windows.bat"), encoding="utf-8").read()
         self.assertIn("--perfil-fisica", bat); self.assertIn("--gl-timers", bat)

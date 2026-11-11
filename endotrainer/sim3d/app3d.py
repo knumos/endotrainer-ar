@@ -169,7 +169,8 @@ def measure_preset(active, procedure="pelvis", target_fps=30, frames=45, path=PR
 
 
 class HUD:
-    def __init__(self):
+    def __init__(self, panel=False):
+        self.panel = panel          # fisica-perf B (hud_panel): una mezcla para todo el panel de lineas
         try:
             from PIL import ImageFont
             cands = ["C:/Windows/Fonts/segoeui.ttf", "/System/Library/Fonts/Supplemental/Arial.ttf",
@@ -199,8 +200,9 @@ class HUD:
             if hint:
                 cv2.putText(img, shared_ascii(hint), (12, h - 8), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 200), 1, cv2.LINE_AA)
             return img
-        for i, s in enumerate(lines):
-            self._text(img, s, 16, 14 + 22 * i, 16, (240, 240, 240))
+        if not (self.panel and self._text_panel(img, lines, 16, 14, 22, 16, (240, 240, 240))):
+            for i, s in enumerate(lines):
+                self._text(img, s, 16, 14 + 22 * i, 16, (240, 240, 240))
         if banner:
             tw = self.font[28].getlength(banner)
             cv2.rectangle(img, (int(w / 2 - tw / 2 - 14), h - 78), (int(w / 2 + tw / 2 + 14), h - 30), (0, 0, 150), -1)
@@ -232,6 +234,42 @@ class HUD:
         a = m[y0 - y:y1 - y, x0 - x:x1 - x].astype(np.float32)[..., None] / 255.0
         roi = img[y0:y1, x0:x1]
         roi[:] = (roi * (1.0 - a) + np.array(bgr, np.float32) * a + 0.5).astype(np.uint8)
+
+
+    def _sparse(self, s, size):
+        """(ys, xs, alfa float32 (N,1)) de los pixeles de texto (mascara > 0) de la cadena; cache junto a _mask."""
+        cache = self.__dict__.setdefault("_scache", {})
+        key = (s, size); v = cache.get(key)
+        if v is None:
+            m = self._mask(s, size); ys, xs = np.nonzero(m)
+            v = (ys, xs, m[ys, xs].astype(np.float32)[:, None] / 255.0)
+            if len(cache) >= 512:
+                cache.clear()
+            cache[key] = v
+        return v
+
+    def _text_panel(self, img, lines, x, y, dy, size, bgr):
+        """B (hud_panel): todas las lineas del panel en UNA mezcla float32, y solo sobre los pixeles de texto
+        (mascara > 0, indices cacheados por cadena) con la misma formula que _text. Donde la mascara es 0 _text
+        devuelve el pixel intacto, asi que el resultado es identico bit a bit al camino por linea siempre que dos
+        lineas no compartan pixeles: garantizado si ninguna mascara es mas alta que el interlineado; si no, devuelve
+        False y el llamador usa el camino por linea. (Mezclar el rectangulo entero del panel de una vez era MAS
+        lento en la caja: el coste es la aritmetica por pixel, no las llamadas.)"""
+        if not lines:
+            return True
+        parts = [self._sparse(s, size) for s in lines]
+        if max(self._mask(s, size).shape[0] for s in lines) > dy:
+            return False
+        h, w = img.shape[:2]
+        Y = np.concatenate([p[0] + (y + dy * i) for i, p in enumerate(parts)])
+        X = np.concatenate([p[1] + x for p in parts]); a = np.concatenate([p[2] for p in parts])
+        if len(Y) and (Y.min() < 0 or X.min() < 0 or Y.max() >= h or X.max() >= w):
+            k = (Y >= 0) & (Y < h) & (X >= 0) & (X < w); Y, X, a = Y[k], X[k], a[k]
+        if not len(Y):
+            return True
+        px = img[Y, X]
+        img[Y, X] = (px * (1.0 - a) + np.array(bgr, np.float32) * a + 0.5).astype(np.uint8)
+        return True
 
 
 def shared_ascii(s):
@@ -266,6 +304,11 @@ class Sim3D:
         lrd = {**((local_cfg.get("sim3d") or {}).get("render_d") or {}), **((local_cfg.get("sim3d_gpu") or {}).get("render_d") or {})}
         if lrd:
             self.c["render_d"] = {**(self.c.get("render_d") or {}), **lrd}
+        # fisica-perf (fisica_perf.py): config.yaml sim3d_gpu.fisica_perf; kill switches, defaults en codigo
+        from .fisica_perf import fisica_perf_cfg
+        self.c["fisica_perf"], _fpa = fisica_perf_cfg((local_cfg.get("sim3d_gpu") or {}).get("fisica_perf"))
+        for _m in _fpa:
+            print("[aviso]", _m)
         self.active = backend.init([backend_name] if backend_name else self.c["backend_order"], verbose=verbose)
         from .tissue import Tissue3D
         from .render_gl import LapRenderer
@@ -310,7 +353,7 @@ class Sim3D:
         self.collar = CollarTracker(self.c, self.K, self.dist, {k: v for k, v in cc.items() if k != "enabled"}) if cc.get("enabled", False) else None
         self._collar = {}; self._collar_hist = {}; self.collar_status = {}
         self.reg.full_res = self.collar is not None     # collar de 3 mm: deteccion ArUco a resolucion completa
-        self.hud = HUD(); self.show_help = True; self.debug = False   # d: panel de depuracion del tracking de color
+        self.hud = HUD(panel=self.c["fisica_perf"]["hud_panel"] == "on"); self.show_help = True; self.debug = False   # d: panel de depuracion del tracking de color
         self.frame_ms = []; self.render_ms = []; self.t_start = None; self.last_pose_src = "virtual"
         self._slow = self._fast = 0
         self.frame_size = None; self._track_frames = 0; self._track_hits = {}; self._mouse_frames = 0
