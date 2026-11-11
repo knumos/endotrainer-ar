@@ -5,6 +5,7 @@ import time
 import numpy as np
 from .scene import Scene, poly_dist
 from .xpbd import XPBDSolver
+from .fisica_perf import paso_solver, sync_fisica
 from .timers import timers_cfg, event_dt, LEGACY_LIGATION_CAP_S, LEGACY_LIGATION_GAP_S
 
 OPEN, CLOSED = "ABIERTA", "CERRADA"
@@ -121,6 +122,7 @@ class Tissue3D:
     # ------------------------------------------------------------------ geometria
     def positions(self):
         if self._pos is None:
+            sync_fisica(self)
             self._pos = self.solver.positions()
         return self._pos
 
@@ -350,8 +352,45 @@ class Tissue3D:
 
     def structure_distances(self, p):
         """{nombre: distancia (m) de p a la pared de la estructura}"""
+        if self._dist_vec_on():
+            return self._structure_distances_vec(p)
         p = np.asarray(p, float)[None]
         return {s["name"]: float(poly_dist(p, s["pts"])[0] - s["radius"]) for s in self.scene.structures}
+
+    def _dist_vec_on(self):
+        v = self.__dict__.get("_dvec")
+        if v is None:
+            from .fisica_perf import fp_on
+            v = self._dvec = fp_on(self.cfg, "dist_vec")
+        return v
+
+    def _dist_prep(self):
+        """G: por estructura, A (S,3), AB (S,3) y denominadores con la MISMA expresion escalar que seg_dist.
+        Se rehace si cambia algun s['pts'] (no ocurre tras construir la escena, pero no se asume)."""
+        key = tuple(id(s["pts"]) for s in self.scene.structures)
+        pre = self.__dict__.get("_dpre")
+        if pre is None or pre[0] != key:
+            items = []
+            for s in self.scene.structures:
+                P = np.asarray(s["pts"], float)
+                A = np.ascontiguousarray(P[:-1]); AB = np.ascontiguousarray(P[1:] - P[:-1])
+                den = np.array([max(float(AB[i] @ AB[i]), 1e-12) for i in range(len(AB))])
+                items.append((s["name"], s["radius"], A, AB, AB[:, :, None], den))
+            pre = self._dpre = (key, items)
+        return pre[1]
+
+    def _structure_distances_vec(self, p):
+        """G (dist_vec): todos los segmentos de cada estructura a la vez. Mismas operaciones IEEE que poly_dist/
+        seg_dist: el producto escalar va por matmul apilado ((S,1,3) @ (S,3,1)), que numpy resuelve con el mismo
+        nucleo que el (1,3) @ (3,) de seg_dist (comprobado bit a bit en la caja; einsum o sum(1) NO coinciden)."""
+        p = np.asarray(p, float)[None]
+        out = {}
+        for name, rad, A, AB, AB3, den in self._dist_prep():
+            PA = p - A
+            t = np.clip(np.matmul(PA[:, None, :], AB3)[:, 0, 0] / den, 0, 1)
+            d = np.linalg.norm(p - (A + t[:, None] * AB), axis=1)
+            out[name] = float(np.min(d) - rad)
+        return out
 
     def nearest_critical(self, p):
         d = {s["name"]: v for s, v in zip(self.scene.structures, self.structure_distances(p).values()) if s.get("critical")}
@@ -401,10 +440,7 @@ class Tissue3D:
         for hand in list(self._ligation_hold):
             if hand not in tools or tools[hand].get("pos") is None:
                 self._ligation_hold.pop(hand, None)
-        t0 = time.perf_counter()
-        self.solver.step(dt, self.substeps, tips, tr, owners)
-        self._pos = None
-        self.sim_ms.append((time.perf_counter() - t0) * 1000)
+        paso_solver(self, dt, tips, tr, owners)          # sim_ms (con solape_gpu: al sincronizar)
         if self.grab:
             self._check_tear(now)
         self._smoke_step(tdt)
@@ -455,6 +491,7 @@ class Tissue3D:
         grab = self.solver.grab.to_numpy(); grab[g["idx"]] = 0; self.solver.grab.from_numpy(grab)
 
     def _check_tear(self, now):
+        sync_fisica(self)
         tc = self.cfg["tear"]
         st = self.solver.stretch.to_numpy(); st[~self.active] = 1.0
         x = self.positions()

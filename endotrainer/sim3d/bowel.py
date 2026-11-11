@@ -8,6 +8,7 @@ import time
 import numpy as np
 from .scene import _TA, _TB, _CORN
 from .xpbd import XPBDSolver
+from .fisica_perf import paso_solver, sync_fisica
 from .timers import timers_cfg, event_dt
 
 OPEN, CLOSED = "ABIERTA", "CERRADA"
@@ -144,6 +145,7 @@ class Anastomosis3D:
 
     def positions(self):
         if self._pos is None:
+            sync_fisica(self)
             self._pos = self.solver.positions()
         return self._pos
 
@@ -283,10 +285,7 @@ class Anastomosis3D:
             self.jaw[hand] = jaw
         self._thread_forces(now)
         self._knot_close()
-        t0 = time.perf_counter()
-        self.solver.step(dt, self.substeps, tips, tr, owners)
-        self._pos = None
-        self.sim_ms.append((time.perf_counter() - t0) * 1000)
+        paso_solver(self, dt, tips, tr, owners)          # sim_ms (con solape_gpu: al sincronizar)
         if now > self.banner_until:
             self.banner = None
 
