@@ -269,5 +269,202 @@ class Replay(Base):
         self.assertIsInstance(RV.compare(res, res3), dict)
 
 
+class ReviewM1(Base):
+    """M1: carpetas revisadas con lstat, subcarpeta privada por sesion e identidad del archivo tras release()."""
+    @unittest.skipUnless(POSIX, "symlinks POSIX")
+    def test_symlinked_video_dir_refused(self):
+        os.makedirs(self.base); target = os.path.join(self.tmp.name, "fuera"); os.makedirs(target)
+        os.symlink(target, os.path.join(self.base, "video"))
+        with mock.patch("builtins.print") as p:
+            rec = SessionRecorder({"record_video": True}, self.base)
+            self.assertFalse(rec.start(30))
+        self.assertIn("enlace", rec.refused); self.assertEqual(os.listdir(target), [])
+        self.assertTrue(any("NO se graba" in " ".join(map(str, c.args)) for c in p.call_args_list))
+
+    @unittest.skipUnless(POSIX, "symlinks POSIX")
+    def test_symlinked_base_dir_refused(self):
+        target = os.path.join(self.tmp.name, "fuera"); os.makedirs(target); os.symlink(target, self.base)
+        rec = SessionRecorder({"record_video": True}, self.base, verbose=False)
+        self.assertFalse(rec.start(30)); self.assertIn("enlace", rec.refused)
+
+    @unittest.skipUnless(POSIX, "permisos POSIX")
+    def test_group_writable_video_dir_refused(self):
+        vdir = os.path.join(self.base, "video"); os.makedirs(vdir); os.chmod(self.base, 0o700); os.chmod(vdir, 0o770)
+        rec = SessionRecorder({"record_video": True}, self.base, verbose=False)
+        self.assertFalse(rec.start(30)); self.assertIn("grupo", rec.refused); self.assertEqual(os.listdir(vdir), [])
+
+    @unittest.skipUnless(POSIX, "uid POSIX")
+    def test_foreign_owner_refused(self):
+        os.makedirs(os.path.join(self.base, "video"))
+        with mock.patch.object(os, "geteuid", return_value=os.geteuid() + 1):
+            rec = SessionRecorder({"record_video": True}, self.base, verbose=False)
+            self.assertFalse(rec.start(30))
+        self.assertIn("usuario", rec.refused)
+
+    def test_records_in_private_subdir_then_moves(self):
+        rec = SessionRecorder({"record_video": True, "record_overlay": True}, self.base, verbose=False)
+        self.assertTrue(rec.start(15)); vdir = os.path.join(self.base, "video")
+        tmpdir = os.path.dirname(rec.paths["raw"])
+        self.assertTrue(os.path.basename(tmpdir).startswith(R.TMP_PREFIX)); self.assertEqual(os.path.dirname(tmpdir), vdir)
+        if POSIX:
+            self.assertEqual(stat.S_IMODE(os.stat(tmpdir).st_mode), 0o700)
+        for _ in range(3):
+            rec.submit_raw(jaw_frame(40))
+        rec.stop()
+        self.assertFalse(os.path.exists(tmpdir))
+        for k, p in rec.paths.items():
+            self.assertEqual(os.path.dirname(p), vdir, k); self.assertTrue(os.path.isfile(p))
+        self.assertEqual(rec.written, 3); self.assertEqual(rec.report()["archivos_descartados"], [])
+
+    def test_replaced_file_is_discarded(self):
+        rec = SessionRecorder({"record_video": True}, self.base, verbose=False); rec.start(15)
+        raw = rec.paths["raw"]; other = raw + ".otro"
+        with open(other, "wb"):                     # otro archivo (otro inodo, mismo 0600) en lugar del de private_open
+            pass
+        os.chmod(other, 0o600); os.replace(other, raw)
+        rec.submit_raw(jaw_frame(40)); rec.stop()
+        self.assertNotIn("raw", rec.paths); self.assertIn("raw", rec.discarded)
+        self.assertTrue(any("sustituido" in e for e in rec.errors))
+        self.assertTrue(os.path.isfile(rec.paths["jsonl"]))                  # el JSONL bueno se conserva
+        self.assertFalse(any(n.endswith(".avi") for n in os.listdir(os.path.join(self.base, "video"))))
+
+    @unittest.skipUnless(POSIX, "symlinks POSIX")
+    def test_symlink_swap_is_discarded_not_moved(self):
+        rec = SessionRecorder({"record_video": True}, self.base, verbose=False); rec.start(15)
+        target = os.path.join(self.tmp.name, "otro.avi")
+        with open(target, "wb"):
+            pass
+        raw = rec.paths["raw"]; os.remove(raw); os.symlink(target, raw)
+        rec.submit_raw(jaw_frame(40)); rec.stop()
+        self.assertIn("raw", rec.discarded); self.assertTrue(any("no es un archivo normal" in e for e in rec.errors))
+        vdir = os.path.join(self.base, "video")
+        self.assertFalse(any(os.path.islink(os.path.join(vdir, n)) or n.endswith(".avi") for n in os.listdir(vdir)))
+
+    @unittest.skipUnless(POSIX, "permisos POSIX")
+    def test_mode_change_is_discarded(self):
+        rec = SessionRecorder({"record_video": True}, self.base, verbose=False); rec.start(15)
+        os.chmod(rec.paths["raw"], 0o644)
+        rec.submit_raw(jaw_frame(40)); rec.stop()
+        self.assertIn("raw", rec.discarded); self.assertTrue(any("0600" in e for e in rec.errors))
+
+    def test_finalize_never_overwrites(self):
+        with mock.patch.object(R, "datetime") as dt:
+            dt.now.return_value.strftime.return_value = "20261111_013000"
+            rec = SessionRecorder({"record_video": True}, self.base, verbose=False); rec.start(15)
+        dst = os.path.join(self.base, "video", "20261111_013000.avi")
+        with open(dst, "wb") as f:                  # aparece un archivo con el nombre final durante la grabacion
+            f.write(b"previo")
+        rec.submit_raw(jaw_frame(40)); rec.stop()
+        with open(dst, "rb") as f:
+            self.assertEqual(f.read(), b"previo")
+        self.assertTrue(rec.stem.startswith("20261111_013000_")); self.assertTrue(os.path.isfile(rec.paths["raw"]))
+
+    def test_stale_tmp_dirs_pruned_by_age(self):
+        vdir = os.path.join(self.base, "video"); os.makedirs(vdir, mode=0o700); now = time.time()
+        old = os.path.join(vdir, R.TMP_PREFIX + "viejo"); os.makedirs(old, mode=0o700)
+        fresh = os.path.join(vdir, R.TMP_PREFIX + "nuevo"); os.makedirs(fresh, mode=0o700)
+        for d, age in ((old, 30), (fresh, 1)):
+            p = os.path.join(d, "20261001_100000.avi")
+            with open(p, "wb") as f:
+                f.write(b"x")
+            for q in (p, d):
+                os.utime(q, (now - age * 86400, now - age * 86400))
+        self.assertEqual(R.prune_stale_tmp(vdir, 14, now=now), [R.TMP_PREFIX + "viejo"])
+        self.assertFalse(os.path.exists(old)); self.assertTrue(os.path.exists(fresh))
+
+
+class ReviewM2(Base):
+    def test_stop_keeps_just_recorded_session_over_limit(self):
+        vdir = os.path.join(self.base, "video"); os.makedirs(vdir, mode=0o700); now = time.time()
+        Retention._mk(self, vdir, "20261001_100000", 1000, 1, now)
+        rec = self.record(5, max_total_gb=1e-9)                  # todo supera el limite
+        self.assertIn("20261001_100000", rec.deleted)           # la vieja si se borra
+        self.assertNotIn(rec.stem, rec.deleted)
+        for p in rec.paths.values():
+            self.assertTrue(os.path.isfile(p), p)
+        cap = cv2.VideoCapture(rec.paths["raw"]); k = 0
+        while cap.read()[0]:
+            k += 1
+        self.assertEqual(k, 5)
+
+
+class ReviewB1(Base):
+    def test_secure_mode_mid_session_stops_cleanly(self):
+        rec = SessionRecorder({"record_video": True}, self.base, verbose=False); rec.start(15)
+        for i in range(3):
+            rec.log_frame({"i": rec.submit_raw(jaw_frame(40)), "t": i})
+        set_secure_mode(True)
+        with mock.patch("builtins.print") as p:
+            rec.verbose = True
+            self.assertIsNone(rec.submit_raw(jaw_frame(40)))
+        self.assertFalse(rec.active); self.assertIn("login", rec.refused)
+        self.assertTrue(any("detenida" in " ".join(map(str, c.args)) for c in p.call_args_list))
+        rec.log_frame({"i": 99}); rec.verbose = False; rec.stop()
+        self.assertEqual(rec.written, 3); self.assertEqual(len(_read(rec.paths["jsonl"]).splitlines()), 3)
+        self.assertEqual(rec.report()["negada"], rec.refused)
+
+    def test_env_secure_mid_session_via_log_frame(self):
+        rec = SessionRecorder({"record_video": True}, self.base, verbose=False); rec.start(15)
+        rec.submit_raw(jaw_frame(40))
+        with mock.patch.dict(os.environ, {R.SECURE_ENV: "1"}):
+            rec.log_frame({"i": 0})
+            self.assertFalse(rec.active)
+        rec.stop()
+        self.assertEqual(_read(rec.paths["jsonl"]), ""); self.assertIn("login", rec.refused)
+
+
+class ReviewB3(Base):
+    def test_stuck_writer_handles_not_closed_underneath(self):
+        rec = SessionRecorder({"record_video": True}, self.base, verbose=False); rec.start(15)
+        rec.join_timeout = 0.2; gate = threading.Event(); real = rec._open_writer
+        sess = rec._sess
+        with mock.patch.object(rec, "_open_writer", side_effect=lambda *a: (gate.wait(10), real(*a))[1]):
+            rec.submit_raw(jaw_frame(40)); rec.log_frame({"i": 0})
+            time.sleep(0.1)
+            rec.stop()
+            self.assertTrue(rec._thr.is_alive())
+            self.assertTrue(any("no termino" in e for e in rec.errors))
+            self.assertFalse(sess.jsonl.closed)                  # stop() no lo cerro por debajo
+            self.assertTrue(os.path.isdir(sess.tmpdir))
+            gate.set()
+            self.assertTrue(sess.finished.wait(10))
+        self.assertTrue(sess.jsonl.closed); self.assertFalse(os.path.exists(sess.tmpdir))
+        self.assertEqual(rec.written, 1); self.assertTrue(os.path.isfile(rec.paths["raw"]))
+
+
+class ReviewOptional(Base):
+    def test_queue_byte_cap(self):
+        self.assertAlmostEqual(R.DEFAULTS["queue_max_mb"] * 1024 ** 2, 64 * 1920 * 1080 * 3, delta=1024 ** 2 * 0.1)
+        f = jaw_frame(40); mb = 2.5 * f.nbytes / 1024 ** 2               # caben 2 frames por bytes (la cuenta da 64)
+        rec = SessionRecorder({"record_video": True, "queue_max_mb": mb}, self.base, verbose=False); rec.start(30)
+        gate = threading.Event(); real = rec._q.get
+        with mock.patch.object(rec._q, "get", side_effect=lambda *a, **k: (gate.wait(), real(*a, **k))[1]):
+            for _ in range(10):
+                rec.submit_raw(f)
+            self.assertLessEqual(rec._qbytes, mb * 1024 ** 2)
+            self.assertGreaterEqual(rec.dropped, 7)
+            gate.set()
+        rec.stop()
+        self.assertEqual(rec.written + rec.dropped, 10); self.assertEqual(rec._qbytes, 0)
+
+    def test_secure_env_fails_closed(self):
+        for v in ("1", "true", "TRUE", "yes", "2", "abc", "enabled", "si"):
+            with mock.patch.dict(os.environ, {R.SECURE_ENV: v}):
+                self.assertTrue(secure_mode_active(), v)
+        for v in ("", "0", "false", "False", " FALSE ", " 0 "):
+            with mock.patch.dict(os.environ, {R.SECURE_ENV: v}):
+                self.assertFalse(secure_mode_active(), v)
+
+    def test_single_sessions_dir_source(self):
+        from types import SimpleNamespace
+        from endotrainer.sim3d import app3d
+        self.assertEqual(R.sessions_dir(None), "sessions"); self.assertEqual(R.sessions_dir({"sessions_dir": "x"}), "x")
+        d = os.path.join(self.tmp.name, "mis_sesiones")
+        sim = SimpleNamespace(report=lambda: {}, recorder=None, sessions_dir=d)
+        with mock.patch("builtins.print"):
+            app3d.save_report(sim)
+        self.assertTrue(any(n.startswith("sesion3d_") for n in os.listdir(d)))
+
+
 if __name__ == "__main__":
     unittest.main()

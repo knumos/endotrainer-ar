@@ -4,10 +4,38 @@ Existing directories and unrelated files are never chmod'ed recursively.
 """
 from contextlib import contextmanager
 import os
+import stat
 
 
 def private_dir(path):
     os.makedirs(path, mode=0o700, exist_ok=True)
+
+
+_REPARSE = 0x400      # FILE_ATTRIBUTE_REPARSE_POINT (symlink o junction en Windows)
+
+
+def check_private_dir(path):
+    """Comprueba una carpeta YA existente sin seguir enlaces (private_dir usa exist_ok y no la revisa).
+    Devuelve None si es apta para resultados privados, o el motivo (texto sin rutas) si no.
+    - Todas las plataformas: os.lstat; no puede ser symlink ni (Windows) junction/reparse point y debe ser carpeta.
+    - POSIX: dueno = usuario efectivo y sin escritura de grupo/otros (nadie mas puede renombrar ni sustituir entradas).
+    - Windows: no hay uid ni bits POSIX utiles; protege la ACL heredada de la carpeta del perfil del usuario
+      (p. ej. C:\\Users\\<usuario>\\...), que por defecto solo da acceso al usuario, SYSTEM y Administradores.
+    """
+    try:
+        st = os.lstat(path)
+    except OSError as e:
+        return f"no se puede revisar la carpeta ({type(e).__name__})"
+    if stat.S_ISLNK(st.st_mode) or getattr(st, "st_file_attributes", 0) & _REPARSE:
+        return "la carpeta es un enlace simbolico"
+    if not stat.S_ISDIR(st.st_mode):
+        return "no es una carpeta"
+    if os.name == "posix":
+        if st.st_uid != os.geteuid():
+            return "la carpeta no es del usuario actual"
+        if st.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+            return "la carpeta tiene escritura de grupo u otros"
+    return None
 
 
 @contextmanager

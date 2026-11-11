@@ -88,6 +88,7 @@ session:
   # max_total_gb: 5       # retencion: se borran las grabaciones mas viejas por encima de 5 GB en total...
   # max_age_days: 14      # ... y las de mas de 14 dias
   # queue_frames: 64      # cola del escritor; si se llena se descartan frames (contador) en vez de frenar el bucle
+  # queue_max_mb: 380     # ademas, tope de memoria de la cola (~64 frames 1080p); por encima se descartan frames
 
 # 1.3.26 (opcional): temporizadores de EVENTOS en tiempo real (ligadura, conflicto del puerto unico, aguja y nudo, humo).
 # No cambia el dt del solver XPBD. Sin esta seccion: tiempo_real true, max_frame_s 0.15, ligadura_hueco_max_s 0.3 (APROXIMADOS).

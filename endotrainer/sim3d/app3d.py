@@ -1236,14 +1236,15 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
     except cv2.error:
         print("[error] OpenCV sin ventana (headless). Instala opencv-contrib-python (no -headless)."); return
     from endotrainer.core.storage import private_dir, private_png
-    private_dir("sessions"); private_dir("screenshots")
+    from endotrainer.core.recorder import SessionRecorder, frame_record, sessions_dir
+    sdir = sessions_dir(local_cfg)      # una sola fuente: informes, progreso.csv y grabaciones (sdir/video)
+    private_dir(sdir); private_dir("screenshots")
     clock = ScoringClock(); last_out = None
-    from endotrainer.core.recorder import SessionRecorder, frame_record
     import atexit
-    rec = SessionRecorder(local_cfg.get("session"), local_cfg.get("sessions_dir", "sessions"))   # OFF por defecto
+    rec = SessionRecorder(local_cfg.get("session"), sdir)   # OFF por defecto
     if rec.start(cam.fps_reported or cc.get("fps", 30)):
         cam.on_frame = rec.submit_raw; atexit.register(rec.stop)
-    sim.recorder = rec; ev_n = 0
+    sim.recorder = rec; sim.sessions_dir = sdir; ev_n = 0
     sim.loop_ms = {"camara_lectura": deque(maxlen=600), "frame_3d": deque(maxlen=600), "pantalla": deque(maxlen=600)}
     while True:
         q0 = time.perf_counter()
@@ -1310,9 +1311,11 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
     cv2.destroyAllWindows()
 
 
-def save_report(sim, out_dir="sessions"):
-    """JSON completo + fila en sessions/progreso.csv. Devuelve el resumen pedagogico (o None si falla)."""
+def save_report(sim, out_dir=None):
+    """JSON completo + fila en <sessions_dir>/progreso.csv. Devuelve el resumen pedagogico (o None si falla).
+    Sin out_dir usa la misma carpeta que la grabacion (sim.sessions_dir, de recorder.sessions_dir(config))."""
     from endotrainer.core.storage import private_dir, private_open
+    out_dir = out_dir or getattr(sim, "sessions_dir", None) or "sessions"
     private_dir(out_dir)
     rep = sim.report()
     if getattr(sim, "recorder", None) is not None and sim.recorder.enabled:

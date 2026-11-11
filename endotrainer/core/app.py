@@ -375,7 +375,8 @@ def run(cfg, camera_index=None, test=False):
                  cc.get("max_failures", 15), cc.get("reopen_interval_s", 2.0), fourcc=cc.get("fourcc", "MJPG"))
     st = State(cfg)
     shots = cfg.get("screenshots_dir", "screenshots"); private_dir(shots)
-    sessions = cfg.get("sessions_dir", "sessions")
+    from endotrainer.core.recorder import sessions_dir
+    sessions = sessions_dir(cfg)          # misma fuente que la grabacion (sessions_dir/video)
     fps, last = 0.0, time.time()
     raw_holder = {}
 
