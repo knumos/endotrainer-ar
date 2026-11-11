@@ -6125,6 +6125,7 @@
         0.054
        ],
        "lado": "craneal",
+       "recortar": true,
        "margen_m": 0.0
       }
      },
@@ -6152,6 +6153,7 @@
         0.054
        ],
        "lado": "craneal",
+       "recortar": true,
        "margen_m": 0.0
       }
      },
@@ -6179,6 +6181,7 @@
         0.054
        ],
        "lado": "craneal",
+       "recortar": true,
        "margen_m": 0.0
       }
      }
@@ -6219,6 +6222,7 @@
         0.054
        ],
        "lado": "caudal",
+       "recortar": true,
        "margen_m": 0.005
       }
      }

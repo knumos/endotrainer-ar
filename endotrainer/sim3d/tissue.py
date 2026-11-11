@@ -21,7 +21,10 @@ def _line_side(c, ln):
     """Máscara de los centroides al lado `craneal` (y menor) o `caudal` (y mayor) de la recta a-b en el plano (x, y),
     con un margen opcional en y (m). Sirve, p. ej., para la línea R4U (surco de Rouvière - base del S4)."""
     (ax, ay), (bx, by) = ln["a"], ln["b"]
-    yl = ay + (c[:, 0] - ax) * (by - ay) / (bx - ax)
+    x = c[:, 0]
+    if ln.get("recortar"):      # EndoPhys 11/11: fuera de [a, b] la frontera sigue en horizontal (y del extremo), no la recta prolongada
+        x = np.clip(x, min(ax, bx), max(ax, bx))
+    yl = ay + (x - ax) * (by - ay) / (bx - ax)
     m = float(ln.get("margen_m", 0.0))
     return c[:, 1] <= yl - m if ln.get("lado", "craneal") == "craneal" else c[:, 1] >= yl + m
 _FACES = [(1, 2, 3), (0, 3, 2), (0, 1, 3), (0, 2, 1)]   # caras exteriores (tet orientado det>0)

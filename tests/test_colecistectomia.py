@@ -186,11 +186,22 @@ class TestColAnatomia(unittest.TestCase):
         rha_top = max(p[2] for p in st[RHA]["pts"] if p[0] >= zs[1]["min"][0] - 0.003) + st[RHA]["radius"]   # tramo bajo el triángulo
         self.assertGreaterEqual(zs[1]["min"][2] - rha_top, 0.0025)                       # cara posterior por encima de la A. hepática dcha.
         lo = zs[2]; pla_top = max(p[2] for p in st[PLA]["pts"]) + st[PLA]["radius"]
-        self.assertGreaterEqual(lo["min"][2] - pla_top, 0.002)                           # sin entrar en el lecho hepático
+        self.assertGreaterEqual(lo["min"][2] - pla_top, 0.003 - 1e-9)                   # sin entrar en el lecho hepático ni en su difusión térmica (EndoPhys)
         from endotrainer.sim3d.scene import fat_top
         c = _cfg(); h = np.asarray(st[GBH]["pts"])
         self.assertLess(lo["max"][2], float(fat_top(h[:, 0], h[:, 1], c).min()) - st[GBH]["radius"] + 0.0015)
         self.assertEqual(r["cvs_gate"]["min_pct"], 90)                                    # umbral actual (Oswaldo)
+
+    def test_r4u_line_clipped_beyond_rouviere(self):
+        """EndoPhys 11/11: la línea R4U termina en el surco de Rouvière; prolongada como recta infinita dejaba la grasa
+        lateral junto al duodeno (x > 0,075, y 0,054-0,073) del lado 'craneal' (sin aviso de grasa a preservar)."""
+        from endotrainer.sim3d.tissue import _line_side
+        r = _raw(); q = np.array([[0.095, 0.060, 0.01], [0.040, 0.020, 0.01]])
+        for z in r["mobilization"] + [k for k in r["keep_fat"] if k.get("linea")]:
+            self.assertTrue(z["linea"].get("recortar"), z["label"])
+        ln = r["keep_fat"][1]["linea"]
+        self.assertEqual(_line_side(q, ln).tolist(), [True, False])                      # junto al duodeno: caudal (a preservar)
+        self.assertEqual(_line_side(q, dict(ln, recortar=False)).tolist(), [False, False])   # antes: no
 
     def test_keep_fat_g7(self):
         r = _raw(); st = _st(); k = r["keep_fat"]
@@ -426,6 +437,7 @@ class TestColMotor(unittest.TestCase):
         t = self._t()
         for i, s in enumerate([x for x in t.scene.structures if x["critical"]]):
             b = t.invasions
+            t._alerts("izquierda", np.array([0.05, 0.035, 0.05]), 1 + 3 * i)        # sale de la zona crítica entre una y otra (alertas_por_mano: episodio)
             t._alerts("izquierda", np.asarray(s["pts"][1 if len(s["pts"]) > 2 else 0]), 2 + 3 * i)
             self.assertGreater(t.invasions, b, s["name"])
 
@@ -480,6 +492,44 @@ class TestColMotor(unittest.TestCase):
         self.assertIn("4b_ligadura", calls)
         self.assertEqual(t.vasos_ligados, {}); self.assertGreaterEqual(t.cvs_blocked, 1)   # la demo choca con la compuerta CVS
         self.assertTrue(np.isfinite(t.positions()).all())
+
+    def test_alertas_por_mano_cruce_estrecho(self):
+        """EndoPhys 11/11: en el cruce colédoco/A. hepática dcha. (+0,9 mm) una punta quieta con ruido de tracking de 0,3 mm
+        alterna la crítica más cercana; sin `alertas_por_mano` contaba 2 invasiones y 2 avisos térmicos/s."""
+        import copy
+        q = np.array([0.0206, 0.01632, 0.00425])                                            # equidistante (p1_cruce.py)
+        for per_hand, n_inv, n_th in ((True, 1, 3), (False, 2, 6)):
+            c = copy.deepcopy(app3d.proc_cfg(PROC)); c["alertas_por_mano"] = per_hand
+            t = Tissue3D(c, "test"); nv = len(t.scene.X); t.surface = lambda: np.arange(nv)[:, None]
+            d = t.structure_distances(q); self.assertLess(d[CBD], 0.002); self.assertLess(d[RHA], 0.002)
+            rng = np.random.default_rng(3); now = 0.0
+            for _ in range(90):                                                            # 3 s a 30 fps
+                now += 1 / 30; p = q + rng.normal(0, 0.0003, 3); t._last_clear.clear()
+                t._clear_and_energy("izquierda", p, OPEN, True, now, 1 / 30); t._alerts("izquierda", p, now)
+            self.assertEqual(t.invasions, n_inv, per_hand); self.assertEqual(t.thermal, n_th, per_hand)
+            if per_hand:
+                ev = [e for e in t.events if e["tipo"] == "invasion_zona_critica"][0]
+                self.assertEqual(set(ev["estructuras"]), {CBD, RHA})
+        self.assertTrue(_raw()["alertas_por_mano"])
+        for proc in ("hemicolectomia_der", "apendicectomia", "resection_anterior_baja", "gastrectomia_distal"):
+            self.assertNotIn("alertas_por_mano", app3d.proc_cfg(proc), proc)            # otros modos: por estructura (igual que antes)
+
+    def test_cvs_zones_safe_all_presets(self):
+        """EndoPhys 11/11: ningún tet de zona CVS (incluido el respaldo de mallas gruesas) a < 3 mm de una crítica, y el
+        cirujano ideal llega a la CVS con energía sin invasiones ni avisos térmicos también en el preset test."""
+        from endotrainer.sim3d.scene import poly_dist
+        for pr in ("test", "baja"):
+            t = self._t(pr); crit = [s for s in t.scene.structures if s["critical"]]
+            for lab, m, _, _ in t.mob_zones:
+                d = np.min([poly_dist(t.cent0[m], s["pts"]) - s["radius"] for s in crit], 0)
+                self.assertGreaterEqual(float(d.min()), t.cfg["clear"]["thermal_spread_m"], (pr, lab))
+            z = t.mobilization_tets
+            for _ in range(6):
+                idx = np.nonzero(z & t.active)[0]
+                for i in idx[np.argsort(-t.cent0[idx, 2])]:
+                    if t.active[i]:
+                        t.t += 0.06; t._clear_and_energy("izquierda", t.cent0[i], OPEN, True, t.t, 0.06); t._alerts("izquierda", t.cent0[i], t.t)
+            self.assertTrue(t.cvs_ok(), pr); self.assertEqual((t.invasions, t.thermal, t.keep_fat_hits), (0, 0, 0), pr)
 
     def test_stable_presets(self):
         from endotrainer.sim3d.scene import Scene
