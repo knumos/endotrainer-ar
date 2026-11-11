@@ -192,6 +192,7 @@ class TestColAnatomia(unittest.TestCase):
         self.assertLess(lo["max"][2], float(fat_top(h[:, 0], h[:, 1], c).min()) - st[GBH]["radius"] + 0.0015)
         self.assertEqual(r["cvs_gate"]["min_pct"], 90)                                    # umbral actual (Oswaldo)
 
+    @unittest.skipUnless(HAVE, "taichi no disponible")                                    # importa tissue (taichi)
     def test_r4u_line_clipped_beyond_rouviere(self):
         """EndoPhys 11/11: la línea R4U termina en el surco de Rouvière; prolongada como recta infinita dejaba la grasa
         lateral junto al duodeno (x > 0,075, y 0,054-0,073) del lado 'craneal' (sin aviso de grasa a preservar)."""
