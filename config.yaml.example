@@ -70,3 +70,9 @@ sessions_dir: sessions
 # true autoriza expresamente un PNG automatico. Tecla e: JSON + PNG manual.
 session:
   save_image_on_exit: false
+
+# 1.3.26 (opcional): temporizadores de EVENTOS en tiempo real (ligadura, conflicto del puerto unico, aguja y nudo, humo).
+# No cambia el dt del solver XPBD. Sin esta seccion: tiempo_real true, max_frame_s 0.15, ligadura_hueco_max_s 0.3 (APROXIMADOS).
+# tiempo_real: false = temporizadores de 1.3.24 (1/60 s por frame: a 10 fps la ligadura tardaba 1,7 s y a <= 8 fps nunca).
+# sim3d_gpu:
+#   timers: {tiempo_real: true, max_frame_s: 0.15, ligadura_hueco_max_s: 0.3}

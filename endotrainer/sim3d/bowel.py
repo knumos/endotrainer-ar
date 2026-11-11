@@ -8,6 +8,7 @@ import time
 import numpy as np
 from .scene import _TA, _TB, _CORN
 from .xpbd import XPBDSolver
+from .timers import timers_cfg, event_dt
 
 OPEN, CLOSED = "ABIERTA", "CERRADA"
 _FACES = [(1, 2, 3), (0, 3, 2), (0, 1, 3), (0, 2, 1)]
@@ -104,7 +105,7 @@ class Anastomosis3D:
     procedure = "anastomosis"; procedural = 0.0
 
     def __init__(self, cfg, preset="media"):
-        self.cfg = cfg; self.a = cfg["anastomosis"]
+        self.cfg = cfg; self.a = cfg["anastomosis"]; self.timers = timers_cfg(cfg)
         t0 = time.perf_counter()
         self.scene = TubeScene(cfg, preset)
         self.solver = XPBDSolver(self.scene, {**cfg, "gravity": cfg["gravity"] * self.a["gravity_scale"]})
@@ -139,7 +140,7 @@ class Anastomosis3D:
         self.needle_tip = None; self.needle_free = None    # extremo libre del hilo (aguja)
         self.cheese = 0; self.back_wall = 0; self.shallow = 0; self.wrong_side = 0
         self.grasps = 0; self.pulling = {}; self.thread_broken = False; self.pull_max = 0.0; self.pull_plane = None
-        self.knot = None; self._dt = 1 / 60
+        self.knot = None; self._dt = 1 / 60; self._t_last = None
 
     def positions(self):
         if self._pos is None:
@@ -238,7 +239,8 @@ class Anastomosis3D:
         return sorted(out, key=lambda o: o[0])
 
     def step(self, dt, tools, now=None):
-        now = self.t + dt if now is None else now; self.t = now; self._dt = dt
+        now = self.t + dt if now is None else now; self.t = now
+        dt_ev = event_dt(self.timers, dt, now, self._t_last); self._t_last = now; self._dt = dt_ev   # aguja y nudo
         a = self.a
         tips = [None, None]; tr = [0.0, 0.0]; owners = [None, None]
         for h, (hand, tl) in self._slots(tools):
@@ -259,7 +261,7 @@ class Anastomosis3D:
                     self._banner(f"Porta: clava la aguja en {a.get('entry_surface', 'la serosa')} a 3-5 mm del borde", now, 1.0)
             if self.cur is not None and self.cur["hand"] == hand:
                 if jaw == CLOSED:
-                    self.cur["depth"] = min(a["max_depth_m"], self.cur["depth"] + a["drive_mps"] * dt)
+                    self.cur["depth"] = min(a["max_depth_m"], self.cur["depth"] + a["drive_mps"] * dt_ev)
                     self.needle_tip = self.cur["entry"] - self.cur["n"] * self.cur["depth"]
                     if self.cur["depth"] > self.scene.wall + a["back_wall_m"] and not self.cur.get("bw"):
                         self.cur["bw"] = True; self.back_wall += 1

@@ -5,6 +5,7 @@ import time
 import numpy as np
 from .scene import Scene, poly_dist
 from .xpbd import XPBDSolver
+from .timers import timers_cfg, event_dt, LEGACY_LIGATION_CAP_S, LEGACY_LIGATION_GAP_S
 
 OPEN, CLOSED = "ABIERTA", "CERRADA"
 _FACES = [(1, 2, 3), (0, 3, 2), (0, 1, 3), (0, 2, 1)]   # caras exteriores (tet orientado det>0)
@@ -12,7 +13,7 @@ _FACES = [(1, 2, 3), (0, 3, 2), (0, 1, 3), (0, 2, 1)]   # caras exteriores (tet 
 
 class Tissue3D:
     def __init__(self, cfg, preset="media", substeps=None):
-        self.cfg = cfg
+        self.cfg = cfg; self.timers = timers_cfg(cfg)
         t0 = time.perf_counter()
         self.scene = Scene(cfg, preset)
         self.solver = XPBDSolver(self.scene, cfg)
@@ -52,7 +53,7 @@ class Tissue3D:
         self.grasps, self.tears, self.tears_critical, self.thermal, self.contacts = 0, 0, 0, 0, 0
         self.max_stretch, self.cleared_fat, self.cautery_s = 1.0, 0, 0.0
         self.alert_levels, self.invasions, self._inside, self._last_alert = {}, 0, set(), {}
-        self._last_clear = {}; self.t = 0.0; self.sim_ms = []
+        self._last_clear = {}; self.t = 0.0; self.sim_ms = []; self._t_last = None
         self.exposed_at = {}
         self.vasos_ligados = {}; self._ligation_hold = {}
         ex = self.cfg.get("excision")
@@ -158,6 +159,7 @@ class Tissue3D:
         """tools: {mano: {"pos": xyz punta (m) o None, "jaw": ABIERTA|CERRADA|None, "cautery": bool}}"""
         now = self.t + dt if now is None else now
         self.t = now
+        tdt = event_dt(self.timers, dt, now, self._t_last); self._t_last = now   # temporizadores de eventos (no el solver)
         cfg = self.cfg; gc = cfg["grasp"]
         x = self.positions()
         tips = [None, None]; tr = [0.0, 0.0]; owners = [None, None]
@@ -175,7 +177,7 @@ class Tissue3D:
                     tips[h] = p + np.array([0, 0, gc["lift_m"] * a]) - g["anchor"] + g["center"]
                 else:
                     tips[h] = p; tr[h] = 0.0012   # la punta empuja el tejido (radio de mordaza)
-                self._ligate(hand, p, bool(tl.get("cautery")), now, dt)
+                self._ligate(hand, p, bool(tl.get("cautery")), now, tdt)
                 self._clear_and_energy(hand, p, jaw, bool(tl.get("cautery")), now, dt)
                 self._alerts(hand, p, now)
             elif hand in self.grab:
@@ -195,7 +197,7 @@ class Tissue3D:
         self.sim_ms.append((time.perf_counter() - t0) * 1000)
         if self.grab:
             self._check_tear(now)
-        self._smoke_step(dt)
+        self._smoke_step(tdt)
         self._exposure(now)
         if now > self.banner_until:
             self.banner = None
@@ -286,9 +288,20 @@ class Tissue3D:
         prev = self._ligation_hold.pop(hand, None)
         if target is None:
             return
-        held = min(max(float(dt), 0.0), 1 / 30)  # un frame largo nunca completa la ligadura
-        if prev and prev[0] == target and 0 < now - prev[2] <= 0.12:
-            held += prev[1]
+        tc = getattr(self, "timers", None) or timers_cfg(self.cfg)
+        if tc["tiempo_real"]:
+            # 1.3.26: cuenta el tiempo REAL observado con energia sobre el pediculo, entre el primer y el ultimo paso con
+            # contacto: cada paso consecutivo suma (now - paso anterior) con tope max_frame_s; el primer paso suma 0.
+            # Reinicia: un paso sin energia/contacto o sin punta (prev ya no existe) o un hueco > ligadura_hueco_max_s.
+            gap = now - prev[2] if prev else None
+            if prev and prev[0] == target and 0 < gap <= float(tc["ligadura_hueco_max_s"]):
+                held = prev[1] + min(gap, float(tc["max_frame_s"]))
+            else:
+                held = 0.0
+        else:                   # 1.3.24 identico
+            held = min(max(float(dt), 0.0), LEGACY_LIGATION_CAP_S)  # un frame largo nunca completa la ligadura
+            if prev and prev[0] == target and 0 < now - prev[2] <= LEGACY_LIGATION_GAP_S:
+                held += prev[1]
         if held >= 0.3 - 1e-9:
             self.vasos_ligados[target] = round(now, 2)
             self._event("vaso_ligado", now, estructura=target)

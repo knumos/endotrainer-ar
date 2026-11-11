@@ -227,6 +227,11 @@ def adapt_floor(nominal, min_substeps, frac=ADAPT_MIN_FRAC):
 class Sim3D:
     def __init__(self, w=1280, h=720, preset="auto", backend_name=None, local_cfg=None, calib=None, verbose=True, procedure="pelvis"):
         self.c = proc_cfg(procedure); local_cfg = local_cfg or {}
+        lt = (local_cfg.get("sim3d_gpu") or {}).get("timers")      # config.yaml: sim3d_gpu.timers (anula el JSON)
+        if lt:
+            self.c["timers"] = {**(self.c.get("timers") or {}), **lt}
+        from .timers import timers_cfg
+        self.timers = timers_cfg(self.c); self._t_frame_last = None
         self.active = backend.init([backend_name] if backend_name else self.c["backend_order"], verbose=verbose)
         from .tissue import Tissue3D
         from .render_gl import LapRenderer
@@ -589,8 +594,10 @@ class Sim3D:
             # marcador perdido (tras el tope de oclusion): soltar, nunca pegado (solo para la fisica; no se dibuja)
             step_tools = {**tools, **{h: {"pos": None, "jaw": None, "cautery": False} for h in self.tissue.grab if h not in tools}}
         dt = 1.0 / 60.0
+        from .timers import event_dt
+        tdt = event_dt(self.timers, dt, now, self._t_frame_last); self._t_frame_last = now   # solo temporizadores
         if self.port:
-            self._port_collide(tools, dt, now)
+            self._port_collide(tools, tdt, now)
         self.tissue.step(dt, step_tools, now - self.t_start)
         self._adapt()
         self._stage("tejido_paso")
@@ -1226,7 +1233,7 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
         elif kc == ord('b'): sim.step_hint(-1)
         elif kc == ord('r'):
             if getattr(sim.tissue, "t", 0) > 10: save_report(sim)      # cada intento queda en progreso.csv
-            sim.tissue.reset(); sim.t_start = None; sim.hint_i = 0
+            sim.tissue.reset(); sim.t_start = None; sim.hint_i = 0; sim._t_frame_last = None
             sim.port_hits = 0; sim.port_conflict_s = 0.0; sim._port_in = False; sim._port_last_hit = -1e9; sim.port_min_mm = None
             sim.frame_ms.clear(); sim.render_ms.clear(); sim._track_frames = 0; sim._track_hits = {}; sim.stage_ms.clear(); sim._mouse_frames = 0; sim._jaw_diag = {}
             if sim.grasp is not None: sim.grasp.reset()
