@@ -95,3 +95,9 @@ session:
 # tiempo_real: false = temporizadores de 1.3.24 (1/60 s por frame: a 10 fps la ligadura tardaba 1,7 s y a <= 8 fps nunca).
 # sim3d_gpu:
 #   timers: {tiempo_real: true, max_frame_s: 0.15, ligadura_hueco_max_s: 0.3}
+
+# Opcion D (mejoras visuales del render, en pruebas; F0 = solo medida). Todo off por defecto: imagen identica a 1.3.29.
+# CLI: --render-d off|auto|on (interruptor maestro; off gana) y --gl-timers (tiempos por pasada: informe, tecla g y
+# informes/render_pasadas_*.csv). Cada efecto: off | auto (segun la GPU que dibuja) | on (forzado).
+# sim3d_gpu:
+#   render_d: {modo: por_efecto, gl_timers: false, instr_cache: off}

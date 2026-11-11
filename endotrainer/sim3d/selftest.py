@@ -104,6 +104,11 @@ def run(procs=None, frames=40, cameras=True, out_dir="informes", measure=True, l
                 rep["preset_elegido"] = best; p(f"  => preset '{best}' guardado en {app3d.PRESET_CACHE}")
             except Exception as e:      # noqa
                 fail("medida de preset", repr(e))
+            try:                        # opcion D: seccion render_d de preset_medido.json (no cambia el preset)
+                sec = app3d.measure_render_d(active, rep.get("preset_elegido") or "media", "pelvis", log=p)
+                rep["render_d"] = sec; p(f"  render D: tier {sec['tier']} · presupuesto {sec['presupuesto_ms']} ms/frame")
+            except Exception as e:      # noqa  (nunca hace fallar el autodiagnostico)
+                p("  render D: medida omitida", repr(e)[:200])
     p("RESULTADO:", "TODO CORRECTO" if rep["ok"] else f"{len(rep['fallos'])} FALLO(S) - envia este informe")
     stem = os.path.join(out_dir, datetime.now().strftime("autotest_%Y%m%d_%H%M%S"))
     with open(stem + ".txt", "w", encoding="utf-8") as f:

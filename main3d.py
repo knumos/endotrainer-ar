@@ -30,12 +30,22 @@ ap.add_argument("--selftest", action="store_true", help="autodiagnostico complet
 ap.add_argument("--setup", action="store_true", help="asistente de primer uso: camara, colores, hoja ArUco")
 ap.add_argument("--no-fallback", action="store_true", help="no pasar a la version 2D si el 3D falla")
 ap.add_argument("--niveles", action="store_true", help="muestra la jerarquia de procedimientos N0-N4 (recomienda, no bloquea)")
+ap.add_argument("--render-d", choices=["off", "auto", "on"], help="opcion D (mejoras visuales): interruptor maestro; off gana sobre config.yaml")
+ap.add_argument("--gl-timers", action="store_true", help="timers GL por pasada + desglose CPU del render (informe, tecla g, CSV)")
 a = ap.parse_args()
 if a.niveles:
     from endotrainer.sim3d.niveles import format_levels
     print("\n".join(format_levels())); sys.exit(0)
 from endotrainer.localcfg import load_config   # noqa: E402  (crea config.yaml desde la plantilla si falta)
 cfg = load_config(a.config)
+if a.render_d or a.gl_timers:          # opcion D: la CLI se aplica sobre sim3d_gpu.render_d de config.yaml
+    _sg = cfg["sim3d_gpu"] = dict(cfg.get("sim3d_gpu") or {})
+    _rd = _sg["render_d"] = dict(_sg.get("render_d") or {})
+    if a.render_d:
+        _rd["modo"] = a.render_d
+    if a.gl_timers:
+        _rd["gl_timers"] = True
+_rd_local = {"sim3d_gpu": {"render_d": cfg["sim3d_gpu"]["render_d"]}} if (a.render_d or a.gl_timers) else None
 
 
 def fallback_2d(err):
@@ -72,7 +82,7 @@ if a.check or a.selftest:
     rep = selftest.run(frames=20 if a.check else 60, cameras=True, procs=None if a.selftest else ["pelvis"])
     sys.exit(0 if rep["ok"] else 1)
 if a.bench:
-    print(json.dumps(app3d.bench(a.preset, a.backend, procedure=a.proc), indent=1)); sys.exit(0)
+    print(json.dumps(app3d.bench(a.preset, a.backend, procedure=a.proc, local_cfg=_rd_local), indent=1)); sys.exit(0)
 if a.demo:
     key = app3d.report_key(a.proc)
     if key == "anastomosis_3d":

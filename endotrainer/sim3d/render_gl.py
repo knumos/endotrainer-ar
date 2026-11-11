@@ -174,6 +174,21 @@ class LapRenderer:
         self.ctx = create_context()
         ctx = self.ctx
         self.info = ctx.info.get("GL_RENDERER", "?")
+        # opcion D, F0 (render_d.py): flags (todo off por defecto), tier de la GPU que DIBUJA y timers GL por pasada.
+        # Con todo off: sin queries ni GLSL nuevos y la misma secuencia GL que v1.3.29 (imagen identica byte a byte).
+        from .render_d import render_d_cfg, render_tier, GLTimers, any_on, resolve_effects, read_medido, clave_gl
+        self.gl_vendor = ctx.info.get("GL_VENDOR", "?"); self.gl_version = ctx.info.get("GL_VERSION", "?")
+        self.tier = render_tier(self.info, self.gl_vendor)
+        self.rd, self.rd_avisos = render_d_cfg(cfg)
+        self.rd_on = any_on(self.rd)
+        self.preset = getattr(getattr(tissue, "scene", None), "preset", None) or "baja"
+        self.rd_medido = None
+        if self.rd_on:
+            from .app3d import PRESET_CACHE
+            self.rd_medido = read_medido(PRESET_CACHE, clave_gl(ctx.info))
+        self.rd_act, self.rd_motivos = resolve_effects(self.rd, self.tier, self.preset, self.rd_medido)
+        self.timers = GLTimers(ctx, self.rd["gl_timers"])
+        self.last_timings = {}
         self.p_bg = ctx.program(vertex_shader=VS_BG, fragment_shader=FS_BG)
         from .sombra import sombra_cfg, inject
         self.sombra = sombra_cfg(cfg)          # sim3d_gpu.sombra; OFF = shader de 1.3.26 sin tocar (imagen identica)
@@ -253,34 +268,45 @@ class LapRenderer:
         """R,tvec: mundo(tejido, m) -> camara OpenCV. Devuelve imagen BGR uint8 (h,w,3)."""
         import cv2
         ctx, t = self.ctx, self.t
-        if frame_bgr.shape[1] != self.w or frame_bgr.shape[0] != self.h:
-            frame_bgr = cv2.resize(frame_bgr, (self.w, self.h))
-        self.cam_tex.write(np.ascontiguousarray(frame_bgr).tobytes())
+        tm = self.timers                       # off: pase()/cpu() = nullcontext (cero llamadas GL extra)
+        with tm.cpu("cpu_subida_cam"):
+            if frame_bgr.shape[1] != self.w or frame_bgr.shape[0] != self.h:
+                frame_bgr = cv2.resize(frame_bgr, (self.w, self.h))
+            self.cam_tex.write(np.ascontiguousarray(frame_bgr).tobytes())
         near, far = 0.005, 2.0
         P = gl_projection(K, self.w, self.h, near, far)
         V = np.eye(4); V[:3, :3] = R; V[:3, 3] = np.ravel(tvec)
         mvp = (P @ V).astype("f4").T.copy()
         eye = (-R.T @ np.ravel(tvec)).astype("f4")
         self.fbo.use(); ctx.viewport = (0, 0, self.w, self.h)
-        ctx.clear(0, 0, 0, 1, depth=1.0)
-        ctx.disable(self.mgl.DEPTH_TEST | self.mgl.BLEND)
-        self.cam_tex.use(0); _u(self.p_bg, "cam", 0); _u(self.p_bg, "dim", dim)
-        self.vao_bg.render(self.mgl.TRIANGLE_STRIP)
+        with tm.pase("bg"):
+            ctx.clear(0, 0, 0, 1, depth=1.0)
+            ctx.disable(self.mgl.DEPTH_TEST | self.mgl.BLEND)
+            self.cam_tex.use(0); _u(self.p_bg, "cam", 0); _u(self.p_bg, "dim", dim)
+            self.vao_bg.render(self.mgl.TRIANGLE_STRIP)
         ctx.enable(self.mgl.DEPTH_TEST)
         pm = self.p_mesh
-        _u(pm, "mvp", mvp); _u(pm, "eye", eye); _u(pm, "power", self.rc["light_power"])
-        _u(pm, "rough", 0.42); _u(pm, "wet", 0.7); _u(pm, "alpha", 1.0); _u(pm, "procedural", 0.0)
-        if self._sombra_on:                    # sombra sobre estructuras estaticas y tejido; nunca sobre instrumentos
-            from .sombra import project_tools
-            n_, A_, B_, P_ = self.sombra_last = project_tools(tools, t, self.sombra)
-            _u(pm, "nsh", int(n_)); _u(pm, "shA", A_); _u(pm, "shB", B_); _u(pm, "shP", P_)
-            _u(pm, "shI", float(self.sombra["intensidad"])); _u(pm, "shV", float(self.sombra["vastago_intensidad"]))
-        for s, vao in zip(t.scene.structures, self.static):
-            if s["name"] in getattr(t, "vasos_ligados", {}):
-                vao = self.static_done.get(s["name"], vao)
-            vao.render()
+        if tm.enabled:                         # solo con timers: la espera de la fisica (positions() sincroniza con CUDA y
+            with tm.cpu("cpu_sync_fisica"):    # queda cacheada por paso) se mide aqui y no dentro de cpu_sombra
+                t.positions()
+        with tm.cpu("cpu_uniforms"):
+            _u(pm, "mvp", mvp); _u(pm, "eye", eye); _u(pm, "power", self.rc["light_power"])
+            _u(pm, "rough", 0.42); _u(pm, "wet", 0.7); _u(pm, "alpha", 1.0); _u(pm, "procedural", 0.0)
+        with tm.cpu("cpu_sombra"):             # incluye el heightmap del tejido si nadie lo calculo antes en el frame
+            if self._sombra_on:                # sombra sobre estructuras estaticas y tejido; nunca sobre instrumentos
+                from .sombra import project_tools
+                n_, A_, B_, P_ = self.sombra_last = project_tools(tools, t, self.sombra)
+                _u(pm, "nsh", int(n_)); _u(pm, "shA", A_); _u(pm, "shB", B_); _u(pm, "shP", P_)
+                _u(pm, "shI", float(self.sombra["intensidad"])); _u(pm, "shV", float(self.sombra["vastago_intensidad"]))
+        with tm.pase("estaticas"):
+            for s, vao in zip(t.scene.structures, self.static):
+                if s["name"] in getattr(t, "vasos_ligados", {}):
+                    vao = self.static_done.get(s["name"], vao)
+                vao.render()
         # tejido
-        x = t.positions().astype(np.float32); F = t.surface()
+        with tm.cpu("cpu_sync_fisica"):        # con CUDA incluye la espera del solver (positions() sincroniza)
+            x = t.positions().astype(np.float32)
+        F = t.surface()
         if self._topo != t.topo:
             if self.vao_t is not None:
                 self.vao_t.release()
@@ -290,44 +316,42 @@ class LapRenderer:
             self.vao_t = ctx.vertex_array(pm, [(self.b_pos, "3f", "pos"), (self.b_nrm, "3f", "nrm"), (self.b_col, "3f", "col"),
                                                 (self.b_bld, "1f", "blood")], self.b_idx, skip_errors=True)
             self._topo = t.topo
-        self.b_pos.write(x.tobytes()); self.b_nrm.write(vertex_normals(x, F).tobytes())
-        self.b_bld.write(t.bleed_weights(x, now).astype(np.float32).tobytes())
+        with tm.cpu("cpu_normales"):
+            self.b_pos.write(x.tobytes()); self.b_nrm.write(vertex_normals(x, F).tobytes())
+        with tm.cpu("cpu_sangre"):
+            self.b_bld.write(t.bleed_weights(x, now).astype(np.float32).tobytes())
         _u(pm, "rough", self.rc["spec_rough"]); _u(pm, "wet", 1.0); _u(pm, "procedural", self.proc_tex); _u(pm, "alpha", opacity)
-        if opacity < 0.999:
-            ctx.enable(self.mgl.BLEND); ctx.blend_func = self.mgl.SRC_ALPHA, self.mgl.ONE_MINUS_SRC_ALPHA
-        if len(F):
-            self.vao_t.render()
-        ctx.disable(self.mgl.BLEND)
+        with tm.pase("tejido"):
+            if opacity < 0.999:
+                ctx.enable(self.mgl.BLEND); ctx.blend_func = self.mgl.SRC_ALPHA, self.mgl.ONE_MINUS_SRC_ALPHA
+            if len(F):
+                self.vao_t.render()
+            ctx.disable(self.mgl.BLEND)
         _u(pm, "procedural", 0.0); _u(pm, "alpha", 1.0); _u(pm, "rough", 0.25); _u(pm, "wet", 1.6)
         if self._sombra_on:
             _u(pm, "nsh", 0)                   # instrumentos y mallas extra (hilo, aguja) sin sombra
-        extra = t.extra_meshes() if hasattr(t, "extra_meshes") else []
         front = bool(self.rc.get("tools_in_front", True))
-        tool_meshes = list(self._tool_meshes(tools))
-        for i, (V_, N_, C_, F_) in enumerate(tool_meshes + list(extra)):
-            vao, bufs = self._mesh_vao(V_, N_, C_, np.zeros(len(V_), np.float32), F_)
-            if front and i < len(tool_meshes):
-                # 1.3.22: el instrumento virtual se dibuja DELANTE del tejido (antes quedaba oculto si la punta caia en la
-                # superficie o bajo ella y la pinza "iba por detras"). Pasada 1 sin prueba de profundidad (siempre pasa y
-                # escribe su profundidad), pasada 2 normal: el instrumento se ocluye a si mismo bien y su profundidad
-                # sigue siendo la real para la profundidad de campo del postproceso.
-                ctx.depth_func = "1"; vao.render()
-                ctx.depth_func = "<="; vao.render()
-                ctx.depth_func = "<"
-            else:
-                vao.render()
-            vao.release()
-            for b in bufs:
-                b.release()
+        with tm.cpu("cpu_mallas_instr"):
+            extra = list(t.extra_meshes()) if hasattr(t, "extra_meshes") else []
+            tool_meshes = list(self._tool_meshes(tools))
+        # mismo orden GL que v1.3.29 (instrumentos y luego extras); dos bucles solo para poder cronometrar cada pasada
+        with tm.pase("instrumentos"):
+            for V_, N_, C_, F_ in tool_meshes:
+                self._draw_temp(V_, N_, C_, F_, front)
+        if extra:
+            with tm.pase("extras"):
+                for V_, N_, C_, F_ in extra:
+                    self._draw_temp(V_, N_, C_, F_, False)
         # humo
         sm = t.smoke
         if len(sm):
-            ctx.enable(self.mgl.BLEND); ctx.blend_func = self.mgl.SRC_ALPHA, self.mgl.ONE_MINUS_SRC_ALPHA
-            ctx.enable(self.mgl.PROGRAM_POINT_SIZE); ctx.depth_mask = False
-            self.b_smoke.write(np.ascontiguousarray(sm[:, [0, 1, 2, 6]], np.float32).tobytes())
-            _u(self.p_pts, "mvp", mvp); _u(self.p_pts, "scale", self.h * 0.06); _u(self.p_pts, "life", self.cfg["smoke"]["life_s"])
-            self.vao_smoke.render(self.mgl.POINTS, vertices=len(sm))
-            ctx.depth_mask = True; ctx.disable(self.mgl.BLEND)
+            with tm.pase("humo"):
+                ctx.enable(self.mgl.BLEND); ctx.blend_func = self.mgl.SRC_ALPHA, self.mgl.ONE_MINUS_SRC_ALPHA
+                ctx.enable(self.mgl.PROGRAM_POINT_SIZE); ctx.depth_mask = False
+                self.b_smoke.write(np.ascontiguousarray(sm[:, [0, 1, 2, 6]], np.float32).tobytes())
+                _u(self.p_pts, "mvp", mvp); _u(self.p_pts, "scale", self.h * 0.06); _u(self.p_pts, "life", self.cfg["smoke"]["life_s"])
+                self.vao_smoke.render(self.mgl.POINTS, vertices=len(sm))
+                ctx.depth_mask = True; ctx.disable(self.mgl.BLEND)
         # post
         self.out.use(); ctx.disable(self.mgl.DEPTH_TEST)
         self.col_tex.use(0); self.dep_tex.use(1)
@@ -335,15 +359,57 @@ class LapRenderer:
         _u(pp, "col", 0); _u(pp, "dep", 1); _u(pp, "res", (float(self.w), float(self.h))); _u(pp, "k1", self.rc["fisheye_k"])
         _u(pp, "vig", self.rc["vignette"]); _u(pp, "focus", self.rc["dof_focus_m"]); _u(pp, "dof", self.rc["dof_strength"])
         _u(pp, "znear", near); _u(pp, "zfar", far); _u(pp, "circle", self.rc.get("circle", 1.12) * self.w / self.h)
-        self.vao_post.render(self.mgl.TRIANGLE_STRIP)
-        img = np.frombuffer(self.out.read(components=3), np.uint8).reshape(self.h, self.w, 3)
-        return np.ascontiguousarray(img[::-1, :, ::-1])
+        with tm.pase("post"):
+            self.vao_post.render(self.mgl.TRIANGLE_STRIP)
+        with tm.cpu("cpu_readback"):
+            img = np.frombuffer(self.out.read(components=3), np.uint8).reshape(self.h, self.w, 3)
+        with tm.cpu("cpu_flip"):
+            img = np.ascontiguousarray(img[::-1, :, ::-1])
+        if tm.enabled:
+            self.last_timings = tm.collect()   # tras el readback: la GPU ya termino, q.elapsed no espera
+        return img
+
+    def _draw_temp(self, V_, N_, C_, F_, front):
+        """Malla temporal (camino de v1.3.29): crear VAO, dibujar, liberar."""
+        ctx = self.ctx
+        vao, bufs = self._mesh_vao(V_, N_, C_, np.zeros(len(V_), np.float32), F_)
+        if front:
+            # 1.3.22: el instrumento virtual se dibuja DELANTE del tejido (antes quedaba oculto si la punta caia en la
+            # superficie o bajo ella y la pinza "iba por detras"). Pasada 1 sin prueba de profundidad (siempre pasa y
+            # escribe su profundidad), pasada 2 normal: el instrumento se ocluye a si mismo bien y su profundidad
+            # sigue siendo la real para la profundidad de campo del postproceso.
+            ctx.depth_func = "1"; vao.render()
+            ctx.depth_func = "<="; vao.render()
+            ctx.depth_func = "<"
+        else:
+            vao.render()
+        vao.release()
+        for b in bufs:
+            b.release()
+
+    def render_d_report(self):
+        """Seccion render_d del informe (solo si algun flag != off)."""
+        from .render_d import budget_ms, flags_hash
+        r = {"gl_renderer": self.info, "gl_vendor": self.gl_vendor, "gl_version": self.gl_version, "tier": self.tier,
+             "flags": {k: v for k, v in self.rd.items() if not k.startswith("_")}, "flags_hash": flags_hash(self.rd),
+             "efectos_activos": dict(self.rd_act), "motivos": dict(self.rd_motivos),
+             "presupuesto_ms": budget_ms(self.preset, self.tier), "medido_preset": self.rd_medido is not None,
+             "timers_gl": bool(self.timers.enabled)}
+        if self.timers.aviso:
+            r["aviso_timers"] = self.timers.aviso
+        if self.timers.descartadas:
+            r["timers_descartados"] = self.timers.descartadas
+        if self.rd_avisos:
+            r["avisos"] = list(self.rd_avisos)
+        return r
 
     def release(self):
         """Libera recursos y el contexto standalone propio; nunca durante el bucle vivo."""
         if getattr(self, "_released", False):
             return
         self._released = True
+        if getattr(self, "timers", None) is not None:
+            self.timers.release()
         objects = [self.vao_t, self.b_idx, self.b_pos, self.b_nrm, self.b_col, self.b_bld,
                    self.vao_smoke, self.b_smoke, self.vao_bg, self.vao_post, self.b_quad,
                    self.fbo, self.out, self.out_rb, self.cam_tex, self.col_tex, self.dep_tex,

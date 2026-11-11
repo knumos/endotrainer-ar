@@ -262,6 +262,10 @@ class Sim3D:
         ls = (local_cfg.get("sim3d_gpu") or {}).get("sombra")      # config.yaml: sim3d_gpu.sombra (solo dibujo)
         if isinstance(ls, dict):
             self.c["sombra"] = {**(self.c.get("sombra") or {}), **ls}
+        # opcion D (render_d.py): config.yaml sim3d_gpu.render_d (o sim3d.render_d); defaults en codigo, todo off
+        lrd = {**((local_cfg.get("sim3d") or {}).get("render_d") or {}), **((local_cfg.get("sim3d_gpu") or {}).get("render_d") or {})}
+        if lrd:
+            self.c["render_d"] = {**(self.c.get("render_d") or {}), **lrd}
         self.active = backend.init([backend_name] if backend_name else self.c["backend_order"], verbose=verbose)
         from .tissue import Tissue3D
         from .render_gl import LapRenderer
@@ -318,6 +322,7 @@ class Sim3D:
         from endotrainer.tracking.quality import TrackingQuality
         self.tq = TrackingQuality()   # 1.3.26: calidad del tracking (solo informe)
         self.stage_ms = {}; self._mark = None          # tiempos por etapa (ms) del frame 3D, para el informe
+        self.show_gl = False                            # tecla g: panel de pasadas GL (opcion D, F0)
 
     def setup_tracking(self, markers, tracking_cfg=None, grasp_cfg=None):
         from endotrainer.tracking.color_marker import ColorMarkerTracker, tracker_kwargs
@@ -649,7 +654,11 @@ class Sim3D:
             out = np.ascontiguousarray(out[:, ::-1])
         self.render_ms.append((time.perf_counter() - r0) * 1000)
         self._stage("render")
+        for k_, v_ in self.renderer.last_timings.items():   # solo con --gl-timers (vacio si off)
+            self.stage_ms.setdefault(k_, deque(maxlen=600)).append(v_)
         self._hud(out, tools)
+        if self.show_gl:
+            self.gl_panel(out)
         if self.debug and self.tracker is not None:
             self.debug_overlay(out, raw)
         self._stage("hud")
@@ -797,6 +806,19 @@ class Sim3D:
         hint = f"Paso {self.hint_i + 1}/{len(self.hints)}: {self.hints[self.hint_i]}   (p = siguiente · b = anterior)" if self.hints and self.show_help else None
         self.hud.draw(out, lines, T.banner, worst, hint)
 
+    def gl_panel(self, out):
+        """Tecla g (opcion D, F0): media y p95 de cada pasada GL y etapa CPU del render (ultimos 120 frames)."""
+        from .render_d import panel_lines
+        r = self.renderer
+        lines, ok = panel_lines(r.timers, r.preset, r.tier, r.info, r.rd)
+        h, w = out.shape[:2]; lh = 18; ph = lh * len(lines) + 8; pw = min(w, 560); y0 = max(0, h - ph - 40)
+        roi = out[y0:y0 + ph, w - pw:w]; roi[:] = cv2.convertScaleAbs(roi, alpha=0.35)
+        col = (255, 255, 255) if ok is None else ((80, 220, 80) if ok else (60, 60, 255))
+        for i, l in enumerate(lines):
+            cv2.putText(out, shared_ascii(l), (w - pw + 6, y0 + 16 + i * lh), cv2.FONT_HERSHEY_SIMPLEX, 0.42,
+                        col if i == len(lines) - 1 else (240, 240, 240), 1, cv2.LINE_AA)
+        return out
+
     def debug_lines(self):
         """Texto del panel d por mano: rango HSV, blobs (area px), mascara %, apertura vs umbrales y estado."""
         tr, g = self.tracker, self.grasp; out = []
@@ -863,6 +885,7 @@ class Sim3D:
                 "titulo": self.title,
                 **({"puerto": {"choques": self.port_hits, "conflicto_s": round(self.port_conflict_s, 2)}} if self.port else {}),
                 report_key(self.procedure): self.tissue.report(), "tracking": self.tracking_report(),
+                **({"render_d": self.renderer.render_d_report()} if getattr(self.renderer, "rd_on", False) else {}),
                 "_nota": "Métricas de entrenamiento APROXIMADAS; no validadas clínicamente."}
 
     def tracking_report(self):
@@ -1163,9 +1186,42 @@ def bench(preset="auto", backend_name=None, frames=180, w=1280, h=720, procedure
     for i in range(warmup, warmup + frames):
         fr(i)
     r = sim.report(); d = r[report_key(procedure)]
-    return {"backend": sim.active, "preset": sim.preset, "tets": d["tets"], "subpasos": d["subpasos"],
-            "sim_ms": d["sim_ms_medio"], "sim_p95": d["sim_ms_p95"], "render_ms": r["render_ms_medio"],
-            "frame_ms": r["frame_ms_medio"], "gl": r["gl"], "build_s": round(sim.tissue.build_s, 1)}
+    out = {"backend": sim.active, "preset": sim.preset, "tets": d["tets"], "subpasos": d["subpasos"],
+           "sim_ms": d["sim_ms_medio"], "sim_p95": d["sim_ms_p95"], "render_ms": r["render_ms_medio"],
+           "frame_ms": r["frame_ms_medio"], "gl": r["gl"], "build_s": round(sim.tissue.build_s, 1)}
+    if "render_d" in r:                     # opcion D: tier, flags y (con gl_timers) ms por pasada
+        out["render_d"] = r["render_d"]
+        out["gl_ms"] = {k: v for k, v in sim.stage_report().items() if k.startswith(("gl_", "cpu_"))}
+    return out
+
+
+def measure_render_d(active, preset, procedure="pelvis", frames=120, reps=2, path=PRESET_CACHE, log=print, bench_fn=None):
+    """Opcion D (--check/--selftest, tras measure_preset, sin cambiarlo): por cada efecto IMPLEMENTADO mide render_ms
+    con OFF y con solo ese efecto (intercalados, reps pares) y AÑADE la seccion render_d a preset_medido.json
+    (clave_gl, tier, preset, presupuesto_ms, efectos {ms: delta medio, ok}). El resto del JSON no cambia."""
+    from .render_d import IMPLEMENTED, medido_section, write_medido, effect_budget_ms, render_tier
+    from .render_gl import create_context
+    bench_fn = bench_fn or bench
+    ctx = create_context(); info = dict(ctx.info); ctx.release()
+    tier = render_tier(info.get("GL_RENDERER", ""), info.get("GL_VENDOR", ""))
+    efectos = {}
+    for e in IMPLEMENTED:
+        off, on = [], []
+        for _ in range(reps):
+            for lst, cfg in ((off, {"modo": "off"}), (on, {"modo": "por_efecto", e: "on"})):
+                b = bench_fn(preset, active, frames=frames, procedure=procedure, tools=True,
+                             local_cfg={"sim3d_gpu": {"render_d": cfg}})
+                lst.append(b["render_ms"])
+        ms = round(float(np.mean(on) - np.mean(off)), 3)
+        lim = effect_budget_ms(e, preset, tier) * 1.2
+        efectos[e] = {"ms": ms, "ok": ms <= lim, "off_ms": round(float(np.mean(off)), 3), "on_ms": round(float(np.mean(on)), 3)}
+        log(f"  render D {e}: {ms:+.2f} ms/frame (limite {lim:.2f}) -> {'ok' if ms <= lim else 'NO'}")
+    sec = medido_section(info, tier, preset, efectos)
+    try:
+        write_medido(path, sec)
+    except OSError as e_:
+        log(f"  render D: no se pudo escribir {path}: {e_!r}")
+    return sec
 
 
 # ---------------------------------------------------------------------- cursor (raton) on/off
@@ -1242,6 +1298,18 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
     nv = backend.nvidia_info()
     print(f"=== Endotrainer 3D v{__version__} · backend {sim.active} · preset {sim.preset} ({sim.tissue.scene.n_tets} tets) · GL {sim.renderer.info}")
     print(f"    GPU NVIDIA: {nv or 'no detectada (nvidia-smi)'}")
+    rd_csv = None
+    if sim.renderer.rd_on:
+        from .render_d import gl_is_nvidia, PassCSV, flags_hash
+        r_ = sim.renderer
+        print(f"    Render D: tier {r_.tier} · efectos {r_.rd_act or '-'} · timers GL {'on' if r_.timers.enabled else 'off'}"
+              + (f" ({r_.timers.aviso})" if r_.timers.aviso else ""))
+        if nv and not gl_is_nvidia(r_.info, r_.gl_vendor):
+            print("    [AVISO] el render no usa la NVIDIA (GL en otra GPU): Panel NVIDIA > procesador de alto rendimiento para python.exe")
+        if r_.timers.enabled and r_.rd.get("csv", True):
+            os.makedirs("informes", exist_ok=True)
+            rd_csv = PassCSV(os.path.join("informes", datetime.now().strftime("render_pasadas_%Y%m%d_%H%M%S.csv")))
+            rd_fh = flags_hash(r_.rd); print("    CSV de pasadas:", rd_csv.path)
     m = sim.mouse
 
     def on_mouse(ev, x, y, flags, _):
@@ -1295,6 +1363,13 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
         cv2.imshow(WINDOW, shown); k = cv2.waitKeyEx(1)
         sim.loop_ms["camara_lectura"].append((q1 - q0) * 1000); sim.loop_ms["frame_3d"].append((q2 - q1) * 1000)
         sim.loop_ms["pantalla"].append((time.perf_counter() - q2) * 1000)
+        if rd_csv is not None and cam.fresh:
+            r_ = sim.renderer
+            rd_csv.row({"frame": cam.frame_index, "t": round(now, 4), "preset": sim.preset, "gl_renderer": r_.info,
+                        "tier": r_.tier, "flags_hash": rd_fh, **r_.last_timings,
+                        "render_ms": sim.render_ms[-1] if sim.render_ms else None,
+                        "frame_ms": sim.frame_ms[-1] if sim.frame_ms else None,
+                        **{k_: v_[-1] for k_, v_ in sim.loop_ms.items() if len(v_)}})
         kc = k & 0xFF if k != -1 else -1
         if kc in (ord('q'), 27): break
         elif kc == ord(' '): sim.pedal_until = clock.value + 0.35
@@ -1313,6 +1388,7 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
         elif kc == ord('u'): toggle_mouse(m)
         elif kc == ord('h'): sim.show_help = not sim.show_help
         elif kc == ord('d'): sim.debug = not sim.debug
+        elif kc == ord('g'): sim.show_gl = not sim.show_gl      # panel de pasadas GL (opcion D; datos con --gl-timers)
         elif kc == ord('p'): sim.step_hint(+1)
         elif kc == ord('b'): sim.step_hint(-1)
         elif kc == ord('r'):
@@ -1326,6 +1402,8 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
         elif kc == ord('j'):
             save_report(sim)
     cam.on_frame = None; rec.stop()
+    if rd_csv is not None:
+        rd_csv.close(); print("CSV de pasadas:", rd_csv.path)
     summ = save_report(sim); cam.release()
     if summ:
         from .scoring import render_summary

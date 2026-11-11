@@ -12,6 +12,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 PRESETS = ["baja", "media", "alta", "ultra"]
 MODOS = {"una_mano": "pelvis", "uniportal": "uniportal"}
+# solo si se piden con --modos (no cambian la prueba por defecto): opcion D, colecistectomia con dos manos
+MODOS_EXTRA = {"colecisto": "colecistectomia"}
 OBJ_FPS, OBJ_P1 = 30.0, 20.0          # APROXIMADO: fluidez minima aceptable para entrenamiento
 
 
@@ -104,10 +106,25 @@ def pct(a, q):
     return a[min(len(a) - 1, max(0, int(math.ceil(q / 100 * len(a))) - 1))] if a else 0.0
 
 
-def run_case(preset, modo, segundos, backend_name, w=1280, h=720):
+def perfil_render_d(perfil, gl_timers=False):
+    """Perfil A/B de la opcion D -> sim3d_gpu.render_d. off | auto | on | solo:<efecto> (ese efecto on, resto off)."""
+    perfil = (perfil or "off").strip()
+    if perfil.startswith("solo:"):
+        cfg = {"modo": "por_efecto", perfil[5:]: "on"}
+    elif perfil in ("off", "auto", "on"):
+        cfg = {"modo": perfil}
+    else:
+        raise ValueError(f"perfil render D desconocido: {perfil}")
+    if gl_timers:
+        cfg["gl_timers"] = True
+    return cfg
+
+
+def run_case(preset, modo, segundos, backend_name, w=1280, h=720, perfil=None, gl_timers=False):
     from endotrainer.sim3d.app3d import Sim3D, synthetic_box_frame, OPEN, CLOSED
     t_build = time.perf_counter(); vram0 = vram_used_mb()
-    sim = Sim3D(w, h, preset, backend_name, verbose=False, procedure=MODOS[modo])
+    lc = {"sim3d_gpu": {"render_d": perfil_render_d(perfil, gl_timers)}} if (perfil or gl_timers) else None
+    sim = Sim3D(w, h, preset, backend_name, local_cfg=lc, verbose=False, procedure={**MODOS, **MODOS_EXTRA}[modo])
     sim._adapt = lambda: None                     # subpasos fijos: medimos el preset tal cual
     R0, t0 = sim.scope.pose(); raw = synthetic_box_frame(sim, R0, t0, w, h)
     hands = ["izquierda"] if modo == "una_mano" else ["izquierda", "derecha"]
@@ -126,7 +143,7 @@ def run_case(preset, modo, segundos, backend_name, w=1280, h=720):
     for _ in range(15):                           # calentamiento: compilacion JIT fuera de la medida
         sim.frame(raw, now, *inputs(now)); now += dt
     build_s = time.perf_counter() - t_build
-    sim.frame_ms.clear(); sim.render_ms.clear(); sim.tissue.sim_ms.clear()
+    sim.frame_ms.clear(); sim.render_ms.clear(); sim.tissue.sim_ms.clear(); sim.stage_ms.clear()
     mem0 = rss_mb(); mem_pk = mem0 or 0; vram_pk = vram0 or 0; n = 0
     tend = time.perf_counter() + segundos
     while time.perf_counter() < tend:
@@ -137,7 +154,7 @@ def run_case(preset, modo, segundos, backend_name, w=1280, h=720):
     sub = sim.tissue.substeps
     fps = lambda ms: round(1000.0 / ms, 1) if ms > 0 else None
     mean = lambda a: sum(a) / len(a) if a else 0.0
-    return {"preset": sim.preset, "modo": modo, "procedimiento": MODOS[modo], "backend": sim.active, "frames": n,
+    return {"preset": sim.preset, "modo": modo, "procedimiento": {**MODOS, **MODOS_EXTRA}[modo], "backend": sim.active, "frames": n,
             "tets": getattr(getattr(sim.tissue, "scene", None), "n_tets", None),
             "subpasos": sub, "arranque_s": round(build_s, 1),
             "fps_total_medio": fps(mean(fm)), "fps_total_p1": fps(pct(fm, 99)),
@@ -146,7 +163,41 @@ def run_case(preset, modo, segundos, backend_name, w=1280, h=720):
             "fisica_ms_medio": round(mean(sm), 2), "ms_por_subpaso": round(mean(sm) / max(1, sub), 3),
             "render_ms_medio": round(mean(rm), 2), "frame_ms_medio": round(mean(fm), 2),
             "ram_proceso_mb": round(mem_pk, 0) if mem_pk else None,
-            "vram_usada_mb": round(vram_pk - (vram0 or 0), 0) if vram0 is not None else None}
+            "vram_usada_mb": round(vram_pk - (vram0 or 0), 0) if vram0 is not None else None,
+            **render_d_info(sim, perfil)}
+
+
+def render_d_info(sim, perfil):
+    """Columnas de la opcion D (solo si hay perfil o timers): gl_ms {pasada: {medio, p95}} y render_d {perfil, tier}."""
+    r = getattr(sim, "renderer", None)
+    if r is None or not getattr(r, "rd_on", False):
+        return {} if not perfil else {"render_d": {"perfil": perfil}}
+    gl = {k: {"medio": round(sum(v) / len(v), 3), "p95": round(pct(list(v), 95), 3)}
+          for k, v in sim.stage_ms.items() if k.startswith(("gl_", "cpu_")) and len(v)}
+    out = {"render_d": {"perfil": perfil or "off", "tier": r.tier, "gl_renderer": r.info, "efectos": dict(r.rd_act)}}
+    if gl:
+        out["gl_ms"] = gl
+    return out
+
+
+def ab_deltas(res, perfiles):
+    """Pares A/B intercalados -> por (modo, preset): fps medio/p1 de cada perfil y criterio de no regresion
+    (fps medio B >= 0,97 x A y p1 B >= 0,95 x A; APROXIMADO, diseno D §4)."""
+    out = []
+    a, b = perfiles[0], perfiles[1]
+    keys = sorted({(r.get("modo"), r.get("preset")) for r in res if "error" not in r})
+    for m, p in keys:
+        g = lambda perf, k: [r[k] for r in res if r.get("modo") == m and r.get("preset") == p and "error" not in r
+                             and (r.get("render_d") or {}).get("perfil") == perf and r.get(k)]
+        ma, mb, pa, pb_ = g(a, "fps_total_medio"), g(b, "fps_total_medio"), g(a, "fps_total_p1"), g(b, "fps_total_p1")
+        if not (ma and mb):
+            continue
+        avg = lambda v: sum(v) / len(v)
+        rm = avg(mb) / avg(ma); rp = (avg(pb_) / avg(pa)) if (pa and pb_) else None
+        out.append({"modo": m, "preset": p, "a": a, "b": b, "fps_medio_a": round(avg(ma), 1), "fps_medio_b": round(avg(mb), 1),
+                    "ratio_medio": round(rm, 3), "ratio_p1": None if rp is None else round(rp, 3),
+                    "sin_regresion": rm >= 0.97 and (rp is None or rp >= 0.95), "pares": min(len(ma), len(mb))})
+    return out
 
 
 # ------------------------------------------------------------------ veredicto
@@ -178,21 +229,29 @@ def veredicto(res, sis):
     return lines
 
 
-def texto(sis, res, ver, segundos):
+def texto(sis, res, ver, segundos, ab=None):
     L = [f"ENDOTRAINER 3D · PRUEBA DE RENDIMIENTO · {datetime.now():%Y-%m-%d %H:%M}", "",
          "EQUIPO", f"  Sistema: {sis['so']}  ·  Python {sis['python']}", f"  CPU: {sis['cpu']} ({sis['nucleos_logicos']} hilos)",
          f"  RAM: {sis['ram_gb']} GB", f"  GPU: {sis['gpu']}" + (f"  ·  VRAM {sis['vram_mb']:.0f} MB  ·  driver {sis['driver']}" if sis.get('vram_mb') else ""),
          f"  Motor de cálculo: {next((r['backend'] for r in res if r.get('backend')), 'ninguno')}", "",
          f"RESULTADOS ({segundos:.0f} s por caso, sin webcam, entradas sintéticas; p1 = el 1 % de fotogramas más lentos)",
-         f"  {'modo':<10}{'calidad':<8}{'fps tot':>8}{'p1':>6}{'física':>8}{'p1':>6}{'render':>8}{'p1':>6}{'subp':>5}{'ms/sub':>7}{'RAM MB':>8}{'VRAM':>6}  ok"]
+         f"  {'modo':<10}{'calidad':<8}{'fps tot':>8}{'p1':>6}{'física':>8}{'p1':>6}{'render':>8}{'p1':>6}{'subp':>5}{'ms/sub':>7}{'RAM MB':>8}{'VRAM':>6}  ok"
+         + ("  perfil D  GPU ms" if any("render_d" in r for r in res) else "")]
     for r in res:
         if "error" in r:
             L.append(f"  {r['modo']:<10}{r['preset']:<8}  ERROR: {r['error'][:90]}"); continue
         v = lambda k: "-" if r.get(k) is None else f"{r[k]:.0f}" if isinstance(r[k], float) and r[k] >= 100 else str(r[k])
         L.append(f"  {r['modo']:<10}{r['preset']:<8}{v('fps_total_medio'):>8}{v('fps_total_p1'):>6}{v('fps_fisica_medio'):>8}"
                  f"{v('fps_fisica_p1'):>6}{v('fps_render_medio'):>8}{v('fps_render_p1'):>6}{v('subpasos'):>5}{v('ms_por_subpaso'):>7}"
-                 f"{v('ram_proceso_mb'):>8}{v('vram_usada_mb'):>6}  {'sí' if ok(r) else 'no'}")
+                 f"{v('ram_proceso_mb'):>8}{v('vram_usada_mb'):>6}  {'sí' if ok(r) else 'no'}"
+                 + (f"  {r['render_d'].get('perfil', '-'):<9}" + (f"{sum(x['medio'] for k, x in r['gl_ms'].items() if k.startswith('gl_')):7.2f}"
+                    if r.get("gl_ms") else "      -") if "render_d" in r else ""))
     L += ["", "VEREDICTO", *ver, "", "Umbral usado: 30 fps de media y 20 fps en el p1 (criterio APROXIMADO)."]
+    if ab:
+        L += ["", "A/B OPCION D (pares intercalados; sin regresion = fps medio >= 0,97 x A y p1 >= 0,95 x A, APROXIMADO)"]
+        for d in ab:
+            L.append(f"  {d['modo']:<10}{d['preset']:<8}{d['a']} {d['fps_medio_a']} fps -> {d['b']} {d['fps_medio_b']} fps · "
+                     f"x{d['ratio_medio']} (p1 x{d['ratio_p1']}) · {d['pares']} pares · {'OK' if d['sin_regresion'] else 'REGRESION'}")
     return "\n".join(L)
 
 
@@ -204,11 +263,16 @@ def main():
     ap.add_argument("--backend", choices=["cuda", "vulkan", "cpu"])
     ap.add_argument("--salida", default=os.path.join(ROOT, "informes"))
     ap.add_argument("--caso", help=argparse.SUPPRESS)      # interno: preset:modo -> JSON por stdout
+    ap.add_argument("--ab-render-d", metavar="PERFIL_A,PERFIL_B",
+                    help="opcion D: A/B intercalado (perfiles off, auto, on, solo:<efecto>), p. ej. off,auto")
+    ap.add_argument("--repeticiones", type=int, default=3, help="pares A/B por caso (con --ab-render-d)")
+    ap.add_argument("--gl-timers", action="store_true", help="timers GL por pasada (columnas gl_ms en el JSON)")
+    ap.add_argument("--perfil", help=argparse.SUPPRESS)     # interno: perfil D del subproceso
     a = ap.parse_args()
     if a.caso:
         p, m = a.caso.split(":")
         try:
-            r = run_case(p, m, a.segundos, a.backend)
+            r = run_case(p, m, a.segundos, a.backend, perfil=a.perfil, gl_timers=a.gl_timers)
         except Exception as e:   # noqa
             r = {"preset": p, "modo": m, "error": repr(e)}
         print("@@RESULT@@" + json.dumps(r, default=float)); return 0
@@ -216,29 +280,42 @@ def main():
     print(f"CPU: {sis['cpu']} · RAM {sis['ram_gb']} GB · GPU: {sis['gpu']}")
     presets = [p.strip() for p in a.presets.split(",") if p.strip()]
     modos = [m.strip() for m in a.modos.split(",") if m.strip()]
-    total = len(presets) * len(modos); i = 0
-    for m in modos:
-        for p in presets:
-            i += 1; print(f"[{i}/{total}] {m} · calidad {p} ({a.segundos:.0f} s + arranque)...", flush=True)
-            cmd = [sys.executable, os.path.abspath(__file__), "--caso", f"{p}:{m}", "--segundos", str(a.segundos)]
-            if a.backend:
-                cmd += ["--backend", a.backend]
-            try:
-                out = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT, timeout=a.segundos * 6 + 300)
-                line = next((l for l in out.stdout.splitlines() if l.startswith("@@RESULT@@")), None)
-                r = json.loads(line[10:]) if line else {"preset": p, "modo": m, "error": (out.stderr or "sin salida").strip()[-300:]}
-            except subprocess.TimeoutExpired:
-                r = {"preset": p, "modo": m, "error": "tiempo agotado"}
-            res.append(r)
-            print("     " + (f"ERROR {r['error'][:120]}" if "error" in r else
-                             f"{r['fps_total_medio']} fps (p1 {r['fps_total_p1']}) · {r['backend']}"), flush=True)
-    ver = veredicto(res, sis)
+    perfiles = [x.strip() for x in a.ab_render_d.split(",") if x.strip()] if a.ab_render_d else [None]
+    if a.ab_render_d and len(perfiles) != 2:
+        ap.error("--ab-render-d necesita exactamente dos perfiles: A,B")
+    for pf in perfiles:
+        if pf:
+            perfil_render_d(pf)               # valida antes de lanzar subprocesos
+    reps = max(1, a.repeticiones) if a.ab_render_d else 1
+    runs = [(m, p, pf) for m in modos for p in presets for _ in range(reps) for pf in perfiles]   # A,B,A,B... intercalados
+    total = len(runs); i = 0
+    for m, p, pf in runs:
+        i += 1; print(f"[{i}/{total}] {m} · calidad {p}" + (f" · D {pf}" if pf else "") + f" ({a.segundos:.0f} s + arranque)...", flush=True)
+        cmd = [sys.executable, os.path.abspath(__file__), "--caso", f"{p}:{m}", "--segundos", str(a.segundos)]
+        if a.backend:
+            cmd += ["--backend", a.backend]
+        if pf:
+            cmd += ["--perfil", pf]
+        if a.gl_timers:
+            cmd += ["--gl-timers"]
+        try:
+            out = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT, timeout=a.segundos * 6 + 300)
+            line = next((l for l in out.stdout.splitlines() if l.startswith("@@RESULT@@")), None)
+            r = json.loads(line[10:]) if line else {"preset": p, "modo": m, "error": (out.stderr or "sin salida").strip()[-300:]}
+        except subprocess.TimeoutExpired:
+            r = {"preset": p, "modo": m, "error": "tiempo agotado"}
+        res.append(r)
+        print("     " + (f"ERROR {r['error'][:120]}" if "error" in r else
+                         f"{r['fps_total_medio']} fps (p1 {r['fps_total_p1']}) · {r['backend']}"), flush=True)
+    ver = veredicto([r for r in res if (r.get("render_d") or {}).get("perfil") in (None, perfiles[0])], sis)
+    ab = ab_deltas(res, perfiles) if a.ab_render_d else None
     os.makedirs(a.salida, exist_ok=True); stamp = datetime.now().strftime("%Y%m%d_%H%M")
     base = os.path.join(a.salida, f"rendimiento_{stamp}")
-    txt = texto(sis, res, ver, a.segundos)
+    txt = texto(sis, res, ver, a.segundos, ab)
     open(base + ".txt", "w", encoding="utf-8").write(txt)
     json.dump({"sistema": sis, "resultados": res, "veredicto": ver, "segundos_por_caso": a.segundos,
-               "umbral": {"fps_medio": OBJ_FPS, "fps_p1": OBJ_P1, "nota": "APROXIMADO"}},
+               "umbral": {"fps_medio": OBJ_FPS, "fps_p1": OBJ_P1, "nota": "APROXIMADO"},
+               **({"render_d": {"perfiles": perfiles, "repeticiones": reps, "deltas": ab}} if ab is not None else {})},
               open(base + ".json", "w", encoding="utf-8"), indent=1, ensure_ascii=False)
     print("\n" + txt + f"\n\nInforme: {base}.txt / .json")
     return 0
