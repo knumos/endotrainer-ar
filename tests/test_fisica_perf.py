@@ -1,5 +1,5 @@
 """fisica-perf: kill switches (fisica_perf.py) y equivalencia bit a bit de cada optimizacion con su camino original."""
-import os, sys, unittest
+import importlib.util, os, sys, unittest
 import numpy as np
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from endotrainer.sim3d.fisica_perf import FISICA_PERF_DEFAULT, fisica_perf_cfg, fp_on
@@ -69,6 +69,49 @@ class TestHudPanel(unittest.TestCase):
         from endotrainer.sim3d import app3d
         src = inspect.getsource(app3d.Sim3D.__init__)
         self.assertIn('fisica_perf"]["hud_panel"]', src)
+
+
+CLOSED, OPEN = "CERRADA", "ABIERTA"
+
+
+@unittest.skipUnless(importlib.util.find_spec("taichi"), "taichi no instalado")
+class TestSolverIdentico(unittest.TestCase):
+    """C/D: posiciones bit a bit iguales al camino original (CPU x64), con agarre, empuje y cambio de ranura."""
+    @classmethod
+    def setUpClass(cls):
+        from endotrainer.sim3d.app3d import Sim3D
+        cls.Sim3D = Sim3D
+
+    def _run(self, fp, procedure="pelvis"):
+        sim = self.Sim3D(320, 180, "test", "cpu", verbose=False, procedure=procedure,
+                         local_cfg={"sim3d_gpu": {"fisica_perf": fp}})
+        T = sim.tissue; x = T.positions(); vs = np.unique(T.surface()); P = x[vs]
+        top = P[np.argmax(P[:, 2])].astype(float); far = P[np.argmax(np.linalg.norm(P[:, :2] - top[:2], axis=1))].astype(float)
+        t = 0.0; out = []; grabbed = 0
+        seq = ([{"izquierda": {"pos": top + [0, 0, 0.004 - 0.0002 * k], "jaw": OPEN}} for k in range(8)]
+               + [{"izquierda": {"pos": top + [0.001 * k, 0, 0.002], "jaw": CLOSED}} for k in range(12)]
+               + [{"izquierda": {"pos": top + [0.012, 0.001 * k, 0.003], "jaw": CLOSED},
+                   "derecha": {"pos": far + [0, 0, -0.0005 * k], "jaw": OPEN}} for k in range(12)]
+               + [{"derecha": {"pos": far + [0.0005 * k, 0, -0.003], "jaw": OPEN}} for k in range(8)])
+        for tools in seq:
+            T.step(1 / 60, tools, t); t += 1 / 60
+            out.append(T.positions().copy()); grabbed = max(grabbed, int((T.solver.grab.to_numpy() > 0).sum()))
+        sim.renderer.release()
+        return np.stack(out), grabbed
+
+    def _cmp(self, fp, procedure="pelvis"):
+        a, ga = self._run({k: "off" for k in FISICA_PERF_DEFAULT}, procedure)
+        b, gb = self._run({**{k: "off" for k in FISICA_PERF_DEFAULT}, **fp}, procedure)
+        if procedure == "pelvis":
+            self.assertGreater(ga, 0, "el escenario debe agarrar tejido")
+        self.assertEqual(ga, gb)
+        self.assertTrue(np.array_equal(a, b), f"{fp}: max|dx| = {np.abs(a - b).max()}")
+
+    def test_c_kernel_subpaso(self):
+        self._cmp({"kernel_subpaso": "on"})
+
+    def test_c_anastomosis(self):          # mismo solver en bowel.py
+        self._cmp({"kernel_subpaso": "on"}, "anastomosis")
 
 
 if __name__ == "__main__":
