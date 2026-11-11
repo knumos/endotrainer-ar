@@ -137,5 +137,7 @@ session:
 # kernel_subpaso (C, off): predict + 8 colores + colisiones del XPBD en un solo kernel por subpaso (1 lanzamiento
 # Python por subpaso en vez de 3). Identico bit a bit en CPU; off hasta medirlo en un PC con GPU NVIDIA (CUDA).
 # puntas_args (D, on): las puntas del instrumento se suben a la GPU en una llamada por paso y no se vuelven a leer.
+# dist_vec (G, on): distancia de la punta a las estructuras criticas con todos los segmentos a la vez (avisos e
+# invasiones identicos al calculo segmento a segmento).
 # sim3d_gpu:
-#   fisica_perf: {hud_panel: on, kernel_subpaso: off, puntas_args: on}
+#   fisica_perf: {hud_panel: on, kernel_subpaso: off, puntas_args: on, dist_vec: on}

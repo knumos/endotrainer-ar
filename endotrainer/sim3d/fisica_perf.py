@@ -11,12 +11,14 @@ eventos y puntuacion identicos bit a bit al camino original en la caja (CPU x64)
                      pendiente de medir en el PC con GPU (CPU x64: identico bit a bit, sin ganancia).
   puntas_args     D  XPBD: las puntas (actual/anterior/radio) se guardan en el host y se suben en UNA llamada con
                      argumentos escalares; sin to_numpy + 3 from_numpy por paso. Los kernels no cambian.
-  dist_vec        G  Distancia a estructuras criticas vectorizada por estructura (todos los segmentos a la vez).
+  dist_vec        G  Distancia a estructuras criticas vectorizada por estructura (todos los segmentos a la vez, con
+                     el mismo nucleo de producto escalar que seg_dist). ON: eventos de invasion y puntuacion
+                     identicos en replay de pelvis/colecisto/anastomosis.
   solape_gpu      E  Sin ti.sync al final del paso: la CPU sigue (deteccion, logica) mientras la GPU integra; se
                      sincroniza al leer posiciones. OFF por defecto. El timer de calidad adaptativa mide del
                      lanzamiento al final de la sincronizacion.
 """
-FISICA_PERF_DEFAULT = {"hud_panel": "on", "kernel_subpaso": "off", "puntas_args": "on", "dist_vec": "off",
+FISICA_PERF_DEFAULT = {"hud_panel": "on", "kernel_subpaso": "off", "puntas_args": "on", "dist_vec": "on",
                        "solape_gpu": "off"}
 
 

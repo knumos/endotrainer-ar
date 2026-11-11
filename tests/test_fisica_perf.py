@@ -137,5 +137,36 @@ class TestSolverIdentico(unittest.TestCase):
         sim.renderer.release()
 
 
+
+@unittest.skipUnless(importlib.util.find_spec("taichi"), "taichi no instalado")
+class TestDistVec(unittest.TestCase):
+    """G: structure_distances vectorizado == segmento a segmento, bit a bit (dict completo)."""
+    def _check(self, procedure, preset):
+        from endotrainer.sim3d.app3d import Sim3D
+        sim = Sim3D(320, 180, preset, "cpu", verbose=False, procedure=procedure)
+        T = sim.tissue; rng = np.random.default_rng(5); X = T.positions()
+        P = [rng.uniform(X.min(0) - 0.01, X.max(0) + 0.01, (600, 3))]
+        for s in T.scene.structures:
+            pts = np.asarray(s["pts"]); P.append(pts[rng.integers(0, len(pts), 60)] + rng.normal(size=(60, 3)) * s["radius"] * 1.5)
+            P.append(pts)                                      # extremos exactos (t = 0 / 1)
+        P = np.vstack(P)
+        T._dvec = False; ref = [T.structure_distances(p) for p in P]; nref = [T.nearest_critical(p) for p in P]
+        T._dvec = True; new = [T.structure_distances(p) for p in P]; nnew = [T.nearest_critical(p) for p in P]
+        self.assertEqual(ref, new); self.assertEqual(nref, nnew)
+        self.assertEqual([list(d) for d in ref], [list(d) for d in new])       # mismo orden de claves
+        sim.renderer.release()
+
+    def test_pelvis(self):
+        self._check("pelvis", "test")
+
+    def test_colecisto(self):
+        self._check("colecistectomia", "baja")
+
+    def test_flag(self):
+        from endotrainer.sim3d.app3d import Sim3D
+        sim = Sim3D(320, 180, "test", "cpu", verbose=False, local_cfg={"sim3d_gpu": {"fisica_perf": {"dist_vec": "off"}}})
+        self.assertFalse(sim.tissue._dist_vec_on()); sim.renderer.release()
+
+
 if __name__ == "__main__":
     unittest.main()
