@@ -128,6 +128,35 @@ class TestApxAnatomia(unittest.TestCase):
         for n in DEEP:
             self.assertGreater(_gap(n, APX), 0.003, n); self.assertGreater(_gap(n, AAP), 0.001, n)
 
+    def test_tubes_crossing_fat_surface_no_crown(self):
+        """EndoPhys 11/11: un tubo cuyo eje queda 3-5 mm bajo el techo de grasa solo asoma la corona; la anchura de la
+        interseccion (2*sqrt(r^2-h^2)) oscila de 0 a ~9 mm y los huecos de la malla la dejan dentada (íleon en 1.3.25+A).
+        Regla: eje a +-1,5 mm del techo (sale ~media sección, anchura ~2r estable) o enterrado >= 2 mm."""
+        from check_anatomy3d import _pts
+        from endotrainer.sim3d.scene import fat_top
+        c = _cfg()
+        for n in (APX, CEC, ILE):
+            s = _st(c)[n]; P = _pts(s["pts"]); h = fat_top(P[:, 0], P[:, 1], c) - P[:, 2]
+            buried = P[:, 2] + s["radius"] <= fat_top(P[:, 0], P[:, 1], c) - 0.002
+            self.assertTrue(np.all((np.abs(h) <= 0.0015) | buried), (n, float(h.min()), float(h.max())))
+
+    def test_appendicular_corridor(self):
+        """EndoPhys 11/11: holgura A. apendicular / críticas >= 2,5 mm (alerta 2 mm + punta 1,2 mm - 0,7 mm de pared
+        tocada) y >= 60 % de la longitud ligable con la punta en cualquier cara (d_crit >= 3 mm, regla térmica)."""
+        from check_anatomy3d import _pts
+        from endotrainer.sim3d.scene import poly_dist
+        c = _cfg(); st = _st(c)
+        for n in (ILE, URE, GON, ILI):
+            self.assertGreaterEqual(_gap(n, AAP), 0.0025, n)
+        a = st[AAP]; A = _pts(a["pts"]); crit = [s for s in c["structures"] if s.get("critical")]
+        ang = np.linspace(0, 2 * np.pi, 12, endpoint=False); ok = []
+        for i in range(len(A)):
+            t = A[min(i + 1, len(A) - 1)] - A[max(i - 1, 0)]; t = t / np.linalg.norm(t)
+            u = np.cross(t, [0, 0, 1.0]); u /= np.linalg.norm(u); w = np.cross(t, u)
+            P = A[i] + (a["radius"] + 0.0005) * (np.cos(ang)[:, None] * u + np.sin(ang)[:, None] * w)
+            ok.append(bool((np.min([poly_dist(P, s["pts"]) - s["radius"] for s in crit], 0) >= c["clear"]["thermal_spread_m"]).all()))
+        self.assertGreaterEqual(np.mean(ok), 0.6)
+
     def test_anatomy_clean(self):
         from check_anatomy3d import conflicts
         self.assertEqual(conflicts(PROC), [])
