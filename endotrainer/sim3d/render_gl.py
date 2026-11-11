@@ -266,6 +266,15 @@ def gl_projection(K, w, h, near, far):
     return P @ cv2gl
 
 
+def _cv2_ok():
+    """F0-d: la lectura rapida necesita OpenCV (ya es dependencia de la app); sin el, camino de 1.3.29."""
+    try:
+        import cv2  # noqa: F401
+        return True
+    except Exception:  # noqa
+        return False
+
+
 def create_context():
     import moderngl
     errs = []
@@ -349,6 +358,9 @@ class LapRenderer:
         self.dep_tex = ctx.depth_texture((w, h))
         self.fbo = ctx.framebuffer([self.col_tex], self.dep_tex)
         self.out_rb = ctx.renderbuffer((w, h), 3); self.out = ctx.framebuffer([self.out_rb])
+        self._lectura_rapida = self.rd.get("lectura_rapida", "on") != "off" and _cv2_ok()
+        if self._lectura_rapida:               # F0-d: buffer de lectura reutilizado (sin 2,7 MB nuevos por frame)
+            self._rb_buf = bytearray(w * h * 4); self._rb_img = np.frombuffer(self._rb_buf, np.uint8).reshape(h, w, 4)
         # estructuras estaticas
         self.static = []; self.static_done = {}; self._static_bufs = []
         for s in tissue.scene.structures:
@@ -689,10 +701,16 @@ class LapRenderer:
         _u(pp, "znear", near); _u(pp, "zfar", far); _u(pp, "circle", self.rc.get("circle", 1.12) * self.w / self.h)
         with tm.pase("post"):
             self.vao_post.render(self.mgl.TRIANGLE_STRIP)
-        with tm.cpu("cpu_readback"):
-            img = np.frombuffer(self.out.read(components=3), np.uint8).reshape(self.h, self.w, 3)
-        with tm.cpu("cpu_flip"):
-            img = np.ascontiguousarray(img[::-1, :, ::-1])
+        if self._lectura_rapida:               # F0-d: RGBA (camino rapido de glReadPixels) en un buffer fijo + volteo y
+            with tm.cpu("cpu_readback"):       # RGB->BGR con OpenCV (SIMD): mismos bytes que el camino de 1.3.29
+                self.out.read_into(self._rb_buf, components=4)
+            with tm.cpu("cpu_flip"):
+                img = cv2.cvtColor(cv2.flip(self._rb_img, 0), cv2.COLOR_RGBA2BGR)
+        else:
+            with tm.cpu("cpu_readback"):
+                img = np.frombuffer(self.out.read(components=3), np.uint8).reshape(self.h, self.w, 3)
+            with tm.cpu("cpu_flip"):
+                img = np.ascontiguousarray(img[::-1, :, ::-1])
         if tm.enabled:
             self.last_timings = tm.collect()   # tras el readback: la GPU ya termino, q.elapsed no espera
         return img

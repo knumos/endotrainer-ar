@@ -33,7 +33,10 @@ ALIAS = {"sangre": "sangrado", "detalle_normal": "detalle"}       # nombre del d
 EFFECTS = IMPLEMENTED + RESERVED
 # sombra_celdas (F0-c): alturas bajo las puntas sin heightmap completo. Resultado identico -> ON siempre; no es un
 # efecto visual (no cuenta para any_on ni para modo off). 'off' = heightmap completo de v1.3.29 (kill switch).
-RENDER_D_DEFAULT = {"modo": "por_efecto", "gl_timers": False, "csv": True, "sombra_celdas": "on", **{e: "off" for e in EFFECTS}}
+# superficie_rapida y lectura_rapida (F0-d): misma salida bit a bit, ON siempre; tampoco son efectos. 'off' = camino
+# de v1.3.29: np.unique de la frontera tras cada desgarro / lectura RGB + volteo numpy del frame final.
+KILL_SWITCHES = ("sombra_celdas", "superficie_rapida", "lectura_rapida")
+RENDER_D_DEFAULT = {"modo": "por_efecto", "gl_timers": False, "csv": True, **{k: "on" for k in KILL_SWITCHES}, **{e: "off" for e in EFFECTS}}
 
 # Pasadas instrumentadas (orden del frame). Futuras: sombra_mapa, ssao, sangre.
 PASES = ("bg", "estaticas", "tejido", "instrumentos", "extras", "humo", "gotas", "post")
@@ -182,10 +185,10 @@ def render_d_cfg(cfg=None, cli=None):
             if m not in MODOS:
                 avisos.append(f"render_d.modo={v!r} invalido -> off"); m = "off"
             out["modo"] = m
-        elif k == "sombra_celdas":
+        elif k in KILL_SWITCHES:
             nv = _norm_val(v)
             if nv is None:
-                avisos.append(f"render_d.sombra_celdas={v!r} invalido -> on"); nv = "on"
+                avisos.append(f"render_d.{k}={v!r} invalido -> on"); nv = "on"
             out[k] = "off" if nv == "off" else "on"
         elif k in ("gl_timers", "csv"):
             out[k] = bool(v) if not isinstance(v, str) else v.strip().lower() in ("1", "true", "on", "si", "sí", "yes")
