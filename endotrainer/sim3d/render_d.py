@@ -26,8 +26,8 @@ from datetime import datetime
 
 VALID = ("off", "auto", "on")
 MODOS = ("por_efecto", "off", "auto", "on")
-IMPLEMENTED = ()                                                  # efectos con codigo (F0: ninguno; F0-b: instr_cache)
-RESERVED = ("instr_cache", "sangre", "detalle", "ao", "ssao", "sombra_mapa")   # se aceptan y se ignoran
+IMPLEMENTED = ("instr_cache",)                                    # efectos con codigo (F0-b: instr_cache)
+RESERVED = ("sangre", "detalle", "ao", "ssao", "sombra_mapa")     # F1-F4: se aceptan y se ignoran
 EFFECTS = IMPLEMENTED + RESERVED
 RENDER_D_DEFAULT = {"modo": "por_efecto", "gl_timers": False, "csv": True, **{e: "off" for e in EFFECTS}}
 

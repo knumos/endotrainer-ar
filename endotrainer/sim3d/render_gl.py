@@ -117,6 +117,118 @@ def tube_mesh(pts, r, seg=18, rings_per_seg=10):
     return np.array(V, np.float32), np.array(N, np.float32), np.array(F, np.int32)
 
 
+_TUBE_TABLES = {}
+
+
+def _tube_tables(n_pts, seg, rings_per_seg):
+    """Constantes de tube_mesh por forma (n puntos, seg, anillos): t de cada anillo, cos/sin de cada segmento y caras.
+    Calculadas con las MISMAS expresiones escalares que tube_mesh (resultado identico bit a bit)."""
+    key = (n_pts, seg, rings_per_seg)
+    tb = _TUBE_TABLES.get(key)
+    if tb is None:
+        ts = np.linspace(0, 1, rings_per_seg, endpoint=False)
+        cs = np.array([np.cos(2 * np.pi * k / seg) for k in range(seg)], float)
+        sn = np.array([np.sin(2 * np.pi * k / seg) for k in range(seg)], float)
+        n_rings = (n_pts - 1) * rings_per_seg + 1
+        F = []
+        for i in range(n_rings - 1):
+            for k in range(seg):
+                a0, a1 = i * seg + k, i * seg + (k + 1) % seg; b0, b1 = a0 + seg, a1 + seg
+                F += [(a0, b0, a1), (a1, b0, b1)]
+        F = np.array(F, np.int32); F.setflags(write=False)
+        tb = _TUBE_TABLES[key] = (ts, cs[None, :, None], sn[None, :, None], F)
+    return tb
+
+
+def tubes_fast(specs):
+    """Varias llamadas a tube_mesh(pts, r, seg, rings) de golpe -> [(V, N, F)] IDENTICOS bit a bit a tube_mesh.
+    Mismas operaciones IEEE en el mismo orden: anillos con la misma interpolacion escalar, normas con
+    np.linalg.norm por vector (misma reduccion que tube_mesh) y np.cross/productos/sumas elemento a elemento en bloque
+    (np.cross hace las mismas multiplicaciones y restas con cualquier forma). Opcion D F0-b (render_d.instr_cache).
+    Las caras devueltas son de solo lectura (compartidas entre frames)."""
+    Ps, spans = [], []
+    for pts, r, seg, rings in specs:
+        pts = np.asarray(pts, float); ts = _tube_tables(len(pts), seg, rings)[0]
+        P = []
+        for i in range(len(pts) - 1):
+            for t in ts:
+                P.append(pts[i] * (1 - t) + pts[i + 1] * t)
+        P.append(pts[-1]); P = np.array(P)
+        n = len(P); idx = np.arange(n)
+        spans.append((len(Ps) and sum(len(x) for x in Ps), n, np.minimum(idx + 1, n - 1), np.maximum(idx - 1, 0)))
+        Ps.append(P)
+    if not Ps:
+        return []
+    PA = np.concatenate(Ps)
+    nxt = np.concatenate([o + a for o, _, a, _ in spans]); prv = np.concatenate([o + b for o, _, _, b in spans])
+    tng = PA[nxt] - PA[prv]
+    tng = tng / np.array([max(np.linalg.norm(v), 1e-12) for v in tng])[:, None]
+    up = np.where((np.abs(tng[:, 2]) > 0.9)[:, None], np.array([1.0, 0.0, 0.0]), np.array([0.0, 0.0, 1.0]))
+    A = np.cross(tng, up)
+    A = A / np.array([max(np.linalg.norm(v), 1e-12) for v in A])[:, None]
+    B = np.cross(tng, A)
+    out = []
+    for (o, n, _, _), (pts, r, seg, rings), P in zip(spans, specs, Ps):
+        _, cs, sn, F = _tube_tables(len(np.asarray(pts)), seg, rings)
+        nn = cs * A[o:o + n, None, :] + sn * B[o:o + n, None, :]
+        V = P[:, None, :] + nn * r
+        out.append((V.reshape(-1, 3).astype(np.float32), nn.reshape(-1, 3).astype(np.float32), F))
+    return out
+
+
+def tube_mesh_fast(pts, r, seg=18, rings_per_seg=10):
+    """tube_mesh identico bit a bit, vectorizado (ver tubes_fast)."""
+    return tubes_fast([(pts, r, seg, rings_per_seg)])[0]
+
+
+class _MeshSlot:
+    """Malla de instrumento/extra con buffers y VAO PERSISTENTES (opcion D F0-b): por frame solo se reescriben los
+    datos (orphan + write); colores, sangre (0) e indices solo si cambian. Crece si hace falta; nunca por frame."""
+
+    def __init__(self, ctx, prog):
+        self.ctx, self.prog = ctx, prog; self.cap_v = self.cap_i = 0; self.vao = None; self.bufs = []
+        self._ckey = self._ikey = None; self.n_idx = 0
+
+    def _alloc(self, nv, ni):
+        self.release()
+        cv, ci = max(nv, int(nv * 1.25) + 8), max(ni, int(ni * 1.25) + 24)
+        ctx = self.ctx
+        self.b_pos = ctx.buffer(reserve=cv * 12, dynamic=True); self.b_nrm = ctx.buffer(reserve=cv * 12, dynamic=True)
+        self.b_col = ctx.buffer(reserve=cv * 12, dynamic=True); self.b_bld = ctx.buffer(reserve=cv * 4)
+        self.b_bld.write(b"\x00" * (cv * 4))
+        self.b_idx = ctx.buffer(reserve=ci * 4, dynamic=True)
+        self.bufs = [self.b_pos, self.b_nrm, self.b_col, self.b_bld, self.b_idx]
+        self.vao = ctx.vertex_array(self.prog, [(self.b_pos, "3f", "pos"), (self.b_nrm, "3f", "nrm"), (self.b_col, "3f", "col"),
+                                                (self.b_bld, "1f", "blood")], self.b_idx, skip_errors=True)
+        self.cap_v, self.cap_i = cv, ci; self._ckey = self._ikey = None
+
+    def update(self, V, N, C, F):
+        nv, ni = len(V), int(np.size(F))
+        if nv > self.cap_v or ni > self.cap_i or self.vao is None:
+            self._alloc(nv, ni)
+        self.b_pos.orphan(); self.b_pos.write(np.ascontiguousarray(V, np.float32).tobytes())
+        self.b_nrm.orphan(); self.b_nrm.write(np.ascontiguousarray(N, np.float32).tobytes())
+        cb = np.ascontiguousarray(C, np.float32).tobytes()
+        if cb != self._ckey:
+            self.b_col.write(cb); self._ckey = cb
+        ib = np.ascontiguousarray(F, np.int32).tobytes()
+        if ib != self._ikey:
+            self.b_idx.write(ib); self._ikey = ib
+        self.n_idx = ni
+
+    def render(self):
+        if self.n_idx:
+            self.vao.render(vertices=self.n_idx)
+
+    def release(self):
+        for o in ([self.vao] if self.vao is not None else []) + self.bufs:
+            try:
+                o.release()
+            except Exception:
+                pass
+        self.vao = None; self.bufs = []
+
+
 def sphere_mesh(c, r, n=14):
     V, N = [], []
     for i in range(n + 1):
@@ -188,6 +300,7 @@ class LapRenderer:
             self.rd_medido = read_medido(PRESET_CACHE, clave_gl(ctx.info))
         self.rd_act, self.rd_motivos = resolve_effects(self.rd, self.tier, self.preset, self.rd_medido)
         self.timers = GLTimers(ctx, self.rd["gl_timers"])
+        self._tool_slots = []; self._extra_slots = []          # F0-b (instr_cache): buffers persistentes, vacios si off
         self.last_timings = {}
         self.p_bg = ctx.program(vertex_shader=VS_BG, fragment_shader=FS_BG)
         from .sombra import sombra_cfg, inject
@@ -264,6 +377,41 @@ class LapRenderer:
                 out.append((V, N, np.tile(jc, (len(V), 1)), F))
         return out
 
+    def _tool_meshes_fast(self, tools):
+        """Igual que _tool_meshes (mismos arrays bit a bit) con tubes_fast y colores cacheados (F0-b)."""
+        cc = self.__dict__.setdefault("_col_cache", {}) if self is not None else {}
+
+        def tile(col, n):
+            k = (col, n); a = cc.get(k)
+            if a is None:
+                a = cc[k] = np.tile(np.array(col, np.float32), (n, 1))
+            return a
+        specs, cols = [], []
+        for tl in tools:
+            p, axis, jaw = np.asarray(tl["pos"], float), np.asarray(tl["axis"], float), tl.get("jaw")
+            axis = axis / np.linalg.norm(axis)
+            L = float(np.clip(tl.get("len", 0.12), 0.12, 0.40))
+            specs.append(([p + axis * 0.009, p + axis * L], 0.0025, 12, 2)); cols.append((0.55, 0.56, 0.58))
+            side = np.cross(axis, [0, 0, 1.0]); side /= max(np.linalg.norm(side), 1e-9)
+            op = 0.004 if jaw == "ABIERTA" else 0.0006
+            for sg in (-1, 1):
+                specs.append(([p + axis * 0.009 + side * sg * 0.0007, p + side * sg * op], 0.0009, 10, 2))
+                cols.append((0.85, 0.75, 0.25) if tl.get("cautery") else (0.35, 0.36, 0.38))
+        return [(V, N, tile(c, len(V)), F) for (V, N, F), c in zip(tubes_fast(specs), cols)]
+
+    def _draw_cached(self, slots, i, V_, N_, C_, F_, front):
+        """Como _draw_temp pero con buffers persistentes (render_d.instr_cache): mismos datos y estado GL."""
+        while len(slots) <= i:
+            slots.append(_MeshSlot(self.ctx, self.p_mesh))
+        sl = slots[i]; sl.update(V_, N_, C_, F_)
+        if front:
+            ctx = self.ctx
+            ctx.depth_func = "1"; sl.render()
+            ctx.depth_func = "<="; sl.render()
+            ctx.depth_func = "<"
+        else:
+            sl.render()
+
     def render(self, frame_bgr, K, R, tvec, now, tools=(), opacity=0.96, dim=1.0):
         """R,tvec: mundo(tejido, m) -> camara OpenCV. Devuelve imagen BGR uint8 (h,w,3)."""
         import cv2
@@ -331,17 +479,24 @@ class LapRenderer:
         if self._sombra_on:
             _u(pm, "nsh", 0)                   # instrumentos y mallas extra (hilo, aguja) sin sombra
         front = bool(self.rc.get("tools_in_front", True))
+        cache = self.rd_act.get("instr_cache", False)      # F0-b: OFF = camino de v1.3.29 (crear/liberar por frame)
         with tm.cpu("cpu_mallas_instr"):
             extra = list(t.extra_meshes()) if hasattr(t, "extra_meshes") else []
-            tool_meshes = list(self._tool_meshes(tools))
+            tool_meshes = list(self._tool_meshes_fast(tools) if cache else self._tool_meshes(tools))
         # mismo orden GL que v1.3.29 (instrumentos y luego extras); dos bucles solo para poder cronometrar cada pasada
         with tm.pase("instrumentos"):
-            for V_, N_, C_, F_ in tool_meshes:
-                self._draw_temp(V_, N_, C_, F_, front)
+            for i, (V_, N_, C_, F_) in enumerate(tool_meshes):
+                if cache:
+                    self._draw_cached(self._tool_slots, i, V_, N_, C_, F_, front)
+                else:
+                    self._draw_temp(V_, N_, C_, F_, front)
         if extra:
             with tm.pase("extras"):
-                for V_, N_, C_, F_ in extra:
-                    self._draw_temp(V_, N_, C_, F_, False)
+                for i, (V_, N_, C_, F_) in enumerate(extra):
+                    if cache:
+                        self._draw_cached(self._extra_slots, i, V_, N_, C_, F_, False)
+                    else:
+                        self._draw_temp(V_, N_, C_, F_, False)
         # humo
         sm = t.smoke
         if len(sm):
@@ -410,6 +565,8 @@ class LapRenderer:
         self._released = True
         if getattr(self, "timers", None) is not None:
             self.timers.release()
+        for sl in getattr(self, "_tool_slots", []) + getattr(self, "_extra_slots", []):
+            sl.release()
         objects = [self.vao_t, self.b_idx, self.b_pos, self.b_nrm, self.b_col, self.b_bld,
                    self.vao_smoke, self.b_smoke, self.vao_bg, self.vao_post, self.b_quad,
                    self.fbo, self.out, self.out_rb, self.cam_tex, self.col_tex, self.dep_tex,
