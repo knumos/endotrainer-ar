@@ -259,6 +259,9 @@ class Sim3D:
             self.c["timers"] = {**(self.c.get("timers") or {}), **lt}
         from .timers import timers_cfg
         self.timers = timers_cfg(self.c); self._t_frame_last = None
+        ls = (local_cfg.get("sim3d_gpu") or {}).get("sombra")      # config.yaml: sim3d_gpu.sombra (solo dibujo)
+        if isinstance(ls, dict):
+            self.c["sombra"] = {**(self.c.get("sombra") or {}), **ls}
         self.active = backend.init([backend_name] if backend_name else self.c["backend_order"], verbose=verbose)
         from .tissue import Tissue3D
         from .render_gl import LapRenderer
@@ -1124,10 +1127,10 @@ def _bench_tool(i, w, h):
     return {"izquierda": px}, {"izquierda": CLOSED if t % 3.0 < 1.0 else OPEN}
 
 
-def bench(preset="auto", backend_name=None, frames=180, w=1280, h=720, procedure="pelvis", warmup=10, tools=False):
+def bench(preset="auto", backend_name=None, frames=180, w=1280, h=720, procedure="pelvis", warmup=10, tools=False, local_cfg=None):
     """tools=True: con una pinza sintetica (raycast, agarre, desgarro y diseccion cuentan, como en uso real).
     Sin pinza el frame no incluye esa parte CPU, que escala con la malla, y el preset medido quedaba optimista."""
-    sim = Sim3D(w, h, preset, backend_name, verbose=False, procedure=procedure)
+    sim = Sim3D(w, h, preset, backend_name, local_cfg=local_cfg, verbose=False, procedure=procedure)
     sim.max_sub = sim.tissue.substeps   # sin adaptacion durante la medida
     sim._adapt = lambda: None
     R0, t0 = sim.scope.pose(); raw = synthetic_box_frame(sim, R0, t0, w, h)

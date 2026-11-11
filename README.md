@@ -161,6 +161,15 @@ Verde = trayectoria / zona segura · Amarillo = objetivos (puntos, estaciones, m
 La anatomia es **esquematica y aproximada** (posiciones, trayectos y grosores elegidos para la practica en box-trainer, no anatomia real ni a escala). Revisar (1.3.0): estaciones JES y JSCCR, variabilidad de la cólica derecha, holgura tráquea/recurrente, trayecto del conducto torácico, nivel de ligadura de la VMI, nervios hipogástricos. Revisar: relaciones de ureter / vasos iliacos / nervio obturador en el modo pelvico y el 6; posiciones de AP, bronquio, recurrente y frenico en VATS; arco no-go de pared anterior en TAMIS; textos de los pasos.
 
 ## Changelog
+### Sombra virtual de la pinza (rama `feat/sombra-pinza`, para 1.3.27)
+- **Sombra de cada pinza sobre el tejido (modo 3D)**, las dos manos y todos los procedimientos 3D. Es una señal de profundidad: la luz del laparoscopio es coaxial y una sombra física quedaría escondida detrás del instrumento. La punta y el vástago se proyectan en vertical sobre el tejido: una mancha suave bajo la punta y una franja bajo el vástago.
+- **Aviso de proximidad**: la mancha se hace más pequeña y oscura al acercarse la punta; a ≤ 3 mm aparece un anillo tenue y al tocar, un brillo cálido. No se añade nada al HUD.
+- Configuración (`config.yaml`): `sim3d_gpu: {sombra: {activa: true, intensidad: 0.45, radio_mm: 7, aviso_mm: 3}}`. Con `activa: false` se usa el shader de 1.3.26 sin cambios (imagen idéntica bit a bit).
+- Solo dibujo: no cambia la física, la puntuación, el tracking ni el agarre. Sin versión web.
+- Con `tracking.depth` apagado (por defecto) la punta real se apoya en la superficie, así que la mancha marca casi siempre contacto. La altura cambia con la rueda del ratón, al levantar tejido agarrado o en el plano de trabajo en el aire de las anastomosis. La franja del vástago se ve siempre.
+- Coste: `python tools/bench_sombra_render.py` (render ON/OFF intercalado) y `python tools/bench_sombra.py` (bench completo con la pinza sintética).
+- Pruebas: `tests/test_sombra_pinza.py`.
+
 ### 1.3.26 (temporizadores en tiempo real y diagnóstico de mordazas)
 - **Los tiempos de la simulación ya no dependen de los fps** (`sim3d_gpu.timers.tiempo_real`, **encendido**; parche de EndoPhys). Antes cada frame contaba como 1/60 s, así que con la cámara a 8-12 fps todo iba unas 5 veces más lento. Ahora se usa el tiempo real entre frames, con un tope de 0,15 s por frame:
   - **Ligadura con energía: ~0,3 s** a cualquier fps (antes 1,4 s a 12 fps y nunca a 8 fps). Se reinicia si sueltas la energía, sales del pedículo, se pierde la punta o pasan más de 0,3 s sin frames. Un solo frame largo nunca completa una ligadura. La regla de 3 mm de las estructuras críticas sigue igual.
