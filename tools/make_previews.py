@@ -4,7 +4,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from endotrainer.sim3d import app3d
 
 PICK = {"pelvis": "3", "vats": "3", "tamis": "3", "anastomosis": "6_nudo", "anastomosis_colon": "6_nudo", "uniportal": "6_nudo", "tamis_cierre": "6_nudo",
-        "gastrectomia_distal": "4", "anastomosis_gastroyeyunal": "6_nudo", "resection_anterior_baja": "4", "anastomosis_colorrectal": "6_nudo", "ivor_abdominal": "4", "ivor_toracica": "4", "hemicolectomia_der": "4", "hemicolectomia_izq": "4", "ivor_anastomosis": "6_nudo", "anastomosis_ileocolica": "6_nudo"}
+        "gastrectomia_distal": "4", "anastomosis_gastroyeyunal": "6_nudo", "resection_anterior_baja": "4", "anastomosis_colorrectal": "6_nudo", "apendicectomia": "4", "ivor_abdominal": "4", "ivor_toracica": "4", "hemicolectomia_der": "4", "hemicolectomia_izq": "4", "ivor_anastomosis": "6_nudo", "anastomosis_ileocolica": "6_nudo"}
 
 
 def extra(proc, d, shot):

@@ -2496,7 +2496,8 @@
       "Lig. umbilical medial",
       "Ureter"
      ]
-    ]
+    ],
+    "nivel": 2
    },
    "anastomosis": {
     "title": "Anastomosis intestinal termino-terminal (delgado)",
@@ -2507,7 +2508,8 @@
      "Tracción del hilo suave en el eje: aproxima sin cortar el tejido.",
      "Siguientes puntos cada 4-5 mm hasta completar el plan.",
      "Nudo de cirujano 2-1-1 (tecla k) y comprueba la aposición."
-    ]
+    ],
+    "nivel": 0
    },
    "anastomosis_colon": {
     "title": "Anastomosis colocólica · tras hemicolectomía izquierda (sutura manual)",
@@ -2552,7 +2554,8 @@
      "Empieza por el borde mesentérico y avanza cada 4-5 mm.",
      "Tensión moderada: el colon se corta antes con tracción brusca.",
      "Cierra con nudo de cirujano 2-1-1 (tecla k)."
-    ]
+    ],
+    "nivel": 3
    },
    "vats": {
     "title": "VATS izquierda · linfadenectomía mediastínica (4L, 7, 10L)",
@@ -2807,7 +2810,8 @@
      "Estación 10L: ganglios hiliares junto al bronquio principal izquierdo.",
      "Revisa hemostasia y que no quede ganglio parcialmente expuesto."
     ],
-    "_fuentes": "Cayado aórtico Ø24 mm: arco transverso distal 26,1 ± 4,1 mm e istmo 24,7 ± 4,0 mm (Hager et al., J Thorac Cardiovasc Surg 2002;123:1060-6, PMID 12063451). Arteria pulmonar izquierda Ø18 mm: media 18,1 ± 4,3 mm (Pirinç et al., Anatomy 2020;14:22-8, doi:10.2399/ana.20.013); límite superior normal 22,1 mm (Bozlar et al., Acta Radiol 2007;48:1086-91, PMID 17963079). Recurrente izquierdo: nace del vago a la izquierda del cayado y lo rodea por debajo donde se inserta el ligamento arterioso (Gray's Anatomy, 20.ª ed., texto de dominio público en IMAIOS). Bronquio principal izq. Ø13 mm: menor que el derecho (Gray's). Estaciones 4L/5 (mapa IASLC; Rusch et al., J Thorac Oncol 2009;4:568-77, PMID 19357537): 4L = a la izquierda del borde lateral izquierdo de la tráquea y MEDIAL al ligamento arterioso, entre el borde superior del cayado y el borde superior de la AP izquierda; 5 (subaórtica) = LATERAL al ligamento arterioso, entre el borde inferior del cayado y el borde superior de la AP izquierda; el ligamento arterioso es el límite entre ambas (Kim, van Beek y Murchison, Tuberc Respir Dis 2015;78:180-9, PMID 26175770, PMC4499584). En el modelo z = hacia la óptica = lateral (hemitórax izq.): el ganglio 4L tiene su centro 4,6 mm medial al eje del ligamento (APROXIMADO; ligamento 3 mm más lateral que antes para dejar sitio al ganglio dentro de la grasa)."
+    "_fuentes": "Cayado aórtico Ø24 mm: arco transverso distal 26,1 ± 4,1 mm e istmo 24,7 ± 4,0 mm (Hager et al., J Thorac Cardiovasc Surg 2002;123:1060-6, PMID 12063451). Arteria pulmonar izquierda Ø18 mm: media 18,1 ± 4,3 mm (Pirinç et al., Anatomy 2020;14:22-8, doi:10.2399/ana.20.013); límite superior normal 22,1 mm (Bozlar et al., Acta Radiol 2007;48:1086-91, PMID 17963079). Recurrente izquierdo: nace del vago a la izquierda del cayado y lo rodea por debajo donde se inserta el ligamento arterioso (Gray's Anatomy, 20.ª ed., texto de dominio público en IMAIOS). Bronquio principal izq. Ø13 mm: menor que el derecho (Gray's). Estaciones 4L/5 (mapa IASLC; Rusch et al., J Thorac Oncol 2009;4:568-77, PMID 19357537): 4L = a la izquierda del borde lateral izquierdo de la tráquea y MEDIAL al ligamento arterioso, entre el borde superior del cayado y el borde superior de la AP izquierda; 5 (subaórtica) = LATERAL al ligamento arterioso, entre el borde inferior del cayado y el borde superior de la AP izquierda; el ligamento arterioso es el límite entre ambas (Kim, van Beek y Murchison, Tuberc Respir Dis 2015;78:180-9, PMID 26175770, PMC4499584). En el modelo z = hacia la óptica = lateral (hemitórax izq.): el ganglio 4L tiene su centro 4,6 mm medial al eje del ligamento (APROXIMADO; ligamento 3 mm más lateral que antes para dejar sitio al ganglio dentro de la grasa).",
+    "nivel": 2
    },
    "tamis": {
     "title": "TAMIS · escisión de espesor completo (margen 1 cm)",
@@ -2933,7 +2937,8 @@
     },
     "rest_stable": true,
     "_rest_stable": "neo-Hookean estable en reposo: con la pared rectal 10x mas rigida la forma antigua arrancaba en transitorio y dejaba ~35 tets invertidos (v1.3.3)",
-    "aviso_hud": "Pared anterior (próstata / vagina): fuera del campo 3D, por delante de la luz. No profundices hacia ella."
+    "aviso_hud": "Pared anterior (próstata / vagina): fuera del campo 3D, por delante de la luz. No profundices hacia ella.",
+    "nivel": 2
    },
    "uniportal": {
     "title": "VATS uniportal · sleeve bronquial (sutura continua, pared membranosa primero)",
@@ -3055,7 +3060,8 @@
      "Puntos cada 4-5 mm, transmurales, sin desgarrar el cartílago.",
      "Avanza hacia la pared cartilaginosa (anterior).",
      "Tracción del hilo suave y nudo de cirujano 2-1-1 (tecla k)."
-    ]
+    ],
+    "nivel": 4
    },
    "tamis_cierre": {
     "title": "TAMIS · cierre del defecto (sutura continua transversal)",
@@ -3115,7 +3121,8 @@
      "Empieza en un angulo del defecto y avanza cada 5 mm, bocados de espesor completo.",
      "Tensión moderada: la pared rectal se corta con tracción brusca.",
      "Cierra con nudo 2-1-1 (tecla k) y revisa que no quede hueco."
-    ]
+    ],
+    "nivel": 2
    },
    "ivor_abdominal": {
     "title": "Ivor Lewis 1/3 · fase abdominal (movilización gástrica, AGI, ganglios 7/9/8a/11p/3a)",
@@ -3364,7 +3371,8 @@
      "Liga y secciona la vena y la arteria gástricas izquierdas en su origen, con el ganglio 7 en la pieza.",
      "Libera la curvatura menor (ganglio 3a) hacia el hiato.",
      "Tubulización de la plastia (3-4 cm) con endograpadora: fuera del simulador en esta versión."
-    ]
+    ],
+    "nivel": 3
    },
    "ivor_toracica": {
     "title": "Ivor Lewis 2/3 · fase torácica VATS derecha (ácigos, esófago, ganglios 107/108/110)",
@@ -3679,7 +3687,8 @@
       "substeps": 8,
       "_nota": "6 subpasos: 1 tet de ganglio volteado al arrancar en la malla gruesa de pruebas (v1.3.3)"
      }
-    }
+    },
+    "nivel": 4
    },
    "ivor_anastomosis": {
     "title": "Ivor Lewis 3/3 · anastomosis esofagogástrica intratorácica (manual)",
@@ -3741,7 +3750,8 @@
      "Puntos cada 4-5 mm; el esófago no tiene serosa: tracción muy suave.",
      "Cierra la cara anterior y anuda 2-1-1 (tecla k).",
      "Revisa que no queden huecos entre puntos."
-    ]
+    ],
+    "nivel": 4
    },
    "hemicolectomia_der": {
     "title": "Hemicolectomía derecha · control vascular + D2 + movilización (APROXIMADO)",
@@ -4073,7 +4083,8 @@
     "next_anastomosis": {
      "mode": "anastomosis_ileocolica",
      "menu": "J"
-    }
+    },
+    "nivel": 3
    },
    "hemicolectomia_izq": {
     "title": "Hemicolectomía izquierda · control vascular + D2 + movilización (APROXIMADO)",
@@ -4415,7 +4426,8 @@
     "next_anastomosis": {
      "mode": "anastomosis_colon",
      "menu": "3"
-    }
+    },
+    "nivel": 3
    },
    "anastomosis_ileocolica": {
     "title": "Anastomosis ileocólica término-terminal (tras hemicolectomía derecha)",
@@ -4454,7 +4466,8 @@
      "Tracción moderada: el íleon se corta antes con tracción brusca.",
      "Cierra con nudo 2-1-1 (tecla k) y cierra el defecto mesentérico.",
      "Ejercicio de sutura manual término-terminal. En la práctica suele hacerse latero-lateral mecánica (término-terminal funcional), con menos fugas que la manual (Cochrane, Choy 2011, PMID 21901690)."
-    ]
+    ],
+    "nivel": 3
    },
    "gastrectomia_distal": {
     "title": "Gastrectomía distal · control vascular + D2 + movilización (APROXIMADO)",
@@ -4878,7 +4891,8 @@
      "mode": "anastomosis_gastroyeyunal",
      "menu": "L"
     },
-    "hud_nodes_per_line": 3
+    "hud_nodes_per_line": 3,
+    "nivel": 4
    },
    "anastomosis_gastroyeyunal": {
     "title": "Anastomosis gastroyeyunal tras gastrectomía distal · sutura manual (APROXIMADO)",
@@ -4917,7 +4931,8 @@
      "En clínica, la gastroyeyunostomía Billroth II o en Y de Roux suele ser laterolateral / mecánica; este modo es un sustituto manual término-terminal.",
      "Comprueba orientación, vascularización y ausencia de tensión; distribuye puntos y cierra con nudo 2-1-1 (k).",
      "No se simulan grapadora, sección, extracción de pieza ni una segunda yeyunoyeyunostomía. No cambia automáticamente de modo."
-    ]
+    ],
+    "nivel": 4
    },
    "resection_anterior_baja": {
     "title": "Resección anterior baja · ligadura alta de AMI + TME + 253/252/251 (APROXIMADO)",
@@ -5332,7 +5347,8 @@
     },
     "fase_ganglios": "D3",
     "tips_nodos": "D3 JSCCR (recto): expón 253, 252 y 251; laterales 263/273/283 sólo contexto (modo pelvis). Protege plexo hipogástrico superior y uréter en la raíz de la AMI.",
-    "tips_movilizacion": "TME en el plano sagrado (APROXIMADO): por delante de la fascia presacra / Waldeyer, lateral a los nervios hipogástricos y detrás de Denonvilliers en el plano anterior; tracción suave."
+    "tips_movilizacion": "TME en el plano sagrado (APROXIMADO): por delante de la fascia presacra / Waldeyer, lateral a los nervios hipogástricos y detrás de Denonvilliers en el plano anterior; tracción suave.",
+    "nivel": 4
    },
    "anastomosis_colorrectal": {
     "title": "Anastomosis colorrectal tras resección anterior baja · sutura manual (APROXIMADO)",
@@ -5379,10 +5395,298 @@
      "En clínica, tras la resección anterior baja el recto se secciona con endograpadora y la anastomosis colorrectal suele ser mecánica (doble grapado); en casos ultrabajos, coloanal manual o mecánica. Este modo es un sustituto manual.",
      "Comprueba colon bien vascularizado y sin tensión (movilización del ángulo esplénico en el modo hemicolectomia_izq); empieza por el borde mesentérico y avanza cada 4-5 mm.",
      "Cierra con nudo de cirujano 2-1-1 (tecla k). No se simulan grapadora, sección, extracción de pieza ni ileostomía de protección. No cambia automáticamente de modo."
+    ],
+    "nivel": 4
+   },
+   "apendicectomia": {
+    "title": "Apendicectomía laparoscópica · arteria apendicular + ventana en la base (APROXIMADO)",
+    "engine": "tissue",
+    "side": "derecha (FID)",
+    "nivel": 1,
+    "track": "básicos benignos",
+    "fat_thickness_m": 0.02,
+    "_mapa": "Fosa ilíaca derecha vista desde la óptica umbilical. x = medial (raíz del mesenterio, A. ileocólica; x=0) -> lateral (ciego, x=0,1); y = craneal (ciego y base apendicular, y≈0,01) -> caudal (estrecho superior, y≈0,065); z hacia la óptica (z bajo = retroperitoneo). El mesoapéndice y la grasa retroperitoneal se representan como la losa de grasa. Esquema 2,5D APROXIMADO: el ciego no es un volumen sino una banda no-go cuya convergencia de tenias marca la base; el apéndice es un tubo (pieza, en posición pélvica/descendente). field_m por defecto [0,1, 0,07].",
+    "_fuentes": "Apendicectomía laparoscópica preferida (WSES Jerusalem 2020, Di Saverio et al., World J Emerg Surg 2020;15:27, PMID 32295644, PMC7386163; rec. 4.1). Mesoapéndice: sin diferencias entre monopolar, bipolar, clips, endoloops u otros dispositivos (rec. 4.9) -> la ligadura por energía sostenida es un sustituto aceptable. Muñón: endoloop/ligadura o clips poliméricos (rec. 4.10) -> NO simulado. A. apendicular: arteria única en el 69,7 %, origen en la ileocólica en el 62,0 % (resto: ileal 15,9 %, cecal posterior 9,8 %, cecal anterior 7,5 %, arcada 4,9 %) (Torun et al., ANZ J Surg 2025;95:2599-604, PMID 40159672, PMC12717497); arteria accesoria ausente en el 83,6 % (Savvakis et al., ANZ J Surg 2024;94:903-9, PMID 38251790). La A. apendicular discurre por el borde libre del mesoapéndice; diámetro del apéndice 3,2-10 mm (Sakellariadis et al., Acta Med Acad 2024;53:335-42, PMID 39720866, PMC11831545). Base en la convergencia de las tres tenias del ciego, en su cara posteromedial (Gobishangar et al., Cureus 2026;18:e102357, PMID 41769549, PMC12936451: TC sin contraste, diámetro medio base 6,6 / cuerpo 6,2 / punta 5,8 mm; Zhang et al., Front Surg 2026;13:1914887, PMID 42756301, PMC13582520: seguir las tres tenias hasta su convergencia localiza la raíz apendicular). Técnica: tracción del apéndice hacia anterior/craneal, coagulación del mesoapéndice lo más cerca posible de la base; las tenias ayudan a localizar el apéndice (Raimondo et al., Gynecol Minim Invasive Ther 2023;12:183-4, PMID 37807985, PMC10553604). Uréter derecho: desciende junto a la cólica derecha y la ileocólica, por debajo de los vasos gonadales, pasa por detrás del íleon terminal y del ciego y cruza la bifurcación de la ilíaca común / origen de la externa en el estrecho superior (Selçuk et al., Turk J Obstet Gynecol 2018;15:259-69, PMID 30693143, PMC6334244). APROXIMADO (no verificado): trayecto de la apendicular por detrás del íleon terminal, posiciones exactas y calibres de los vasos; geometría 2,5D docente.",
+    "colors": {
+     "apendice": [
+      0.86,
+      0.56,
+      0.52
+     ],
+     "intestino": [
+      0.9,
+      0.66,
+      0.58
+     ],
+     "nogo": [
+      0.75,
+      0.3,
+      0.3
+     ]
+    },
+    "structures": [
+     {
+      "name": "Apéndice (pieza)",
+      "kind": "apendice",
+      "critical": false,
+      "radius": 0.0031,
+      "pts": [
+       [
+        0.064,
+        0.009,
+        0.017
+       ],
+       [
+        0.072,
+        0.035,
+        0.018
+       ],
+       [
+        0.08,
+        0.058,
+        0.018
+       ]
+      ]
+     },
+     {
+      "name": "Pared cecal / convergencia de tenias (no-go térmico)",
+      "kind": "nogo",
+      "critical": true,
+      "radius": 0.003,
+      "pts": [
+       [
+        0.05,
+        0.006,
+        0.016
+       ],
+       [
+        0.095,
+        0.006,
+        0.016
+       ]
+      ]
+     },
+     {
+      "name": "Íleon terminal (no-go térmico)",
+      "kind": "intestino",
+      "critical": true,
+      "radius": 0.0055,
+      "pts": [
+       [
+        0.0,
+        0.05,
+        0.013
+       ],
+       [
+        0.025,
+        0.03,
+        0.013
+       ],
+       [
+        0.046,
+        0.012,
+        0.014
+       ]
+      ]
+     },
+     {
+      "name": "A. ileocólica (tronco, no ligar)",
+      "kind": "arteria",
+      "critical": true,
+      "radius": 0.002,
+      "pts": [
+       [
+        0.0,
+        0.012,
+        0.004
+       ],
+       [
+        0.03,
+        0.02,
+        0.004
+       ]
+      ]
+     },
+     {
+      "name": "A. apendicular (ligar)",
+      "kind": "arteria",
+      "critical": false,
+      "radius": 0.001,
+      "pts": [
+       [
+        0.03,
+        0.02,
+        0.004
+       ],
+       [
+        0.045,
+        0.021,
+        0.0075
+       ],
+       [
+        0.06,
+        0.03,
+        0.0115
+       ],
+       [
+        0.072,
+        0.047,
+        0.0145
+       ]
+      ],
+      "ligate": true
+     },
+     {
+      "name": "Uréter der. (retroperitoneo)",
+      "kind": "ureter",
+      "critical": true,
+      "radius": 0.0022,
+      "pts": [
+       [
+        0.04,
+        0.0,
+        0.002
+       ],
+       [
+        0.042,
+        0.035,
+        0.002
+       ],
+       [
+        0.036,
+        0.066,
+        0.0095
+       ]
+      ]
+     },
+     {
+      "name": "Vasos gonadales der. (retroperitoneo)",
+      "kind": "vena",
+      "critical": true,
+      "radius": 0.0015,
+      "pts": [
+       [
+        0.05,
+        0.0,
+        0.004
+       ],
+       [
+        0.052,
+        0.035,
+        0.0045
+       ],
+       [
+        0.047,
+        0.064,
+        0.0095
+       ]
+      ]
+     },
+     {
+      "name": "A. ilíaca común/externa der. (estrecho superior)",
+      "kind": "arteria",
+      "critical": true,
+      "radius": 0.004,
+      "pts": [
+       [
+        0.0,
+        0.068,
+        0.004
+       ],
+       [
+        0.1,
+        0.06,
+        0.004
+       ]
+      ]
+     }
+    ],
+    "nodes": [],
+    "contacts_intended": [
+     [
+      "Íleon terminal (no-go térmico)",
+      "Pared cecal / convergencia de tenias (no-go térmico)"
+     ],
+     [
+      "Apéndice (pieza)",
+      "Pared cecal / convergencia de tenias (no-go térmico)"
+     ],
+     [
+      "A. ileocólica (tronco, no ligar)",
+      "A. apendicular (ligar)"
+     ],
+     [
+      "Uréter der. (retroperitoneo)",
+      "A. ilíaca común/externa der. (estrecho superior)"
+     ],
+     [
+      "Vasos gonadales der. (retroperitoneo)",
+      "A. ilíaca común/externa der. (estrecho superior)"
+     ]
+    ],
+    "mobilization": {
+     "label": "Ventana del mesoapéndice en la base (APROXIMADO)",
+     "min": [
+      0.054,
+      0.011,
+      0.008
+     ],
+     "max": [
+      0.074,
+      0.026,
+      0.022
+     ]
+    },
+    "fase_ganglios": "sin ganglios",
+    "tips_nodos": "Sin ganglios en este modo: la tarea es la arteria apendicular y la ventana en la base.",
+    "tips_movilizacion": "Base apendicular: abre la ventana del mesoapéndice junto a la base con disección roma; no apliques energía sobre la pared cecal ni el íleon (APROXIMADO).",
+    "nota_no_simulado": "No se simulan el cierre del muñón (endoloop o clips, WSES 2020 rec. 4.10), la sección ni la extracción del apéndice.",
+    "hints": [
+     "Localiza el ciego y sigue las tenias hasta su convergencia: ahí está la base del apéndice. Identifica el íleon terminal y, en profundidad, uréter derecho, gonadales e ilíacos (retroperitoneo: no se disecan).",
+     "Tracciona el apéndice hacia anterior/craneal para tensar el mesoapéndice (en el simulador: pinza cerrada sobre la grasa).",
+     "Liga la A. apendicular en el mesoapéndice con energía sostenida 0,3 s lejos de estructuras críticas (APROXIMADO; sin clips). No ligues el tronco ileocólico.",
+     "Abre la ventana del mesoapéndice junto a la base con la pinza abierta; la pared cecal y el íleon son no-go térmicos.",
+     "El cierre del muñón (endoloop/clips), la sección y la extracción no se simulan; revisa hemostasia y termina (q)."
     ]
    }
   },
   "min_proj_tet_vol": 0.3,
-  "_min_proj_tet_vol": "descartar tets con un vertice proyectado a una capsula y volumen < 0,3x el nominal: aplastados al asentarse (v1.3.3)"
+  "_min_proj_tet_vol": "descartar tets con un vertice proyectado a una capsula y volumen < 0,3x el nominal: aplastados al asentarse (v1.3.3)",
+  "niveles": {
+   "_nota": "Jerarquía N0-N4 (propuesta EndoAnat/EndoBot aprobada por el Dr. González el 10/11/2026). Solo metadatos: la progresión RECOMIENDA y no bloquea ningún modo. Umbrales: los actuales para todos los niveles (exposición >=60 % por ganglio y movilización >=90 %), 2 sesiones consecutivas. APROXIMADO; calibrar con datos reales.",
+   "nombres": {
+    "0": "N0 Habilidades básicas",
+    "1": "N1 Procedimientos básicos benignos",
+    "2": "N2 Intermedios",
+    "3": "N3 Avanzados oncológicos",
+    "4": "N4 Expertos"
+   },
+   "menu": {
+    "pelvis": "1",
+    "anastomosis": "2",
+    "anastomosis_colon": "3",
+    "vats": "4",
+    "tamis": "5",
+    "uniportal": "6",
+    "tamis_cierre": "C",
+    "ivor_abdominal": "E",
+    "ivor_toracica": "F",
+    "ivor_anastomosis": "G",
+    "hemicolectomia_der": "H",
+    "hemicolectomia_izq": "I",
+    "anastomosis_ileocolica": "J",
+    "gastrectomia_distal": "K",
+    "anastomosis_gastroyeyunal": "L",
+    "resection_anterior_baja": "M",
+    "anastomosis_colorrectal": "N",
+    "apendicectomia": "A"
+   },
+   "progresion": {
+    "bloquea": false,
+    "sesiones_consecutivas": 2,
+    "umbral_exposicion_ganglio": 0.6,
+    "umbral_movilizacion_pct": 90
+   }
+  }
  }
 }

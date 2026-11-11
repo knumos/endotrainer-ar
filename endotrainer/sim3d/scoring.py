@@ -37,14 +37,20 @@ def summarize(rep):
             s["siguiente_anastomosis"] = nxt
             done, total = len(d.get("vasos_ligados", {})), d.get("pediculos_total", 0)
             s.update(pediculos_ligados=done, pediculos_total=total, movilizacion_pct=d["movilizacion_pct"])
-            prog = 35 * done / max(1, total) + 0.4 * prog + 0.25 * d["movilizacion_pct"]
+            if expo:
+                prog = 35 * done / max(1, total) + 0.4 * prog + 0.25 * d["movilizacion_pct"]
+            else:   # G3: sin ganglios se renormalizan los pesos 35/25 -> 100 (antes el 40 % pasaba a "grasa retirada")
+                prog = (35 * done / max(1, total) + 0.25 * d["movilizacion_pct"]) * 100 / 60
             if done < total:
                 tips.append(f"Control vascular: completa los pedículos ({done}/{total}); energía sostenida 0,3 s lejos de estructuras críticas (APROXIMADO).")
             if expo and min(expo) < 0.6:
                 tips.append(cfg.get("tips_nodos") or ("D2 JGCA distal: expón 1, 3, 4sb, 4d, 5, 6, 7, 8a, 9, 11p y 12a; protege páncreas y pedículo hepático." if gastric else "D2 JSCCR: expón los ganglios pericólicos e intermedios; D3/CME no se evalúa."))
             if d["movilizacion_pct"] < 90:
                 tips.append(cfg.get("tips_movilizacion") or ("Movilización del epiplón mayor / gastrocólico (APROXIMADO): retira grasa superficial, protegiendo páncreas, pedículo hepático y colon/mesocolon." if gastric else "Movilización: retira la grasa superficial lateral en Toldt sin profundizar hacia uréter ni gonadales."))
-            tips.append("Reconstrucción en modo separado: " + nxt + ". Sin sección intestinal ni extracción de pieza simuladas.")
+            if nxt:   # G1: sin next_anastomosis no hay "siguiente" ni tip de reconstrucción
+                tips.append("Reconstrucción en modo separado: " + nxt + ". Sin sección intestinal ni extracción de pieza simuladas.")
+            elif cfg.get("nota_no_simulado"):
+                tips.append(cfg["nota_no_simulado"])
         ex = d.get("escision")
         if ex:
             s.update(anillo_marcado_pct=ex["anillo_marcado_pct"], espesor_completo_pct=ex["espesor_completo_pct"],
@@ -110,8 +116,10 @@ def _lines(s, rep):
         if s["anillo_marcado_pct"] != "":
             L.append(f"Anillo {s['anillo_marcado_pct']}% · espesor completo {s['espesor_completo_pct']}% · margen mín {s['margen_min_mm'] or '-'} mm · avisos {s['avisos_margen']}")
         elif "pediculos_ligados" in s:
-            L.append(f"Pedículos {s['pediculos_ligados']}/{s['pediculos_total']} · ganglios expuestos {s['ganglios_expuestos']} · movilización {s['movilizacion_pct']}% (APROXIMADO)")
-            L.append("Siguiente: " + s["siguiente_anastomosis"])
+            gang = f" · ganglios expuestos {s['ganglios_expuestos']}" if (rep.get("diseccion_3d") or {}).get("exposicion_ganglios") else ""
+            L.append(f"Pedículos {s['pediculos_ligados']}/{s['pediculos_total']}{gang} · movilización {s['movilizacion_pct']}% (APROXIMADO)")
+            if s["siguiente_anastomosis"]:
+                L.append("Siguiente: " + s["siguiente_anastomosis"])
         else:
             L.append(f"Grasa retirada {s['grasa_retirada_pct']}% · ganglios expuestos {s['ganglios_expuestos']}")
     else:

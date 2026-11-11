@@ -22,7 +22,7 @@ def cfg3d():
     return shared.data()["sim3d_gpu"]
 
 
-PROCEDURES = ["pelvis", "anastomosis", "anastomosis_colon", "vats", "tamis", "uniportal", "tamis_cierre", "ivor_abdominal", "ivor_toracica", "ivor_anastomosis", "hemicolectomia_der", "hemicolectomia_izq", "anastomosis_ileocolica", "gastrectomia_distal", "anastomosis_gastroyeyunal", "resection_anterior_baja", "anastomosis_colorrectal"]
+PROCEDURES = ["pelvis", "anastomosis", "anastomosis_colon", "vats", "tamis", "uniportal", "tamis_cierre", "ivor_abdominal", "ivor_toracica", "ivor_anastomosis", "hemicolectomia_der", "hemicolectomia_izq", "anastomosis_ileocolica", "gastrectomia_distal", "anastomosis_gastroyeyunal", "resection_anterior_baja", "anastomosis_colorrectal", "apendicectomia"]
 
 
 def _merge(a, b):
@@ -740,7 +740,7 @@ class Sim3D:
         hemi = getattr(T, "hemi_status", lambda: None)()
         if hemi:
             lines.insert(3, f"Fase: {hemi['fase']} · pedículos {hemi['pediculos']}/{hemi['total']} · movilización {hemi['movilizacion_pct']:.0f}% (APROXIMADO)")
-            if hemi["completo"] or self.hint_i == len(self.hints) - 1:
+            if hemi.get("siguiente") and (hemi["completo"] or self.hint_i == len(self.hints) - 1):
                 lines.append("Siguiente: " + hemi["siguiente"]["mode"] + " (menú " + hemi["siguiente"]["menu"] + ")")
         ex = getattr(T, "excision_report", lambda: None)()
         if ex:   # TAMIS: sin lineas de pelvis (grasa/ganglios)
@@ -1005,6 +1005,16 @@ def _demo_generic(sim, run, proj):
     """Modos de diseccion v1.3 (Ivor Lewis, hemicolectomias D2): traccion, diseccion roma de los dos primeros ganglios
     (D2: intermedio y pericolico), coagulacion y energia junto a la primera estructura critica (aviso)."""
     c = sim.c; top = c["fat_thickness_m"]; nodes = [np.asarray(nd["c"]) for nd in c["nodes"]]
+    if not nodes:   # G2: sin ganglios (p. ej. apendicectomía) -> dos pasadas sobre la zona de movilización o el 1.er pedículo
+        mob = c.get("mobilization"); lig = [st for st in c["structures"] if st.get("ligate") and not st.get("critical")]
+        if mob:
+            ctr = (np.asarray(mob["min"], float) + np.asarray(mob["max"], float)) / 2
+            dx = 0.25 * (mob["max"][0] - mob["min"][0])
+            nodes = [ctr - [dx, 0, 0], ctr + [dx, 0, 0]]
+        elif lig:
+            nodes = [np.asarray(lig[0]["pts"], float).mean(0)]
+        else:
+            nodes = [np.array([c["field_m"][0] / 2, c["field_m"][1] / 2, top])]
     g = proj([nodes[0][0] + 0.006, nodes[0][1] - 0.008, top])
     run(20, g, OPEN, tag="1_inicio")
     run(4, g, CLOSED)

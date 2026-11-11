@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Simulador 3D principal (GPU). python main3d.py [--camera N] [--test] [--virtual] [--preset auto|ultra|alta|media|baja]
-   [--proc pelvis|anastomosis|anastomosis_colon|vats|tamis|uniportal] [--backend cuda|vulkan|cpu] [--demo DIR] [--bench] [--sheet DIR] [--check] [--calib calib.json]"""
+   [--proc pelvis|anastomosis|anastomosis_colon|vats|tamis|uniportal] [--backend cuda|vulkan|cpu] [--demo DIR] [--bench] [--sheet DIR] [--check] [--calib calib.json] [--niveles]"""
 import argparse, json, os, sys, traceback
 from datetime import datetime
 os.environ.setdefault("OPENCV_LOG_LEVEL", "ERROR")
@@ -12,13 +12,14 @@ ap.add_argument("--camera", type=int)
 ap.add_argument("--test", action="store_true", help="sin camara (fondo sintetico)")
 ap.add_argument("--virtual", action="store_true", help="forzar laparoscopio virtual (sin ArUco)")
 ap.add_argument("--preset", default="auto")
-ap.add_argument("--proc", choices=["pelvis", "anastomosis", "anastomosis_colon", "vats", "tamis", "uniportal", "tamis_cierre", "ivor_abdominal", "ivor_toracica", "ivor_anastomosis", "hemicolectomia_der", "hemicolectomia_izq", "anastomosis_ileocolica", "gastrectomia_distal", "anastomosis_gastroyeyunal", "resection_anterior_baja", "anastomosis_colorrectal"], default="pelvis",
+ap.add_argument("--proc", choices=["pelvis", "anastomosis", "anastomosis_colon", "vats", "tamis", "uniportal", "tamis_cierre", "ivor_abdominal", "ivor_toracica", "ivor_anastomosis", "hemicolectomia_der", "hemicolectomia_izq", "anastomosis_ileocolica", "gastrectomia_distal", "anastomosis_gastroyeyunal", "resection_anterior_baja", "anastomosis_colorrectal", "apendicectomia"], default="pelvis",
                 help="pelvis = linfadenectomia pelvica + diseccion; anastomosis(_colon) = sutura manual termino-terminal; "
                      "vats = VATS izquierda (4L/7/10L); tamis = escision de espesor completo; uniportal = sleeve bronquial por puerto unico; "
                      "gastrectomia_distal = control vascular + D2 JGCA + movilizacion; "
                      "anastomosis_gastroyeyunal = sustituto manual termino-terminal APROXIMADO; "
                      "resection_anterior_baja = ligadura alta de AMI + D3 JSCCR (253/252/251) + TME APROXIMADO; "
-                     "anastomosis_colorrectal = sutura manual colorrectal APROXIMADA (en clinica suele ser mecanica)")
+                     "anastomosis_colorrectal = sutura manual colorrectal APROXIMADA (en clinica suele ser mecanica); "
+                     "apendicectomia = arteria apendicular + ventana del mesoapendice en la base APROXIMADO (nivel N1)")
 ap.add_argument("--backend", choices=["cuda", "vulkan", "metal", "cpu"])
 ap.add_argument("--demo", metavar="DIR"); ap.add_argument("--bench", action="store_true")
 ap.add_argument("--sheet", metavar="DIR", help="genera la hoja de marcadores ArUco (PNG+PDF)")
@@ -27,7 +28,11 @@ ap.add_argument("--calib", default="calib_camera.json")
 ap.add_argument("--selftest", action="store_true", help="autodiagnostico completo -> informes/autotest_*.txt (para enviar)")
 ap.add_argument("--setup", action="store_true", help="asistente de primer uso: camara, colores, hoja ArUco")
 ap.add_argument("--no-fallback", action="store_true", help="no pasar a la version 2D si el 3D falla")
+ap.add_argument("--niveles", action="store_true", help="muestra la jerarquia de procedimientos N0-N4 (recomienda, no bloquea)")
 a = ap.parse_args()
+if a.niveles:
+    from endotrainer.sim3d.niveles import format_levels
+    print("\n".join(format_levels())); sys.exit(0)
 from endotrainer.localcfg import load_config   # noqa: E402  (crea config.yaml desde la plantilla si falta)
 cfg = load_config(a.config)
 

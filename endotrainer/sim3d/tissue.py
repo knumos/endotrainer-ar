@@ -442,11 +442,13 @@ class Tissue3D:
         total = sum(bool(s.get("ligate")) and not s.get("critical") for s in self.scene.structures)
         nodes_done = all(self.node_exposure(i) >= self.cfg["node_exposed_fraction"] for i in range(len(self.cfg["nodes"])))
         mob = self.mobilization_pct()
+        nxt = self.cfg.get("next_anastomosis") or None        # G1: opcional (p. ej. apendicectomía: sin reconstrucción)
+        final = "anastomosis (modo siguiente)" if nxt else self.cfg.get("final_phase_label", "completo")
         phase = ("control vascular" if len(self.vasos_ligados) < total else self.cfg.get("fase_ganglios", "D2") if not nodes_done
-                 else "movilización" if mob < 90 else "anastomosis (modo siguiente)")
+                 else "movilización" if mob < 90 else final)
         return {"fase": phase, "completo": len(self.vasos_ligados) == total and nodes_done and mob >= 90,
                 "pediculos": len(self.vasos_ligados), "total": total, "movilizacion_pct": round(float(mob), 1),
-                "siguiente": self.cfg["next_anastomosis"]}
+                "siguiente": nxt}
 
     def report(self):
         ms = np.array(self.sim_ms[-600:]) if self.sim_ms else np.zeros(1)
