@@ -57,6 +57,12 @@ def surface_height_under(tissue, p):
     p = np.asarray(p, float)
     if p.shape != (3,) or not np.isfinite(p).all():
         return None
+    if hasattr(tissue, "height_cells"):    # F0-c: solo la celda bajo la punta (mismo valor que el heightmap completo)
+        W, H = tissue.cfg["field_m"]; g = 72
+        if not (0 <= p[0] < W and 0 <= p[1] < H):
+            return None
+        z = tissue.height_cells([int(p[0] / W * g)], [int(p[1] / H * g)], g)[0]
+        return None if z < 0 else float(z)
     if hasattr(tissue, "_heightmap"):
         hm = tissue._heightmap(); W, H = tissue.cfg["field_m"]; g = hm.shape[0]
         if not (0 <= p[0] < W and 0 <= p[1] < H):

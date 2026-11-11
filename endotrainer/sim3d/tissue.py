@@ -175,8 +175,97 @@ class Tissue3D:
         self._hm = (x, self.topo, hm)
         return hm
 
+    # ------------------------------------------------------------------ F0-c: alturas por celda sin heightmap completo
+    # El heightmap completo (rasterizar ~15 muestras x todos los triangulos + 8 pasadas de relleno) se reconstruia tras
+    # cada paso solo para leer la celda bajo cada punta (sombra analitica) y las celdas del rayo de las puntas.
+    # height_cells() da EXACTAMENTE el mismo valor que _heightmap()[ix, iy] calculando solo una subrejilla: el relleno
+    # de huecos es una dilatacion 3x3 de a lo sumo HM_FILL_IT pasadas, asi que una celda solo depende de las de
+    # distancia <= HM_FILL_IT; con un margen HM_FILL_IT+1 el error del borde artificial nunca llega a la caja pedida.
+    # Mismas muestras (np.matmul por triangulo, mismas bc), mismo maximo y mismo relleno -> mismo float.
+    # Kill switch: render_d.sombra_celdas: off (config.yaml) vuelve al heightmap completo. Opcion D, F0-c.
+    HM_G = 72
+    HM_FILL_IT = 8
+
+    def _celdas_on(self):
+        rd = self.cfg.get("render_d") or {}
+        v = rd.get("sombra_celdas", True) if isinstance(rd, dict) else True
+        return not (v is False or str(v).strip().lower() in ("off", "false", "0", "no"))
+
+    @staticmethod
+    def _hm_bc():
+        bc = Tissue3D.__dict__.get("_BC")
+        if bc is None:
+            bc = np.array([(a, b, 1 - a - b) for a in np.linspace(0, 1, 5) for b in np.linspace(0, 1, 5) if a + b <= 1.0001])
+            Tissue3D._BC = bc
+        return bc
+
+    def _hm_raster(self, x, a0, a1, b0, b1, g):
+        """Rasterizado (maximo de las muestras, sin relleno) de la caja [a0..a1] x [b0..b1] de _heightmap(): solo los
+        triangulos que pueden caer en ella, mismas muestras y mismo calculo de celda."""
+        F = self.surface(); W, H = self.cfg["field_m"]
+        vc = getattr(self, "_hm_vc", None)
+        if vc is None or vc[0] is not x or vc[1] != self.topo:        # caja de celdas de cada triangulo (una vez por paso)
+            vx = np.clip((x[:, 0] / W * g).astype(int), 0, g - 1); vy = np.clip((x[:, 1] / H * g).astype(int), 0, g - 1)
+            ft = getattr(self, "_hm_ft", None)
+            if ft is None or ft[0] is not F:
+                ft = self._hm_ft = (F, np.ascontiguousarray(F.T))
+            a, b = vx[ft[1]], vy[ft[1]]          # (3, nF): min/max por columnas (~10x mas rapido que .min(1))
+            vc = self._hm_vc = (x, self.topo, np.minimum(np.minimum(a[0], a[1]), a[2]), np.maximum(np.maximum(a[0], a[1]), a[2]),
+                                np.minimum(np.minimum(b[0], b[1]), b[2]), np.maximum(np.maximum(b[0], b[1]), b[2]))
+        _, _, fx0, fx1, fy0, fy1 = vc
+        # muestra baricentrica: su celda esta entre las de sus vertices (+-1 por redondeo)
+        sel = (fx1 >= a0 - 1) & (fx0 <= a1 + 1) & (fy1 >= b0 - 1) & (fy0 <= b1 + 1)
+        T3 = x[F[sel]]; P = np.matmul(self._hm_bc(), T3).reshape(-1, 3)
+        ix = np.clip((P[:, 0] / W * g).astype(int), 0, g - 1); iy = np.clip((P[:, 1] / H * g).astype(int), 0, g - 1)
+        m = (ix >= a0) & (ix <= a1) & (iy >= b0) & (iy <= b1)
+        hm = np.full((a1 - a0 + 1, b1 - b0 + 1), -1.0); np.maximum.at(hm, (ix[m] - a0, iy[m] - b0), P[m, 2])
+        return hm
+
+    def _hm_sub(self, x, i0, i1, j0, j1, g):
+        """Subrejilla exacta: valores de _heightmap() en la caja [i0..i1] x [j0..j1] (inclusive).
+        1) solo la caja: si ninguna celda quedo vacia, el relleno no la toca (solo cambia celdas vacias) -> exacto ya.
+        2) si hay huecos: caja + margen HM_FILL_IT+1 y el mismo relleno 3x3 (el borde artificial no llega a la caja)."""
+        hm = self._hm_raster(x, i0, i1, j0, j1, g)
+        if (hm >= 0).all():
+            return hm
+        R = self.HM_FILL_IT + 1
+        a0, a1, b0, b1 = max(0, i0 - R), min(g - 1, i1 + R), max(0, j0 - R), min(g - 1, j1 + R)
+        hm = self._hm_raster(x, a0, a1, b0, b1, g); n0, n1 = hm.shape
+        pad = np.full((n0 + 2, n1 + 2), -1.0); nb = np.empty((n0, n1))
+        for _ in range(self.HM_FILL_IT):   # mismo relleno que _heightmap (bordes reales de la rejilla = -1 igual)
+            e = hm < 0
+            if not e.any():
+                break
+            pad[1:-1, 1:-1] = hm           # maximo 3x3 con np.maximum encadenado: el max es exacto (sin NaN) -> mismos floats
+            np.maximum(pad[:-2, :-2], pad[:-2, 1:-1], out=nb)
+            for a_, b_ in ((0, 2), (1, 0), (1, 1), (1, 2), (2, 0), (2, 1), (2, 2)):
+                np.maximum(nb, pad[a_:a_ + n0, b_:b_ + n1], out=nb)
+            if not (nb[e] >= 0).any():      # ninguna celda vacia se llena: las pasadas siguientes tampoco cambian nada
+                break
+            hm[e] = nb[e]
+        return hm[i0 - a0:i1 - a0 + 1, j0 - b0:j1 - b0 + 1]
+
+    def height_cells(self, ix, iy, g=72):
+        """Alturas de _heightmap(g)[ix, iy] (arrays de indices validos) sin construir el mapa completo; cache por paso."""
+        ix = np.asarray(ix, int); iy = np.asarray(iy, int)
+        x = self.positions(); c = getattr(self, "_hm", None)
+        if (c is not None and c[0] is x and c[1] == self.topo and c[2].shape[0] == g) or not self._celdas_on():
+            return self._heightmap(g)[ix, iy]
+        k = getattr(self, "_hmk", None)
+        if k is None or k[0] is not x or k[1] != self.topo or k[2].shape[0] != g:
+            k = self._hmk = (x, self.topo, np.full((g, g), np.nan))
+        known = k[2]
+        miss = np.isnan(known[ix, iy])
+        if miss.any():
+            i0, i1, j0, j1 = int(ix[miss].min()), int(ix[miss].max()), int(iy[miss].min()), int(iy[miss].max())
+            known[i0:i1 + 1, j0:j1 + 1] = self._hm_sub(x, i0, i1, j0, j1, g)
+        return known[ix, iy]
+
     def surface_point(self, origin, direction, max_t=1.0):
         """Rayo -> primer punto de la superficie (heightfield de los vertices de superficie). None si no corta."""
+        x = self.positions(); c = getattr(self, "_hm", None)
+        if self._celdas_on() and not (c is not None and c[0] is x and c[1] == self.topo):
+            return self._surface_point_celdas(origin, direction, max_t)
         hm = self._heightmap()
         W, H = self.cfg["field_m"]; g = hm.shape[0]
         o = np.asarray(origin, float); d = np.asarray(direction, float); d = d / np.linalg.norm(d)
@@ -189,6 +278,27 @@ class Tissue3D:
         hit = (inside & (hz >= 0) & (P[:, 2] <= hz)) | (P[:, 2] < 0)
         i = int(np.argmax(hit))
         return P[i] if hit[i] else None
+
+    def _surface_point_celdas(self, origin, direction, max_t=1.0, chunk=32):
+        """Igual que surface_point (mismo punto, bit a bit) evaluando solo las celdas que el rayo puede tocar, en orden
+        y por tramos, hasta el primer impacto. Un paso por encima de la z maxima del tejido nunca impacta (hz <= z max
+        de las muestras; margen 1e-6 m) y fuera del campo solo cuenta z < 0, como en el original."""
+        W, H = self.cfg["field_m"]; g = self.HM_G
+        o = np.asarray(origin, float); d = np.asarray(direction, float); d = d / np.linalg.norm(d)
+        step = 0.0005
+        k = np.arange(int(max_t / step)); P = o[None] + d[None] * (k * step)[:, None]
+        inside = (P[:, 0] >= 0) & (P[:, 0] < W) & (P[:, 1] >= 0) & (P[:, 1] < H)
+        neg = P[:, 2] < 0
+        i_neg = int(np.argmax(neg)) if neg.any() else len(k)
+        zmax = float(np.max(self.positions()[:, 2])) + 1e-6
+        cand = np.nonzero(inside[:i_neg] & (P[:i_neg, 2] <= zmax))[0]
+        for s0 in range(0, len(cand), chunk):
+            idx = cand[s0:s0 + chunk]
+            hz = self.height_cells((P[idx, 0] / W * g).astype(int), (P[idx, 1] / H * g).astype(int), g)
+            hit = (hz >= 0) & (P[idx, 2] <= hz)
+            if hit.any():
+                return P[idx[int(np.argmax(hit))]]
+        return P[i_neg] if i_neg < len(k) else None
 
     def structure_distances(self, p):
         """{nombre: distancia (m) de p a la pared de la estructura}"""

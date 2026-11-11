@@ -29,7 +29,9 @@ MODOS = ("por_efecto", "off", "auto", "on")
 IMPLEMENTED = ("instr_cache",)                                    # efectos con codigo (F0-b: instr_cache)
 RESERVED = ("sangre", "detalle", "ao", "ssao", "sombra_mapa")     # F1-F4: se aceptan y se ignoran
 EFFECTS = IMPLEMENTED + RESERVED
-RENDER_D_DEFAULT = {"modo": "por_efecto", "gl_timers": False, "csv": True, **{e: "off" for e in EFFECTS}}
+# sombra_celdas (F0-c): alturas bajo las puntas sin heightmap completo. Resultado identico -> ON siempre; no es un
+# efecto visual (no cuenta para any_on ni para modo off). 'off' = heightmap completo de v1.3.29 (kill switch).
+RENDER_D_DEFAULT = {"modo": "por_efecto", "gl_timers": False, "csv": True, "sombra_celdas": "on", **{e: "off" for e in EFFECTS}}
 
 # Pasadas instrumentadas (orden del frame). Futuras: sombra_mapa, ssao, sangre.
 PASES = ("bg", "estaticas", "tejido", "instrumentos", "extras", "humo", "post")
@@ -151,6 +153,11 @@ def render_d_cfg(cfg=None, cli=None):
             if m not in MODOS:
                 avisos.append(f"render_d.modo={v!r} invalido -> off"); m = "off"
             out["modo"] = m
+        elif k == "sombra_celdas":
+            nv = _norm_val(v)
+            if nv is None:
+                avisos.append(f"render_d.sombra_celdas={v!r} invalido -> on"); nv = "on"
+            out[k] = "off" if nv == "off" else "on"
         elif k in ("gl_timers", "csv"):
             out[k] = bool(v) if not isinstance(v, str) else v.strip().lower() in ("1", "true", "on", "si", "sí", "yes")
         else:
