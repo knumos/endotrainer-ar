@@ -40,8 +40,12 @@ CPU_ETAPAS = ("cpu_subida_cam", "cpu_uniforms", "cpu_sombra", "cpu_sync_fisica",
 
 # ------------------------------------------------------------------ tiers de GPU de render (F0-c)
 SOFTWARE_PATTERNS = (r"llvmpipe", r"softpipe", r"swiftshader", r"microsoft basic render", r"gdi generic")
-INTEGRATED_PATTERNS = (r"\bintel\b", r"intel\(r\)", r"radeon\s*\(tm\)\s*graphics", r"radeon\s*(\(tm\)\s*)?vega",
-                       r"\bvega\s*\d+\s*graphics", r"\bapple\s*m\d")
+INTEGRATED_PATTERNS = (r"\bintel\b", r"intel\(r\)", r"radeon\s*(\(tm\)\s*)?graphics", r"radeon\s*(\(tm\)\s*)?vega",
+                       r"\bvega\s*\d+\s*graphics", r"\bapple\s*m\d",
+                       r"radeon\s*(\(tm\)\s*)?\d{3}m\b")          # iGPU Ryzen: Radeon 680M / 760M / 780M / 880M / 890M
+# Intel Arc DEDICADA (A310..A770, A370M, B570/B580): no es integrada. Las Arc iGPU (Meteor/Lunar Lake: 'Arc(TM) Graphics',
+# 'Arc(TM) 140V/130V GPU') siguen como integrada por \bintel\b.
+INTEL_DISCRETE_PATTERNS = (r"\barc\s*(\(tm\))?\s*[ab]\d{3}m?\b",)
 MODEST_RADEON_PATTERNS = (r"\bRX\s*[45]\d\d\b",)
 TIERS = ("software", "integrada", "modesta", "normal")
 
@@ -54,6 +58,8 @@ def render_tier(gl_renderer, gl_vendor=""):
     low = s.lower()
     if not s or any(re.search(p, low) for p in SOFTWARE_PATTERNS):
         return "software"
+    if any(re.search(p, low) for p in INTEL_DISCRETE_PATTERNS):
+        return "normal"
     if any(re.search(p, low) for p in INTEGRATED_PATTERNS):
         return "integrada"
     from .app3d import MODEST_GPU_PATTERNS
@@ -67,6 +73,22 @@ def render_tier(gl_renderer, gl_vendor=""):
 
 def gl_is_nvidia(gl_renderer, gl_vendor=""):
     return any("nvidia" in f"{x or ''}".lower() or "geforce" in f"{x or ''}".lower() for x in (gl_renderer, gl_vendor))
+
+
+def optimus_aviso(gl_renderer, gl_vendor="", nvidia=None):
+    """Aviso (texto) si hay una NVIDIA (nvidia-smi la ve: `nvidia` = salida de backend.nvidia_info(), None si no hay) y
+    el OpenGL NO dibuja en ella (portatil Optimus/hibrido: GL en la iGPU AMD/Intel). None si no aplica.
+    Desde Python no se puede exportar NvOptimusEnablement/AmdPowerXpressRequestHighPerformance (son simbolos del .exe
+    que el driver lee al cargar; python.exe no los tiene): la solucion es la configuracion de Windows o del panel NVIDIA."""
+    if not nvidia or gl_is_nvidia(gl_renderer, gl_vendor):
+        return None
+    gpu = str(nvidia).split(",")[0].strip() or "NVIDIA"
+    tier = render_tier(gl_renderer, gl_vendor)
+    donde = "la GPU integrada" if tier == "integrada" else ("un render por SOFTWARE" if tier == "software" else "otra GPU")
+    return (f"El render 3D usa {donde} ({gl_renderer or '?'}) aunque hay una {gpu}. Forzar la NVIDIA para python.exe: "
+            "Windows Configuracion > Sistema > Pantalla > Graficos > python.exe > Alto rendimiento, o Panel de control "
+            "NVIDIA > Administrar configuracion 3D > Configuracion de programa > python.exe > Procesador NVIDIA de alto "
+            "rendimiento; reiniciar el simulador.")
 
 
 # ------------------------------------------------------------------ presupuesto (ms, ESTIMADO, validar en la 1050)
@@ -365,13 +387,21 @@ def flags_hash(flags):
     return hashlib.sha256(s.encode()).hexdigest()[:8]
 
 
-def panel_lines(timers, preset, tier, renderer, flags):
-    """Lineas del panel 'g' (media y p95 de las pasadas, ultimos 120 frames) + (texto suma, dentro de presupuesto)."""
+def aviso_lines(aviso, ancho=78):
+    """Aviso largo -> lineas cortas para el panel g (prefijo AVISO)."""
+    import textwrap
+    return textwrap.wrap("AVISO: " + aviso, ancho) if aviso else []
+
+
+def panel_lines(timers, preset, tier, renderer, flags, aviso=None):
+    """Lineas del panel 'g' (media y p95 de las pasadas, ultimos 120 frames) + (texto suma, dentro de presupuesto).
+    aviso: texto de optimus_aviso() (GL fuera de la NVIDIA) -> va arriba del panel."""
+    av = aviso_lines(aviso)
     if not timers.enabled:
-        return [f"Render D · GL {renderer} · tier {tier}",
+        return [f"Render D · GL {renderer} · tier {tier}", *av,
                 "Timers GL apagados: arranca con --gl-timers" + (f" ({timers.aviso})" if timers.aviso else "")], None
     r = timers.resumen(); b = budget_ms(preset, tier)
-    lines = [f"Render D · GL {renderer} · tier {tier} · preset {preset} · flags {flags_hash(flags)}"]
+    lines = [f"Render D · GL {renderer} · tier {tier} · preset {preset} · flags {flags_hash(flags)}", *av]
     for k in ["gl_" + p for p in PASES] + list(CPU_ETAPAS):
         if k in r:
             lines.append(f"  {k:<18s} {r[k][0]:6.2f} ms  p95 {r[k][1]:6.2f}")

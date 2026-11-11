@@ -810,8 +810,8 @@ class Sim3D:
         """Tecla g (opcion D, F0): media y p95 de cada pasada GL y etapa CPU del render (ultimos 120 frames)."""
         from .render_d import panel_lines
         r = self.renderer
-        lines, ok = panel_lines(r.timers, r.preset, r.tier, r.info, r.rd)
-        h, w = out.shape[:2]; lh = 18; ph = lh * len(lines) + 8; pw = min(w, 560); y0 = max(0, h - ph - 40)
+        lines, ok = panel_lines(r.timers, r.preset, r.tier, r.info, r.rd, getattr(self, "gl_aviso", None))
+        h, w = out.shape[:2]; lh = 18; ph = lh * len(lines) + 8; pw = min(w, 600); y0 = max(0, h - ph - 40)
         roi = out[y0:y0 + ph, w - pw:w]; roi[:] = cv2.convertScaleAbs(roi, alpha=0.35)
         col = (255, 255, 255) if ok is None else ((80, 220, 80) if ok else (60, 60, 255))
         for i, l in enumerate(lines):
@@ -886,6 +886,7 @@ class Sim3D:
                 **({"puerto": {"choques": self.port_hits, "conflicto_s": round(self.port_conflict_s, 2)}} if self.port else {}),
                 report_key(self.procedure): self.tissue.report(), "tracking": self.tracking_report(),
                 **({"render_d": self.renderer.render_d_report()} if getattr(self.renderer, "rd_on", False) else {}),
+                **({"aviso_gpu": self.gl_aviso} if getattr(self, "gl_aviso", None) else {}),     # Optimus: GL fuera de la NVIDIA
                 "_nota": "Métricas de entrenamiento APROXIMADAS; no validadas clínicamente."}
 
     def tracking_report(self):
@@ -1296,16 +1297,18 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
         print("    mouse.enabled de config.yaml ignorado con cámara y pinzas físicas (u lo enciende si lo necesitas)")
     print(f"    Cursor: {'on' if sim.mouse['enabled'] else 'off'} (u = activar/desactivar)")
     nv = backend.nvidia_info()
+    from .render_d import optimus_aviso
+    sim.gl_aviso = optimus_aviso(sim.renderer.info, getattr(sim.renderer, "gl_vendor", ""), nv)   # consola, informe y panel g
     print(f"=== Endotrainer 3D v{__version__} · backend {sim.active} · preset {sim.preset} ({sim.tissue.scene.n_tets} tets) · GL {sim.renderer.info}")
     print(f"    GPU NVIDIA: {nv or 'no detectada (nvidia-smi)'}")
+    if sim.gl_aviso:                        # siempre (aunque render_d este off): pulsa g para verlo en pantalla
+        print(f"    [AVISO GPU] {sim.gl_aviso}")
     rd_csv = None
     if sim.renderer.rd_on:
         from .render_d import gl_is_nvidia, PassCSV, flags_hash
         r_ = sim.renderer
         print(f"    Render D: tier {r_.tier} · efectos {r_.rd_act or '-'} · timers GL {'on' if r_.timers.enabled else 'off'}"
               + (f" ({r_.timers.aviso})" if r_.timers.aviso else ""))
-        if nv and not gl_is_nvidia(r_.info, r_.gl_vendor):
-            print("    [AVISO] el render no usa la NVIDIA (GL en otra GPU): Panel NVIDIA > procesador de alto rendimiento para python.exe")
         if r_.timers.enabled and r_.rd.get("csv", True):
             os.makedirs("informes", exist_ok=True)
             rd_csv = PassCSV(os.path.join("informes", datetime.now().strftime("render_pasadas_%Y%m%d_%H%M%S.csv")))

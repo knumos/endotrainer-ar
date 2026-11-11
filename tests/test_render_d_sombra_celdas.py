@@ -145,5 +145,18 @@ class KillSwitch(unittest.TestCase):
         f, av = D.render_d_cfg({"render_d": {"sombra_celdas": "raro"}}); self.assertEqual(f["sombra_celdas"], "on"); self.assertTrue(av)
 
 
+@unittest.skipUnless(HAVE, "requiere taichi + moderngl")
+class InformeAvisoGPU(unittest.TestCase):
+    def test_aviso_optimus_en_informe(self):
+        app3d, sim = _sim("pelvis")
+        try:
+            self.assertNotIn("aviso_gpu", sim.report())
+            sim.gl_aviso = D.optimus_aviso("AMD Radeon 780M Graphics", "", "NVIDIA GeForce RTX 5060 Laptop GPU, 1, 2")
+            r = sim.report(); self.assertIn("780M", r["aviso_gpu"]); self.assertNotIn("render_d", r)
+            out = np.zeros((360, 640, 3), np.uint8); sim.gl_panel(out); self.assertGreater(int(out.sum()), 0)
+        finally:
+            sim.renderer.release()
+
+
 if __name__ == "__main__":
     unittest.main()

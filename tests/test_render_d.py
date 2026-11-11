@@ -33,6 +33,35 @@ class Tier(unittest.TestCase):
         "NVIDIA GeForce RTX 3050 Laptop GPU/PCIe/SSE2": "normal",
         "NVIDIA GeForce RTX 3070/PCIe/SSE2": "normal",
         "NVIDIA GeForce GTX 1070/PCIe/SSE2": "normal",
+        # F0-c: RTX 50xx (portatil y sobremesa) -> normal (el tier mas alto del esquema; 'RTX' no casa con \bGT\s*\d)
+        "NVIDIA GeForce RTX 5060 Laptop GPU/PCIe/SSE2": "normal",
+        "NVIDIA GeForce RTX 5060 Laptop GPU": "normal",
+        "NVIDIA GeForce RTX 5050 Laptop GPU/PCIe/SSE2": "normal",
+        "NVIDIA GeForce RTX 5070 Laptop GPU/PCIe/SSE2": "normal",
+        "NVIDIA GeForce RTX 5060/PCIe/SSE2": "normal",
+        "NVIDIA GeForce RTX 5060 Ti/PCIe/SSE2": "normal",
+        "NVIDIA GeForce RTX 5070/PCIe/SSE2": "normal",
+        "NVIDIA GeForce RTX 5090/PCIe/SSE2": "normal",
+        "NVIDIA GeForce RTX 4060 Laptop GPU/PCIe/SSE2": "normal",
+        "NVIDIA GeForce MX550/PCIe/SSE2": "modesta",
+        # iGPU de portatiles Optimus/hibridos
+        "AMD Radeon 780M Graphics": "integrada",
+        "AMD Radeon(TM) 780M": "integrada",
+        "AMD Radeon(TM) 680M": "integrada",
+        "AMD Radeon 890M Graphics": "integrada",
+        "AMD Radeon 760M (radeonsi, gfx1103_r1, LLVM 19.1.7, DRM 3.59)": "integrada",
+        "AMD Radeon Graphics (radeonsi, renoir, LLVM 15.0.7, DRM 3.49)": "integrada",
+        "Intel(R) Arc(TM) Graphics": "integrada",               # Meteor Lake iGPU
+        "Intel(R) Arc(TM) 140V GPU (16GB)": "integrada",        # Lunar Lake iGPU
+        "Intel(R) UHD Graphics": "integrada",
+        "Intel(R) Iris(R) Xe Graphics (0x9A49)": "integrada",
+        # dedicadas que NO son integradas
+        "Intel(R) Arc(TM) A770 Graphics": "normal",
+        "Intel(R) Arc(TM) A370M Graphics": "normal",
+        "Mesa Intel(R) Arc(tm) A750 Graphics (DG2)": "normal",
+        "Intel(R) Arc(TM) B580 Graphics": "normal",
+        "AMD Radeon RX 7600M XT": "normal",
+        "AMD Radeon RX 6600": "normal",
     }
 
     def test_cadenas_reales(self):
@@ -258,6 +287,39 @@ class PerfBenchPerfiles(unittest.TestCase):
         self.assertFalse(d["sin_regresion"])
         txt = pb.texto({"so": "x", "python": "3", "cpu": "c", "nucleos_logicos": 4, "ram_gb": 8, "gpu": "g"}, res, [], 40, [d])
         self.assertIn("A/B OPCION D", txt); self.assertIn("REGRESION", txt)
+
+
+
+class Optimus(unittest.TestCase):
+    NV = "NVIDIA GeForce RTX 5060 Laptop GPU, 576.02, 8151 MiB"
+
+    def test_igpu_con_nvidia_avisa(self):
+        for r in ("AMD Radeon 780M Graphics", "AMD Radeon(TM) Vega 8 Graphics", "Intel(R) UHD Graphics 620",
+                  "Intel(R) Iris(R) Xe Graphics", "Intel(R) Arc(TM) Graphics"):
+            a = D.optimus_aviso(r, "", self.NV)
+            self.assertIsNotNone(a, r)
+            self.assertIn("integrada", a); self.assertIn("RTX 5060 Laptop GPU", a); self.assertIn(r, a)
+            self.assertIn("Graficos", a); self.assertIn("Panel de control NVIDIA", a)
+
+    def test_sin_aviso(self):
+        self.assertIsNone(D.optimus_aviso("NVIDIA GeForce RTX 5060 Laptop GPU/PCIe/SSE2", "NVIDIA Corporation", self.NV))
+        self.assertIsNone(D.optimus_aviso("GeForce GTX 1050/PCIe/SSE2", "NVIDIA Corporation", "NVIDIA GeForce GTX 1050, 1, 2"))
+        self.assertIsNone(D.optimus_aviso("AMD Radeon 780M Graphics", "", None))        # sin nvidia-smi: nada
+        self.assertIsNone(D.optimus_aviso("Intel(R) UHD Graphics", "", ""))
+
+    def test_software_con_nvidia(self):
+        a = D.optimus_aviso("Microsoft Basic Render Driver", "Microsoft Corporation", self.NV)
+        self.assertIn("SOFTWARE", a)
+
+    def test_en_panel_g(self):
+        t = D.GLTimers(None, enabled=False)
+        av = D.optimus_aviso("AMD Radeon 780M Graphics", "", self.NV)
+        lines, ok = D.panel_lines(t, "media", "integrada", "AMD Radeon 780M Graphics", D.render_d_cfg({})[0], av)
+        txt = " ".join(lines)
+        self.assertTrue(lines[1].startswith("AVISO:")); self.assertIn("python.exe", txt)
+        self.assertTrue(all(len(l) <= 80 for l in lines[1:-1]))
+        sin, _ = D.panel_lines(t, "media", "normal", "x", D.render_d_cfg({})[0])
+        self.assertFalse(any("AVISO" in l for l in sin))
 
 
 if __name__ == "__main__":
