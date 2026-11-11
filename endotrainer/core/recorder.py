@@ -16,14 +16,17 @@ Seguridad (requisitos de EndoSec + revision M1/M2/B1/B3)
 1) Carpetas con storage.private_dir (0700 en POSIX). Como private_dir usa exist_ok y no revisa una carpeta que ya
    existia, antes de grabar storage.check_private_dir hace lstat de sessions/ y de sessions/video: no symlink (ni
    junction en Windows), carpeta, del usuario actual y sin escritura de grupo/otros (POSIX). Si algo falla NO se graba
-   y se registra el motivo (report()["negada"]).
+   y se registra el motivo (report()["negada"]). Un sessions_dir que sea un symlink tambien se rechaza (decision
+   aprobada por EndoSec): en config.yaml pon sessions_dir con la ruta REAL de la carpeta, no la del enlace. sessions/
+   se revisa antes de crear sessions/video, asi que no se crea nada en el destino de un enlace.
    Cada sesion se graba en una subcarpeta propia sessions/video/.rec_XXXX creada con tempfile.mkdtemp (0700, nombre
    aleatorio, creacion exclusiva). Dentro, el JSONL se abre con storage.private_open (0600, O_EXCL, O_NOFOLLOW) y los
    AVI se CREAN vacios igual (exclusivo, 0600); cv2.VideoWriter (que no acepta un descriptor y sigue symlinks) abre
    despues ESA ruta, que esta en una carpeta a la que nadie mas puede entrar ni escribir: se cierra la ventana entre
    start() y el primer frame. Tras VideoWriter.release() se comprueba con lstat que el archivo es normal, con el mismo
    (st_dev, st_ino) que el creado por private_open y modo 0600 (POSIX); si no, se DESCARTA y se registra. Al terminar,
-   os.replace mueve los archivos a sessions/video/ (sin pisar nombres existentes) y se borra la subcarpeta. Si el
+   se mueven a sessions/video/ SIN pisar nunca (os.link+os.unlink en POSIX, os.rename en Windows; si el nombre ya
+   existe, sufijo _1, _2...) y se borra la subcarpeta. Si el
    programa se cae, lo grabado queda en .rec_XXXX; esas subcarpetas se borran por edad (max_age_days).
    Windows: no hay bits POSIX ni uid. Siguen valiendo el rechazo de symlinks/junctions, la creacion exclusiva, la
    comprobacion de identidad del archivo (indice de archivo NTFS) y la ACL heredada: deja sessions/ dentro del perfil
@@ -43,7 +46,7 @@ Seguridad (requisitos de EndoSec + revision M1/M2/B1/B3)
    Si tras join(60 s) sigue vivo, stop() registra un error y NO cierra nada por debajo; el hilo lo hara al terminar.
 6) Memoria: la cola tiene tope por cuenta (queue_frames, 64) y por bytes (queue_max_mb, ~64 frames 1080p BGR).
 """
-import json, os, queue, re, shutil, stat, tempfile, threading, time
+import errno, json, os, queue, re, shutil, stat, tempfile, threading, time
 from contextlib import ExitStack
 from datetime import datetime
 
@@ -259,11 +262,13 @@ class SessionRecorder:
             return self.active
         if secure_mode_active():
             return self._refuse("modo con login: grabacion desactivada hasta cifrar los resultados")
-        try:
-            private_dir(self.base_dir); private_dir(self.vdir)
-        except OSError as e:
-            return self._refuse(f"no se pudo crear la carpeta de grabacion ({type(e).__name__})")
-        for d, name in ((self.base_dir, "sessions"), (self.vdir, "sessions/video")):     # M1: revisar las ya existentes
+        # M1/N1: se revisa cada carpeta (lstat) ANTES de crear nada dentro: si sessions/ es un symlink se niega sin
+        # haber creado video/ en su destino. Un sessions_dir que sea symlink se rechaza: pon en config la ruta real.
+        for d, name in ((self.base_dir, "sessions"), (self.vdir, "sessions/video")):
+            try:
+                private_dir(d)
+            except OSError as e:
+                return self._refuse(f"no se pudo crear la carpeta de grabacion ({type(e).__name__})")
             why = check_private_dir(d)
             if why:
                 return self._refuse(f"{name}: {why}")
@@ -322,6 +327,9 @@ class SessionRecorder:
         self._thr.join(timeout=float(self.join_timeout))
         if self._thr.is_alive():
             # B3: el hilo sigue usando el VideoWriter y el JSONL; NO se cierran por debajo. Los cerrara el al terminar.
+            # Decision aprobada: en este caso NO se hace la poda de retencion (la sesion aun no tiene nombre final y su
+            # tamano no es definitivo); se hara en el siguiente start(). Si el hilo nunca termina (programa cerrado),
+            # su subcarpeta .rec_XXXX queda en sessions/video y prune_stale_tmp la borra por edad (max_age_days).
             msg = f"el hilo de escritura no termino en {self.join_timeout:g} s; cerrara sus archivos al terminar"
             self.errors.append(msg); self._log("ERROR:", msg)
         else:
@@ -419,6 +427,27 @@ class SessionRecorder:
             return "permisos distintos de 0600"
         return None
 
+    @staticmethod
+    def _move_noclobber(src, dst):
+        """Mueve src -> dst SIN pisar nunca dst (FileExistsError si ya existe), de forma atomica:
+        - POSIX: os.link (falla con EEXIST si dst existe) + os.unlink(src). Si el sistema de archivos no admite enlaces
+          duros (FAT/exFAT, algunos SMB), se comprueba lexists y se usa os.rename (carpeta privada del usuario).
+        - Windows: os.rename falla si el destino existe (a diferencia de os.replace)."""
+        if os.name == "posix":
+            try:
+                os.link(src, dst, follow_symlinks=False)
+            except FileExistsError:
+                raise
+            except OSError as e:
+                if e.errno not in (errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP, errno.EMLINK, errno.EXDEV):
+                    raise
+                if os.path.lexists(dst):
+                    raise FileExistsError(errno.EEXIST, "existe", dst)
+                os.rename(src, dst); return
+            os.unlink(src)
+        else:
+            os.rename(src, dst)
+
     def _finalize(self, sess):
         """Verifica cada archivo, descarta los dudosos y mueve los buenos a sessions/video sin pisar nombres."""
         good = {}
@@ -433,15 +462,30 @@ class SessionRecorder:
                     pass
             else:
                 good[key] = p
-        stem = self._free_stem(sess.stem, skip_dir=sess.tmpdir)
-        final = {}
-        for key, p in good.items():
-            dst = os.path.join(self.vdir, stem + EXTS[key])
-            try:
-                os.replace(p, dst); final[key] = dst
-            except OSError as e:
-                msg = f"{key}: no se pudo mover ({type(e).__name__}); queda en la subcarpeta de la sesion"
-                self.errors.append(msg); self._log("ERROR:", msg); final[key] = p
+        final = dict(good); stem = sess.stem
+        for k in range(1000):
+            s = sess.stem if k == 0 else f"{sess.stem}_{k}"
+            if self._stem_taken(s, skip_dir=sess.tmpdir):
+                continue
+            moved = {}; clash = False
+            for key, p in good.items():
+                dst = os.path.join(self.vdir, s + EXTS[key])
+                try:
+                    self._move_noclobber(p, dst); moved[key] = dst
+                except FileExistsError:            # aparecio entre la comprobacion y el movimiento: se deshace y otro sufijo
+                    clash = True; break
+                except OSError as e:
+                    msg = f"{key}: no se pudo mover ({type(e).__name__}); queda en la subcarpeta de la sesion"
+                    self.errors.append(msg); self._log("ERROR:", msg)
+            if clash:
+                for key, dst in moved.items():
+                    try:
+                        self._move_noclobber(dst, good[key])
+                    except OSError:
+                        final[key] = dst
+                continue
+            final.update(moved); stem = s
+            break
         try:
             os.rmdir(sess.tmpdir)
         except OSError:
@@ -451,7 +495,7 @@ class SessionRecorder:
         sess.stem = stem; sess.paths = final
 
     def _writer(self, sess):
-        raw = ov = None
+        raw = ov = None; died = None
         try:
             while True:
                 self._drain_jsonl(sess)
@@ -479,8 +523,18 @@ class SessionRecorder:
                     if ov is not None:
                         ov.write(item[1]); self.overlay_written += 1
         except Exception as e:      # noqa: la grabacion nunca debe tumbar la sesion
-            self.errors.append(type(e).__name__)
+            self.errors.append(type(e).__name__); died = type(e).__name__
         finally:
+            if died is not None:
+                # N2: si el hilo muere, la grabacion se da por terminada: se apaga REC y los productores dejan de encolar
+                with self._halt_lock:
+                    if self._sess is sess:
+                        self.active = False
+                self._log(f"ERROR: el hilo de escritura fallo ({died}); grabacion detenida")
+                try:
+                    self._drain_jsonl(sess)        # las lineas ya encoladas no se pierden
+                except Exception:      # noqa
+                    pass
             # B3: el hilo es el dueno de sus archivos; los cierra el, aunque stop() ya haya vuelto por timeout
             for v in (raw, ov):
                 if v is not None:

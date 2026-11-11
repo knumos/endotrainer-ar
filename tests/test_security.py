@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import stat
 import tempfile
+from datetime import datetime
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
@@ -50,6 +51,11 @@ class TestCameraFreshness(unittest.TestCase):
         self.assertEqual(got, [10, 11, 11, 11, 11, 12])
 
     def test_2d_frozen_frame_skips_scoring_and_excludes_time_gap(self):
+        # Determinista: report() lleva "fecha" con datetime.now() (resolucion de 1 s); con carga, las dos llamadas
+        # podian caer a ambos lados de un cambio de segundo (~1 de 18 ejecuciones). Se fija el reloj de pared del
+        # informe; los tiempos de la simulacion ya van con now explicito. No cambia ningun umbral del producto.
+        clock = patch("endotrainer.core.session.datetime", SimpleNamespace(now=lambda: datetime(2026, 11, 11, 3, 0, 0)))
+        clock.start(); self.addCleanup(clock.stop)
         st = app.State({"tracking": {"enabled": False}}); st.mode = 2
         image = synthetic_frame(320, 180)
         app.render(image, st, now=10)

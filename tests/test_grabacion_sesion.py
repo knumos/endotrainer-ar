@@ -286,6 +286,7 @@ class ReviewM1(Base):
         target = os.path.join(self.tmp.name, "fuera"); os.makedirs(target); os.symlink(target, self.base)
         rec = SessionRecorder({"record_video": True}, self.base, verbose=False)
         self.assertFalse(rec.start(30)); self.assertIn("enlace", rec.refused)
+        self.assertEqual(os.listdir(target), [])                 # N1: no se crea video/ en el destino del enlace
 
     @unittest.skipUnless(POSIX, "permisos POSIX")
     def test_group_writable_video_dir_refused(self):
@@ -464,6 +465,57 @@ class ReviewOptional(Base):
         with mock.patch("builtins.print"):
             app3d.save_report(sim)
         self.assertTrue(any(n.startswith("sesion3d_") for n in os.listdir(d)))
+
+
+class ReviewN(Base):
+    def test_n2_writer_crash_stops_recording(self):
+        rec = SessionRecorder({"record_video": True}, self.base, verbose=False); rec.start(15)
+        rec.log_frame({"i": 0})
+        with mock.patch.object(rec, "_open_writer", side_effect=RuntimeError("codec")), mock.patch("builtins.print") as p:
+            rec.verbose = True
+            rec.submit_raw(jaw_frame(40))
+            rec._thr.join(5)
+        self.assertFalse(rec._thr.is_alive())
+        self.assertFalse(rec.active); self.assertEqual(rec.hud_text(), "")           # REC se apaga
+        self.assertIsNone(rec.submit_raw(jaw_frame(40)))                             # ya no se encola nada
+        self.assertIn("RuntimeError", rec.errors)
+        self.assertTrue(any("fallo" in " ".join(map(str, c.args)) for c in p.call_args_list))
+        rec.verbose = False; rec.stop()
+        self.assertTrue(os.path.isfile(rec.paths["jsonl"]))                         # lo grabado se conserva
+        self.assertEqual(len(_read(rec.paths["jsonl"]).splitlines()), 1)
+
+    def test_n3_move_noclobber_primitive(self):
+        d = os.path.join(self.tmp.name, "m"); os.makedirs(d)
+        a, b = os.path.join(d, "a"), os.path.join(d, "b")
+        for p_, data in ((a, b"nuevo"), (b, b"previo")):
+            with open(p_, "wb") as f:
+                f.write(data)
+        with self.assertRaises(FileExistsError):
+            SessionRecorder._move_noclobber(a, b)
+        with open(b, "rb") as f:
+            self.assertEqual(f.read(), b"previo")
+        self.assertTrue(os.path.exists(a))
+        c = os.path.join(d, "c"); SessionRecorder._move_noclobber(a, c)
+        self.assertFalse(os.path.exists(a)); self.assertTrue(os.path.isfile(c))
+
+    def test_n3_race_on_final_name_falls_back_to_suffix(self):
+        with mock.patch.object(R, "datetime") as dt:
+            dt.now.return_value.strftime.return_value = "20261111_013000"
+            rec = SessionRecorder({"record_video": True}, self.base, verbose=False); rec.start(15)
+        vdir = os.path.join(self.base, "video")
+        dst = os.path.join(vdir, "20261111_013000.jsonl")       # aparece DESPUES de la comprobacion (carrera simulada)
+        with open(dst, "wb") as f:
+            f.write(b"previo")
+        rec.submit_raw(jaw_frame(40))
+        with mock.patch.object(rec, "_stem_taken", return_value=False):
+            rec.stop()
+        with open(dst, "rb") as f:
+            self.assertEqual(f.read(), b"previo")                  # nunca se pisa
+        self.assertEqual(rec.stem, "20261111_013000_1")
+        self.assertFalse(os.path.exists(os.path.join(vdir, "20261111_013000.avi")))   # el AVI ya movido se deshizo
+        for p_ in rec.paths.values():
+            self.assertEqual(os.path.dirname(p_), vdir); self.assertTrue(os.path.isfile(p_))
+        self.assertEqual(rec.written, 1)
 
 
 if __name__ == "__main__":
