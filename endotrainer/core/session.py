@@ -40,6 +40,7 @@ class Session:
             "pinza": st.grasp.report() if hasattr(st, "grasp") else None,
             "sutura": st.suture.report() if hasattr(st, "suture") else None,
             "bisel_deg": st.bevel, "horizonte_bloqueado": st.horizon_lock,
+            **({"calidad_tracking": st.tq.report()} if getattr(st, "tq", None) is not None and getattr(st, "tracker", None) is not None else {}),
         }
 
     def save(self, st, alerts, frame=None, outdir="sessions", *, with_image=False):

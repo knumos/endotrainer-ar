@@ -58,6 +58,8 @@ class State:
         self.suture = SutureMonitor(sc, self.modes[1].n_steps() if 1 in self.modes else 8)
         self.thread_cal, self.thread_pts = False, None
         self.session = Session()
+        from endotrainer.tracking.quality import TrackingQuality
+        self.tq = TrackingQuality()
         self.scoring_clock = ScoringClock()
         self.prev_tips, self.tips, self.dets, self.last_out = {}, {}, [], None
         self.hand_names = {k: v.get("label", k) for k, v in self.markers.items()}
@@ -68,7 +70,7 @@ class State:
             self.steps[self.mode] = (self.steps[self.mode] + delta) % ov.n_steps()
 
     def reset_counters(self):
-        self.alerts.reset(); self.session.path = {}; self.grasp.reset(); self.suture.reset()
+        self.alerts.reset(); self.session.path = {}; self.grasp.reset(); self.suture.reset(); self.tq.reset()
         for ov in self.modes.values():
             ov.reset()
 
@@ -136,6 +138,8 @@ def process(raw, st, now):
         ov.update(utips, T, now) if not hasattr(ov, "update_grasp") else ov.update_grasp(tips, utips, st.grasp, T, now)
     else:
         st.alerts.levels, st.alerts.banner = {}, None
+    if st.tracker is not None:
+        st.tq.update(st.tracker, st.grasp, now)          # 1.3.26: calidad del tracking (solo informe)
     st.session.tick(ov.name if ov else "Sin overlay", now)
     return disp, T
 
@@ -214,6 +218,9 @@ def jaw_calibration_step(st):
         st.jaw_cal, st.msg = "closed", "PINZA: cierra ambas pinzas y pulsa j"
     elif st.jaw_cal == "closed":
         st.jaw_cal_closed = dict(getattr(st, "openings", {}))
+        # 1.3.26: area del blob cerrado (cintas fusionadas) por mano; solo la usa tracking.jaw_robust (OFF por defecto)
+        tr = st.tracker
+        st.jaw_cal_closed_area = ({k: tr.closed_blob_area(k) for k in tr.markers} if tr is not None and hasattr(tr, "closed_blob_area") else {})
         st.jaw_cal, st.msg = "open", "PINZA: abre ambas pinzas del todo y pulsa j"
     else:
         try:
@@ -222,6 +229,10 @@ def jaw_calibration_step(st):
             print("[pinza]", r, "(copialo a config.yaml -> grasp)")
         except ValueError as e:
             st.msg = str(e)
+        ca = {k: round(v, 1) for k, v in (getattr(st, "jaw_cal_closed_area", None) or {}).items() if v}
+        if ca and st.tracker is not None and hasattr(st.tracker, "set_closed_area"):
+            st.tracker.set_closed_area(ca)
+            print("[pinza] area cerrada px", ca, "(copialo a config.yaml -> tracking.jaw_closed_area_px; solo jaw_robust)")
         st.jaw_cal = None
 
 

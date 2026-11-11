@@ -48,6 +48,19 @@ ROBUST_DEFAULTS = {
     "approach_open_frac": 0.03, # o apertura (2 blobs) <= 0,03 x altura (= open_threshold 0,06 x media altura)
     "strong_merge_ratio": 1.7,  # sin acercamiento visto: area >= 1,7 x una cinta (dos cintas juntas ~2x) = cierre rapido
     "unknown_without_ref": True,  # un blob unico sin haber visto la pinza abierta = sin dato (no CERRADA al reentrar)
+    # 1.3.26 "fix C": dos blobs de area parecida separados MAS que max_jaw_distance (pinza muy abierta o cerca de la
+    # camara) no son un blob unico (que acababa en CERRADA a los ~0,5 s). Todo relativo: separacion hasta far_max_mult x
+    # max_jaw_distance (fraccion de la media altura de la imagen) y area del 2o blob entre far_area_min y far_area_max x la
+    # de UNA cinta calibrada (jaw_ref; sin ref, x el blob principal). Se retiene el estado previo hasta hold_s y despues se
+    # lee ABIERTA saturada (apertura = max_jaw_distance); nunca CERRADA.
+    "far_pair": True,
+    "far_max_mult": 2.0,
+    "far_area_min": 0.5,
+    "far_area_max": 2.0,
+    # 1.3.26: area del blob CERRADO calibrada con la tecla j (tracking.jaw_closed_area_px {mano: px}). Con ella, un blob
+    # unico >= punto medio entre UNA cinta abierta y el blob cerrado es cierre aunque no se viera el acercamiento
+    # (recupera el cierre brusco con cintas solapadas). Sin calibrar: solo strong_merge_ratio.
+    "use_closed_area": True,
 }
 
 
@@ -56,6 +69,19 @@ def robust_cfg(v):
     if isinstance(v, dict):
         return {**ROBUST_DEFAULTS, "enabled": True, **v}
     return {**ROBUST_DEFAULTS, "enabled": bool(v)}
+
+
+def closed_area_cfg(v):
+    """tracking.jaw_closed_area_px: {mano: px} (tecla j). Ausente, vacio o invalido = {} (ficheros viejos)."""
+    out = {}
+    for k, a in (v or {}).items() if isinstance(v, dict) else ():
+        try:
+            a = float(a)
+        except (TypeError, ValueError):
+            continue
+        if a > 0:
+            out[str(k)] = a
+    return out
 
 
 def hsv_problems(markers):
@@ -110,7 +136,7 @@ def hsv_from_sample(frame, x, y, k=7, dh=10, ds=70, dv=70):
 
 class ColorMarkerTracker(InstrumentTracker):
     def __init__(self, markers=None, min_area=80, trail_len=40, smoothing=0.5, hold_frames=5, min_step_px=1.5, one_euro=None,
-                 scale_norm=False, area_ratio_min=1 / 3, roll_proxy=False, jaw=None, robust=None):
+                 scale_norm=False, area_ratio_min=1 / 3, roll_proxy=False, jaw=None, robust=None, closed_area=None):
         """one_euro: None = EMA clasico (smoothing); dict {min_cutoff, beta, d_cutoff} = filtro One-Euro (opcional).
         jaw: dict con las claves de JAW_DEFAULTS (1.3.24, tracking.jaw_* de config.yaml); None = valores por defecto."""
         self.jaw = {**JAW_DEFAULTS, **(jaw or {})}
@@ -146,8 +172,12 @@ class ColorMarkerTracker(InstrumentTracker):
         self.robust = robust_cfg(robust); self._rob = bool(self.robust["enabled"]); self._h = None
         self.stale = {k: False for k in self.markers}; self._lost_t0 = {k: None for k in self.markers}
         self._two = {k: deque(maxlen=128) for k in self.markers}   # (t, apertura) de frames con 2 blobs (solo robust)
-        self.robust_counts = {k: {"fusion_rechazada": 0, "sin_dato": 0} for k in self.markers}
         self._info = {k: None for k in self.markers}       # ultimo modo informativo (dos | fusion), solo robust
+        # 1.3.26: area (px) del blob cerrado calibrada con j; solo la usa jaw_robust (OFF = sin efecto)
+        self.closed_area = closed_area_cfg(closed_area)
+        self._far = None; self._maxj = None
+        self.robust_counts = {k: {"fusion_rechazada": 0, "sin_dato": 0, "lejos_retenida": 0, "lejos_abierta": 0, "fusion_area_cerrada": 0}
+                              for k in self.markers}
 
     def reset_metrics(self):
         self.path_length = {k: 0.0 for k in self.markers}   # px de pantalla
@@ -174,7 +204,7 @@ class ColorMarkerTracker(InstrumentTracker):
         jaw_max_area_frac de la imagen no es una cinta."""
         mask = self.mask(hsv, r)
         cnts = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[-2]   # 3.x devolvia 3 valores
-        self._a2 = None; self._big = 0; self._reacq = False
+        self._a2 = None; self._big = 0; self._reacq = False; self._far = None
         if name is not None:
             self.mask_frac[name] = cv2.countNonZero(mask) / float(mask.size)
             self.blobs[name] = []
@@ -221,6 +251,8 @@ class ColorMarkerTracker(InstrumentTracker):
                 break                                   # 2o blob de area muy distinta: no es la otra mordaza
             d = float(np.hypot(x2 - x, y2 - y))
             self._pair = self._pair or "segundo_lejos"
+            if self._far is None and max_jaw_px is not None and d > max_jaw_px:
+                self._far = (float(a2), d)               # solo lo usa jaw_robust (fix C); OFF no lo lee
             if max_jaw_px is None or d <= max_jaw_px:
                 self._pair = "dos"
                 self._ang = math.degrees(math.atan2(y2 - y, x2 - x)) % 180.0   # linea sin sentido: [0, 180)
@@ -265,12 +297,39 @@ class ColorMarkerTracker(InstrumentTracker):
         lim = c["approach_open_frac"] * (self._h or 720) if not self.scale_norm else None
         return last <= c["approach_frac"] * mx or (lim is not None and last <= lim)
 
+    def _far_pair(self, name, a, ref):
+        """fix C (solo robust): el 2o blob rechazado por lejano parece la otra mordaza (area parecida a UNA cinta y
+        separacion <= far_max_mult x max_jaw_distance)."""
+        c = self.robust
+        if not c.get("far_pair", True) or self._far is None or self._maxj is None:
+            return False
+        a2, d = self._far; base = ref if ref else a
+        return (d <= float(c["far_max_mult"]) * self._maxj and float(c["far_area_min"]) * base <= a2 <= float(c["far_area_max"]) * base
+                and float(c["far_area_min"]) * base <= a <= float(c["far_area_max"]) * base)
+
+    def _jaw_far(self, name, now):
+        """fix C: dos cintas muy separadas. Retiene estado y apertura previos hasta hold_s; despues ABIERTA saturada."""
+        if self.opening.get(name) is not None:
+            t0 = self._held_t0.get(name)
+            if t0 is None:
+                t0 = self._held_t0[name] = now
+            if now - t0 <= float(self.jaw["hold_s"]) + 1e-9:
+                self.robust_counts[name]["lejos_retenida"] += 1
+                return "lejos", None
+        self.robust_counts[name]["lejos_abierta"] += 1
+        d = float(self._maxj)
+        return "lejos", (d / math.sqrt(max(self._far[0], 1.0)) if self.scale_norm else d)
+
     def _jaw_single_robust(self, name, a, now, ref):
         c = self.robust; merge = a >= float(self.jaw["merge_ratio"]) * ref
         if self._info.get(name) == "fusion":            # ya cerrada (fusion vista): el blob unico sigue siendo la pareja
             return "fusion", 0.0                         # cerrada aunque encoja (= 1.3.24, que daba apertura 0 al agotar)
         if merge and (a >= c["strong_merge_ratio"] * ref or self._approach(name, now)):
             return "fusion", 0.0
+        ca = self.closed_area.get(name) if c.get("use_closed_area", True) else None
+        if merge and ca is not None and ca > ref and a >= 0.5 * (ref + ca):
+            self.robust_counts[name]["fusion_area_cerrada"] += 1
+            return "fusion", 0.0                         # area calibrada con j: punto medio cinta abierta / blob cerrado
         if merge:
             self.robust_counts[name]["fusion_rechazada"] += 1
         if self.opening.get(name) is None:               # ya sin dato: sigue sin dato hasta 2 cintas o una fusion valida
@@ -296,7 +355,7 @@ class ColorMarkerTracker(InstrumentTracker):
         import time as _t
         tnow = _t.perf_counter() if now is None else now
         hsv = cv2.cvtColor(cv2.GaussianBlur(frame, (5, 5), 0), cv2.COLOR_BGR2HSV)
-        self._h = hsv.shape[0]
+        self._h = hsv.shape[0]; self._maxj = max_jaw_px
         dets = []
         for name, r in self.markers.items():
             d = self._detect(hsv, r, second_ratio, max_jaw_px, name)
@@ -338,12 +397,14 @@ class ColorMarkerTracker(InstrumentTracker):
                 mode = "dos"; self._held_t0[name] = None
                 if self._rob:
                     self._two[name].append((tnow, float(op)))
+            elif self._rob and self._far_pair(name, a, self.jaw_ref.get(name)):
+                mode, op = self._jaw_far(name, tnow)      # fix C: nunca CERRADA (no cuenta en jaw_counts: modo nuevo)
             else:
                 mode, op = self._jaw_single(name, a, tnow)
                 if mode not in ("retenida", "agotada"):     # agotada sigue agotada hasta una medida real (sin ciclos)
                     self._held_t0[name] = None
                 self.jaw_counts[name][mode] += 1
-            self.jaw_mode[name] = mode; self.jaw_held[name] = mode == "retenida"
+            self.jaw_mode[name] = mode; self.jaw_held[name] = mode == "retenida" or (mode == "lejos" and op is None)
             if mode in ("dos", "fusion"):
                 self._info[name] = mode
             if self.one_euro is not None:
@@ -365,6 +426,18 @@ class ColorMarkerTracker(InstrumentTracker):
             self.trails[name].append((int(x), int(y)))
             dets.append(TipDetection(name, int(x), int(y), 1.0, a))
         return dets
+
+    def closed_blob_area(self, name):
+        """Area (px) del blob unico (cintas fusionadas) este frame, o None si no hay exactamente un blob (tecla j)."""
+        if self.jaw_blobs.get(name) != 1:
+            return None
+        a = self.area_total.get(name)
+        return None if a is None else float(a)
+
+    def set_closed_area(self, areas):
+        """Guarda el area del blob cerrado por mano (tecla j). Solo la usa jaw_robust."""
+        self.closed_area.update(closed_area_cfg(areas))
+        return dict(self.closed_area)
 
     def held_hands(self):
         """Manos con apertura retenida este frame (GraspMonitor.update(held=...) no cambia su estado)."""
@@ -421,4 +494,5 @@ def jaw_cfg(t):
 def tracker_kwargs(t):
     t = t or {}
     return dict(scale_norm=bool(t.get("jaw_scale_norm", False)), area_ratio_min=float(t.get("jaw_area_ratio_min", 1 / 3)),
-                roll_proxy=bool(t.get("roll_proxy", False)), jaw=jaw_cfg(t), robust=t.get("jaw_robust", False))
+                roll_proxy=bool(t.get("roll_proxy", False)), jaw=jaw_cfg(t), robust=t.get("jaw_robust", False),
+                closed_area=t.get("jaw_closed_area_px"))

@@ -48,6 +48,10 @@ tracking:
   # (sin dato), una cinta que crece no cierra salvo que se vea a las mordazas acercarse o area >= 1,7x, y el tope de
   # oclusion de 0,3 s cuenta desde el primer frame sin marcador (retencion de posicion en segundos). Solo Python (no web).
   jaw_robust: false
+  # 1.3.26, con jaw_robust (sin efecto si esta en false): dos cintas de area parecida mas separadas que el limite (pinza
+  # muy abierta o muy cerca de la camara) ya no se leen como CERRADA ("fix C": far_pair, far_max_mult 2,0 x limite).
+  # Para encenderlo: jaw_robust: true  (o {far_max_mult: 2.0, ...} para ajustar).
+  # jaw_closed_area_px: {izquierda: 900, derecha: 900}   # area del blob CERRADO que imprime la tecla j (solo jaw_robust)
   depth:                # 3D, APROXIMADO: profundidad monocular por tamano aparente del marcador (no estereo)
     enabled: false      # false (por defecto desde 1.3.20) = punta siempre apoyada en el tejido, como 1.3.13
     marker_mm: 10       # diametro equivalente (mm) de UNA marca de color; se usa el area de las dos /2; se congela al cerrar

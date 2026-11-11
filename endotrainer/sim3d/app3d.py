@@ -282,6 +282,8 @@ class Sim3D:
         self.shaft = ShaftEstimator((local_cfg.get("tracking") or {}).get("shaft"))
         self._entry_px = {}; self.axis_src = {}
         self._jaw_diag = {}      # diagnostico de mordazas por mano (solo informe; no cambia umbrales)
+        from endotrainer.tracking.quality import TrackingQuality
+        self.tq = TrackingQuality()   # 1.3.26: calidad del tracking (solo informe)
         self.stage_ms = {}; self._mark = None          # tiempos por etapa (ms) del frame 3D, para el informe
 
     def setup_tracking(self, markers, tracking_cfg=None, grasp_cfg=None):
@@ -545,6 +547,7 @@ class Sim3D:
             stale = self.tracker.stale_hands() if hasattr(self.tracker, "stale_hands") else None
             self.grasp.update(openings, tips, [], None, now, held=held, stale=stale)
             self._jaw_stats(openings)
+            self.tq.update(self.tracker, self.grasp, now, None if self.mode == "virtual" else getattr(self.reg, "n_seen", None))
             for k, p in tips.items():
                 if p is None and self.grasp.holding.get(k) and k in self._last_px:
                     p = self._last_px[k]               # oclusion breve con pinza cerrada: ultima posicion conocida
@@ -766,7 +769,8 @@ class Sim3D:
             jt = ""
             if nb is not None:                     # 1.3.24: cintas vistas y como se interpreto el blob unico
                 jt = {"dos": "2 cintas", "fusion": "1 blob = cintas juntas (cerrada)", "retenida": "1 cinta · apertura retenida",
-                      "agotada": "1 cinta · retención agotada (apertura 0)", "sin_referencia": "1 blob · sin referencia abierta"}.get(md, f"{nb} blob(s)")
+                      "agotada": "1 cinta · retención agotada (apertura 0)", "sin_referencia": "1 blob · sin referencia abierta",
+                      "lejos": "2 cintas muy separadas (pinza muy abierta; jaw_robust)"}.get(md, f"{nb} blob(s)")
                 jt = " · mordazas: " + jt + ("" if nb == 2 or not why else f" ({why})")
             out.append(f"   apertura {'-' if op is None else f'{op:.3f}'} (cierra < {lo:.3f} · abre > {hi:.3f}) · "
                        f"{(g.state.get(k) if g is not None else None) or 'sin pinza'}"
@@ -857,6 +861,14 @@ class Sim3D:
                                                                    ((h, self.grasp.thresholds(h)) for h in (self.tracker.markers if self.tracker else {}))},
                              "mordazas_diag": self.jaw_report(),
                              "mordazas_cfg": dict(getattr(self.tracker, "jaw", None) or {})}
+        if self.tracker is not None:
+            q = self.tq.report(self.stage_report())
+            rob = getattr(self.tracker, "robust", None) or {}
+            q["jaw_robust"] = bool(rob.get("enabled", False))
+            if q["jaw_robust"]:
+                q["jaw_robust_conteos"] = {k: dict(v) for k, v in getattr(self.tracker, "robust_counts", {}).items()}
+            q["area_cerrada_px"] = {k: round(v, 1) for k, v in (getattr(self.tracker, "closed_area", None) or {}).items()}
+            out["calidad_tracking"] = q
         return out
 
 
@@ -1236,7 +1248,7 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
             if getattr(sim.tissue, "t", 0) > 10: save_report(sim)      # cada intento queda en progreso.csv
             sim.tissue.reset(); sim.t_start = None; sim.hint_i = 0; sim._t_frame_last = None
             sim.port_hits = 0; sim.port_conflict_s = 0.0; sim._port_in = False; sim._port_last_hit = -1e9; sim.port_min_mm = None
-            sim.frame_ms.clear(); sim.render_ms.clear(); sim._track_frames = 0; sim._track_hits = {}; sim.stage_ms.clear(); sim._mouse_frames = 0; sim._jaw_diag = {}
+            sim.frame_ms.clear(); sim.render_ms.clear(); sim._track_frames = 0; sim._track_hits = {}; sim.stage_ms.clear(); sim._mouse_frames = 0; sim._jaw_diag = {}; sim.tq.reset()
             if sim.grasp is not None: sim.grasp.reset()
         elif kc == ord('s'):
             p = os.path.join("screenshots", datetime.now().strftime("py3d_%Y%m%d_%H%M%S_%f.png")); private_png(p, out); print("Captura:", p)
