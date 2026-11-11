@@ -92,14 +92,23 @@ class Ligadura(unittest.TestCase):
                 self.assertFalse(t.vasos_ligados, s["name"])
 
 
+def _reinit_taichi():
+    """Libera campos nativos de Taichi entre Sim3D (como test_v13, ceb51d2): 8 Sim3D seguidos en el shard grande de
+    py310 segfaultaban (exit 139) al acumularse. Solo tests."""
+    import gc
+    import taichi as ti
+    gc.collect(); ti.reset(); backend._ACTIVE = None; backend.init(["cpu"], verbose=False)
+
+
 @unittest.skipUnless(HAVE, "taichi no disponible")
 class Puerto(unittest.TestCase):
     def test_conflicto_on_off(self):
         """uniportal: ejes en choque durante 1,0 s reales con Sim3D.frame (tips_3d de guion, render real)."""
-        out = {}
+        out = {}; S = None
         for fps in FPS:
             n = int(1.0 * fps)
             for name, tc in (("on", ON), ("off", OFF)):
+                S = None; _reinit_taichi()
                 S = app3d.Sim3D(320, 180, "baja", "cpu", verbose=False, procedure="uniportal", local_cfg={"sim3d_gpu": {"timers": tc}})
                 a = np.array([0.05, 0.035, 0.01]); raw = np.zeros((180, 320, 3), np.uint8)
                 tips = {"izquierda": (a + [0.02, 0, 0.01]).tolist(), "derecha": a.tolist()}
