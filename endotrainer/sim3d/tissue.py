@@ -311,13 +311,16 @@ class Tissue3D:
             known[i0:i1 + 1, j0:j1 + 1] = self._hm_sub(x, i0, i1, j0, j1, g)
         return known[ix, iy]
 
-    # ------------------------------------------------------------------ 1.3.34 (perf 1.3): rayo exacto vectorizado
-    # surface_point = interseccion rayo-triangulo (Moller-Trumbore, geom.ray_triangles, el mismo de anastomosis) contra
+    # ------------------------------------------------------------------ 1.3.34 (perf 1.3)
+    # POR DEFECTO surface_point sigue siendo el heightfield de v1.3.33 (mismo punto bit a bit; agarre, profundidad y
+    # tests de referencia dependen de ese punto exacto); la marcha solo calcula los pasos que pueden decidir el
+    # resultado (_surface_point_celdas). EXPERIMENTAL (fisica_perf.ray_mt: on, OFF por defecto): surface_point =
+    # interseccion rayo-triangulo (Moller-Trumbore, geom.ray_triangles, el mismo de anastomosis) contra
     # los triangulos de superficie, con prefiltro AABB: el rayo se recorta a la franja z [zmin, zmax] del tejido y solo
     # se prueban los triangulos cuya caja toca la caja de ese tramo (cajas por paso de fisica, una vez). Sustituye al
     # heightfield 72x72 + marcha de 0,5 mm (v1.3.33): el punto es la superficie real (sin el cuantizado de 0,5 mm ni la
     # altura maxima por celda); diferencia tipica < 1 mm (ver tests/test_surface_point_mt.py). Sin impacto: el mismo
-    # suelo z < 0 que antes (primer paso de 0,5 mm bajo z = 0) o None. Kill switch: sim3d_gpu.fisica_perf.ray_mt: off.
+    # suelo z < 0 que antes (primer paso de 0,5 mm bajo z = 0) o None.
     RAY_STEP = 0.0005
 
     def _ray_mt_on(self):
@@ -387,7 +390,8 @@ class Tissue3D:
         return None
 
     def surface_point(self, origin, direction, max_t=1.0):
-        """Rayo -> primer punto de la superficie del tejido (triangulos reales, 1.3.34). None si no corta."""
+        """Rayo -> primer punto de la superficie (heightfield 72x72 + marcha de 0,5 mm, mismo punto que v1.3.33).
+        None si no corta. fisica_perf.ray_mt: on (EXPERIMENTAL, off por defecto) usa la interseccion exacta con la malla."""
         if self._ray_mt_on():
             return self._surface_point_mt(origin, direction, max_t)
         return self._surface_point_hf(origin, direction, max_t)
@@ -418,11 +422,24 @@ class Tissue3D:
         W, H = self.cfg["field_m"]; g = self.HM_G
         o = np.asarray(origin, float); d = np.asarray(direction, float); d = d / np.linalg.norm(d)
         step = 0.0005
-        k = np.arange(int(max_t / step)); P = o[None] + d[None] * (k * step)[:, None]
+        n = int(max_t / step)
+        zmax = float(np.max(self.positions()[:, 2])) + 1e-6
+        # 1.3.34 (perf 1.3): solo los pasos que pueden decidir el resultado. Con zmax > 0, un paso con z > zmax ni
+        # impacta (hz <= zmax) ni es z < 0; y tras el primer z < 0 ya no se mira nada. Se calculan solo los k del
+        # tramo [k0, k1) (+-3 pasos de margen); cada P[k] es la misma expresion que antes -> mismo punto, bit a bit.
+        k0, k1 = 0, n
+        if zmax > 0:
+            if d[2] < 0:
+                k0 = min(n, max(0, int(np.floor((zmax - o[2]) / (d[2] * step))) - 3)) if o[2] > zmax else 0
+                k1 = min(n, max(0, int(np.ceil(-o[2] / (d[2] * step))) + 3))
+            elif o[2] > zmax:                  # sube o en horizontal por encima del tejido: nunca impacta ni baja de 0
+                return None
+        k = np.arange(k0, k1); P = o[None] + d[None] * (k * step)[:, None]
+        if k1 < n and not (len(P) and P[-1, 2] < 0):   # margen insuficiente (no deberia pasar): camino completo
+            k = np.arange(n); P = o[None] + d[None] * (k * step)[:, None]
         inside = (P[:, 0] >= 0) & (P[:, 0] < W) & (P[:, 1] >= 0) & (P[:, 1] < H)
         neg = P[:, 2] < 0
         i_neg = int(np.argmax(neg)) if neg.any() else len(k)
-        zmax = float(np.max(self.positions()[:, 2])) + 1e-6
         cand = np.nonzero(inside[:i_neg] & (P[:i_neg, 2] <= zmax))[0]
         for s0 in range(0, len(cand), chunk):
             idx = cand[s0:s0 + chunk]
