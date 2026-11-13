@@ -181,54 +181,6 @@ def tube_mesh_fast(pts, r, seg=18, rings_per_seg=10):
     return tubes_fast([(pts, r, seg, rings_per_seg)])[0]
 
 
-class _MeshSlot:
-    """Malla de instrumento/extra con buffers y VAO PERSISTENTES (opcion D F0-b): por frame solo se reescriben los
-    datos (orphan + write); colores, sangre (0) e indices solo si cambian. Crece si hace falta; nunca por frame."""
-
-    def __init__(self, ctx, prog):
-        self.ctx, self.prog = ctx, prog; self.cap_v = self.cap_i = 0; self.vao = None; self.bufs = []
-        self._ckey = self._ikey = None; self.n_idx = 0
-
-    def _alloc(self, nv, ni):
-        self.release()
-        cv, ci = max(nv, int(nv * 1.25) + 8), max(ni, int(ni * 1.25) + 24)
-        ctx = self.ctx
-        self.b_pos = ctx.buffer(reserve=cv * 12, dynamic=True); self.b_nrm = ctx.buffer(reserve=cv * 12, dynamic=True)
-        self.b_col = ctx.buffer(reserve=cv * 12, dynamic=True); self.b_bld = ctx.buffer(reserve=cv * 4)
-        self.b_bld.write(b"\x00" * (cv * 4))
-        self.b_idx = ctx.buffer(reserve=ci * 4, dynamic=True)
-        self.bufs = [self.b_pos, self.b_nrm, self.b_col, self.b_bld, self.b_idx]
-        self.vao = ctx.vertex_array(self.prog, [(self.b_pos, "3f", "pos"), (self.b_nrm, "3f", "nrm"), (self.b_col, "3f", "col"),
-                                                (self.b_bld, "1f", "blood")], self.b_idx, skip_errors=True)
-        self.cap_v, self.cap_i = cv, ci; self._ckey = self._ikey = None
-
-    def update(self, V, N, C, F):
-        nv, ni = len(V), int(np.size(F))
-        if nv > self.cap_v or ni > self.cap_i or self.vao is None:
-            self._alloc(nv, ni)
-        self.b_pos.orphan(); self.b_pos.write(np.ascontiguousarray(V, np.float32).tobytes())
-        self.b_nrm.orphan(); self.b_nrm.write(np.ascontiguousarray(N, np.float32).tobytes())
-        cb = np.ascontiguousarray(C, np.float32).tobytes()
-        if cb != self._ckey:
-            self.b_col.write(cb); self._ckey = cb
-        ib = np.ascontiguousarray(F, np.int32).tobytes()
-        if ib != self._ikey:
-            self.b_idx.write(ib); self._ikey = ib
-        self.n_idx = ni
-
-    def render(self):
-        if self.n_idx:
-            self.vao.render(vertices=self.n_idx)
-
-    def release(self):
-        for o in ([self.vao] if self.vao is not None else []) + self.bufs:
-            try:
-                o.release()
-            except Exception:
-                pass
-        self.vao = None; self.bufs = []
-
-
 def sphere_mesh(c, r, n=14):
     V, N = [], []
     for i in range(n + 1):
@@ -309,7 +261,6 @@ class LapRenderer:
             self.rd_medido = read_medido(PRESET_CACHE, clave_gl(ctx.info))
         self.rd_act, self.rd_motivos = resolve_effects(self.rd, self.tier, self.preset, self.rd_medido)
         self.timers = GLTimers(ctx, self.rd["gl_timers"])
-        self._tool_slots = []; self._extra_slots = []          # F0-b (instr_cache): buffers persistentes, vacios si off
         self.last_timings = {}
         self.p_bg = ctx.program(vertex_shader=VS_BG, fragment_shader=FS_BG)
         from .sombra import sombra_cfg, inject
@@ -320,7 +271,7 @@ class LapRenderer:
         # off con aviso y el programa (y todos los VAO) se crean una sola vez con los shaders que correspondan.
         self.sangrado = None; self.detalle = None; self._det_gmax = None; self._bl_res = []; self._dn_res = []
         self.ao = None; self._ao_res = []
-        self.smap = None; self._sm_res = []; self._sm_slots = []
+        self.smap = None; self._sm_res = []
         if self.rd_act.get("detalle") and not (float(getattr(tissue, "procedural", 1.0)) > 0.5 and hasattr(getattr(tissue, "scene", None), "X")):
             self.rd_act["detalle"] = False; self.rd_motivos["detalle"] = "sin grasa procedural en este procedimiento"
         if self.rd_act.get("sangrado") and not (hasattr(tissue, "height_cells") and hasattr(tissue, "bleeds")):
@@ -401,6 +352,79 @@ class LapRenderer:
         self.b_smoke = ctx.buffer(reserve=4 * 4 * cfg["smoke"]["max"])
         self.vao_smoke = ctx.vertex_array(self.p_pts, [(self.b_smoke, "3f 1f", "pos", "age")])
         self.tool_vaos = []
+        self._init_extra()
+
+    # ------------------------------------------------------------------ 1.3.34 (perf 1.1): mallas dinamicas
+    # Instrumentos (vastago + mordazas) y extras (hilo, aguja) comparten UN juego de VBO y UN VAO reservados al crear
+    # el renderer. Por frame: glBufferSubData (Buffer.write) de posiciones/normales; colores e indices solo si cambian;
+    # orphan(tamano nuevo) solo si no caben (el VAO sigue valido: mismo objeto buffer). Antes (v1.3.33, instr_cache
+    # off): 1 VAO + 5 buffers creados y liberados por malla y frame (~6 mallas con 2 pinzas, mas hilo/aguja).
+    EXTRA_V0, EXTRA_I0 = 4096, 3 * 8192        # reserva inicial (vertices, indices): 2 pinzas = ~600 v / ~3,3k idx
+
+    def _init_extra(self):
+        ctx = self.ctx; cv, ci = self.EXTRA_V0, self.EXTRA_I0
+        self.b_extra_pos = ctx.buffer(reserve=cv * 12, dynamic=True); self.b_extra_nrm = ctx.buffer(reserve=cv * 12, dynamic=True)
+        self.b_extra_col = ctx.buffer(reserve=cv * 12, dynamic=True); self.b_extra_bld = ctx.buffer(b"\x00" * (cv * 4))
+        self.b_extra_idx = ctx.buffer(reserve=ci * 4, dynamic=True)
+        self.vao_extra = ctx.vertex_array(self.p_mesh, [(self.b_extra_pos, "3f", "pos"), (self.b_extra_nrm, "3f", "nrm"),
+                                                        (self.b_extra_col, "3f", "col"), (self.b_extra_bld, "1f", "blood")],
+                                          self.b_extra_idx, skip_errors=True)
+        self.vao_extra_sm = None               # F4 (sombra_mapa): mismo pos/idx con el programa de profundidad
+        self._extra_cap = (cv, ci); self._extra_ckey = self._extra_ikey = None
+        self._extra_ranges = []; self._extra_key = None; self._extra_live = None; self.extra_grows = 0; self._frame_n = 0
+
+    def _extra_upload(self, meshes):
+        """Sube todas las mallas dinamicas (lista de (V, N, C, F)) concatenadas; devuelve [(primer_indice, n_indices)].
+        Mismos vertices, colores e indices (desplazados a su base) que las mallas sueltas: la rasterizacion no cambia."""
+        meshes = list(meshes)
+        key = (self._frame_n, tuple(id(m[0]) for m in meshes))
+        if key == self._extra_key and meshes:  # mismas mallas ya subidas en ESTE frame (F4: sombra y luego color)
+            return self._extra_ranges
+        self._extra_live = meshes              # mantiene vivos los arrays: sus id() no se reutilizan en el frame
+        ranges, nv, ni = [], 0, 0
+        for V_, _, _, F_ in meshes:
+            n_ = int(np.size(F_)); ranges.append((ni, n_)); nv += len(V_); ni += n_
+        self._extra_ranges = ranges; self._extra_key = key
+        if not meshes or ni == 0:
+            return ranges
+        V = np.concatenate([m[0] for m in meshes]).astype(np.float32, copy=False)
+        N = np.concatenate([m[1] for m in meshes]).astype(np.float32, copy=False)
+        C = np.concatenate([m[2] for m in meshes]).astype(np.float32, copy=False)
+        base = np.cumsum([0] + [len(m[0]) for m in meshes[:-1]])
+        F = np.concatenate([np.asarray(m[3], np.int32).ravel() + np.int32(b) for m, b in zip(meshes, base)])
+        cv, ci = self._extra_cap
+        if nv > cv or ni > ci:                 # crece (raro: hilo largo): orphan con tamano nuevo, sin rehacer el VAO
+            cv, ci = max(cv, int(nv * 1.25) + 8), max(ci, int(ni * 1.25) + 24)
+            for b_, sz in ((self.b_extra_pos, cv * 12), (self.b_extra_nrm, cv * 12), (self.b_extra_col, cv * 12),
+                           (self.b_extra_idx, ci * 4)):
+                b_.orphan(sz)
+            self.b_extra_bld.orphan(cv * 4); self.b_extra_bld.write(b"\x00" * (cv * 4))
+            self._extra_cap = (cv, ci); self._extra_ckey = self._extra_ikey = None; self.extra_grows += 1
+        self.b_extra_pos.write(np.ascontiguousarray(V).tobytes()); self.b_extra_nrm.write(np.ascontiguousarray(N).tobytes())
+        cb = np.ascontiguousarray(C).tobytes()
+        if cb != self._extra_ckey:
+            self.b_extra_col.write(cb); self._extra_ckey = cb
+        ib = np.ascontiguousarray(F, np.int32).tobytes()
+        if ib != self._extra_ikey:
+            self.b_extra_idx.write(ib); self._extra_ikey = ib
+        return ranges
+
+    def _extra_draw(self, first, count, front, vao=None):
+        """Dibuja el rango [first, first+count) de indices del VAO reservado (mismo estado GL que el camino de 1.3.33)."""
+        if count <= 0:
+            return
+        vao = vao or self.vao_extra
+        if front:
+            # 1.3.22: el instrumento virtual se dibuja DELANTE del tejido (antes quedaba oculto si la punta caia en la
+            # superficie o bajo ella y la pinza "iba por detras"). Pasada 1 sin prueba de profundidad (siempre pasa y
+            # escribe su profundidad), pasada 2 normal: el instrumento se ocluye a si mismo bien y su profundidad
+            # sigue siendo la real para la profundidad de campo del postproceso.
+            ctx = self.ctx
+            ctx.depth_func = "1"; vao.render(vertices=count, first=first)
+            ctx.depth_func = "<="; vao.render(vertices=count, first=first)
+            ctx.depth_func = "<"
+        else:
+            vao.render(vertices=count, first=first)
 
     def _mesh_sources(self):
         """(VS, FS sin sombra) con los efectos que siguen activos. Sin efectos = las constantes de 1.3.29 (mismo objeto)."""
@@ -480,9 +504,12 @@ class LapRenderer:
             self._sm_res.extend([bp, bi, self._sm_static[-1]])
 
     def _release_smap(self):
-        for sl in getattr(self, "_sm_slots", []):
-            sl.release()
-        self._sm_slots = []
+        if getattr(self, "vao_extra_sm", None) is not None:    # 1.3.34: VAO de profundidad sobre los VBO reservados
+            try:
+                self.vao_extra_sm.release()
+            except Exception:
+                pass
+            self.vao_extra_sm = None
         for r in ([getattr(self, "vao_ts", None)] if getattr(self, "vao_ts", None) is not None else []) + getattr(self, "_sm_res", [])[::-1]:
             try:
                 r.release()
@@ -506,10 +533,13 @@ class LapRenderer:
             vao.render()
         if len(F):
             self.vao_ts.render()
-        for i, (V_, N_, C_, F_) in enumerate(list(tool_meshes) + list(extra)):
-            while len(self._sm_slots) <= i:
-                self._sm_slots.append(_MeshSlot(ctx, ps))
-            self._sm_slots[i].update(V_, N_, C_, F_); self._sm_slots[i].render()
+        meshes = list(tool_meshes) + list(extra)
+        rg = self._extra_upload(meshes)        # 1.3.34: mismas mallas que la pasada de color (se suben una vez)
+        n_ = sum(c for _, c in rg)
+        if n_:                                 # solo profundidad con '<': el orden no cambia el mapa -> UN draw
+            if self.vao_extra_sm is None:
+                self.vao_extra_sm = ctx.vertex_array(ps, [(self.b_extra_pos, "3f", "pos")], self.b_extra_idx)
+            self.vao_extra_sm.render(vertices=n_, first=0)
         ctx.polygon_offset = (0.0, 0.0)
 
     def _subir_tejido(self, x, F, now):
@@ -637,23 +667,11 @@ class LapRenderer:
                 cols.append((0.85, 0.75, 0.25) if tl.get("cautery") else (0.35, 0.36, 0.38))
         return [(V, N, tile(c, len(V)), F) for (V, N, F), c in zip(tubes_fast(specs), cols)]
 
-    def _draw_cached(self, slots, i, V_, N_, C_, F_, front):
-        """Como _draw_temp pero con buffers persistentes (render_d.instr_cache): mismos datos y estado GL."""
-        while len(slots) <= i:
-            slots.append(_MeshSlot(self.ctx, self.p_mesh))
-        sl = slots[i]; sl.update(V_, N_, C_, F_)
-        if front:
-            ctx = self.ctx
-            ctx.depth_func = "1"; sl.render()
-            ctx.depth_func = "<="; sl.render()
-            ctx.depth_func = "<"
-        else:
-            sl.render()
-
     def render(self, frame_bgr, K, R, tvec, now, tools=(), opacity=0.96, dim=1.0):
         """R,tvec: mundo(tejido, m) -> camara OpenCV. Devuelve imagen BGR uint8 (h,w,3)."""
         import cv2
         ctx, t = self.ctx, self.t
+        self._frame_n += 1
         tm = self.timers                       # off: pase()/cpu() = nullcontext (cero llamadas GL extra)
         with tm.cpu("cpu_subida_cam"):
             if frame_bgr.shape[1] != self.w or frame_bgr.shape[0] != self.h:
@@ -753,27 +771,32 @@ class LapRenderer:
         if self.smap is not None:
             _u(pm, "sm_on", 0.0)               # F4: los instrumentos no reciben sombra
         front = bool(self.rc.get("tools_in_front", True))
-        cache = self.rd_act.get("instr_cache", False)      # F0-b: OFF = camino de v1.3.29 (crear/liberar por frame)
+        cache = self.rd_act.get("instr_cache", False)      # F0-b: mallas con tubes_fast (mismos arrays bit a bit)
         if pre is None:
             with tm.cpu("cpu_mallas_instr"):
                 extra = list(t.extra_meshes()) if hasattr(t, "extra_meshes") else []
                 tool_meshes = list(self._tool_meshes_fast(tools) if cache else self._tool_meshes(tools))
         else:                                  # F4: las mismas mallas que proyectaron la sombra
             tool_meshes, extra = pre[2], pre[3]
-        # mismo orden GL que v1.3.29 (instrumentos y luego extras); dos bucles solo para poder cronometrar cada pasada
-        with tm.pase("instrumentos"):
-            for i, (V_, N_, C_, F_) in enumerate(tool_meshes):
-                if cache:
-                    self._draw_cached(self._tool_slots, i, V_, N_, C_, F_, front)
-                else:
-                    self._draw_temp(V_, N_, C_, F_, front)
-        if extra:
-            with tm.pase("extras"):
-                for i, (V_, N_, C_, F_) in enumerate(extra):
-                    if cache:
-                        self._draw_cached(self._extra_slots, i, V_, N_, C_, F_, False)
-                    else:
-                        self._draw_temp(V_, N_, C_, F_, False)
+        # 1.3.34 (perf 1.1): una subida a los VBO reservados y dibujo por rangos del MISMO VAO, en el mismo orden GL
+        # que v1.3.29 (instrumentos y luego extras). Instrumentos delante del tejido: 2 pasadas por malla (como antes:
+        # fusionarlas cambiaria que malla gana en los solapes). Extras (hilo, aguja): UN solo draw call. Sin 'front'
+        # (tools_in_front: false) y sin timers GL: instrumentos + extras en UN solo draw call.
+        ntool = len(tool_meshes)
+        with tm.cpu("cpu_mallas_instr"):
+            rg = self._extra_upload(list(tool_meshes) + list(extra))
+        n_ext = sum(c for _, c in rg[ntool:])
+        if not front and not tm.enabled:
+            with tm.pase("instrumentos"):
+                self._extra_draw(0, sum(c for _, c in rg), False)
+        else:
+            with tm.pase("instrumentos"):
+                for f0, c in rg[:ntool]:
+                    self._extra_draw(f0, c, front)
+            if extra:
+                with tm.pase("extras"):
+                    if n_ext:
+                        self._extra_draw(rg[ntool][0], n_ext, False)
         # humo
         sm = t.smoke
         if len(sm):
@@ -817,24 +840,6 @@ class LapRenderer:
             self.last_timings = tm.collect()   # tras el readback: la GPU ya termino, q.elapsed no espera
         return img
 
-    def _draw_temp(self, V_, N_, C_, F_, front):
-        """Malla temporal (camino de v1.3.29): crear VAO, dibujar, liberar."""
-        ctx = self.ctx
-        vao, bufs = self._mesh_vao(V_, N_, C_, np.zeros(len(V_), np.float32), F_)
-        if front:
-            # 1.3.22: el instrumento virtual se dibuja DELANTE del tejido (antes quedaba oculto si la punta caia en la
-            # superficie o bajo ella y la pinza "iba por detras"). Pasada 1 sin prueba de profundidad (siempre pasa y
-            # escribe su profundidad), pasada 2 normal: el instrumento se ocluye a si mismo bien y su profundidad
-            # sigue siendo la real para la profundidad de campo del postproceso.
-            ctx.depth_func = "1"; vao.render()
-            ctx.depth_func = "<="; vao.render()
-            ctx.depth_func = "<"
-        else:
-            vao.render()
-        vao.release()
-        for b in bufs:
-            b.release()
-
     def render_d_report(self):
         """Seccion render_d del informe (solo si algun flag != off)."""
         from .render_d import budget_ms, flags_hash
@@ -866,8 +871,14 @@ class LapRenderer:
         self._released = True
         if getattr(self, "timers", None) is not None:
             self.timers.release()
-        for sl in getattr(self, "_tool_slots", []) + getattr(self, "_extra_slots", []):
-            sl.release()
+        for nm in ("vao_extra_sm", "vao_extra", "b_extra_pos", "b_extra_nrm", "b_extra_col", "b_extra_bld", "b_extra_idx"):
+            o = getattr(self, nm, None)
+            if o is not None:
+                try:
+                    o.release()
+                except Exception:
+                    pass
+            setattr(self, nm, None)
         self._release_sangrado(); self._release_detalle(); self._release_ao(); self._release_smap()
         objects = [self.vao_t, self.b_idx, self.b_pos, self.b_nrm, self.b_col, self.b_bld,
                    self.vao_smoke, self.b_smoke, self.vao_bg, self.vao_post, self.b_quad,
