@@ -147,5 +147,7 @@ session:
 # invasiones identicos al calculo segmento a segmento).
 # solape_gpu (E, off): la CPU sigue con la logica y el inicio del render mientras la GPU integra; se sincroniza al leer
 # posiciones. La calidad adaptativa mide del lanzamiento al fin de esa espera. Experimental hasta medirlo con CUDA.
+# ray_mt (1.3.34, on): punto de la superficie bajo la pinza por interseccion exacta rayo-triangulo (UNICA excepcion a
+# "mismo resultado": es la superficie real; ~0,25 mm de diferencia en malla media). off = mapa de alturas de 1.3.33.
 # sim3d_gpu:
-#   fisica_perf: {hud_panel: on, kernel_subpaso: off, puntas_args: on, dist_vec: on, solape_gpu: off}
+#   fisica_perf: {hud_panel: on, kernel_subpaso: off, puntas_args: on, dist_vec: on, solape_gpu: off, ray_mt: on}
