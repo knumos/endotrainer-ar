@@ -12,7 +12,7 @@ ap.add_argument("--camera", type=int)
 ap.add_argument("--test", action="store_true", help="sin camara (fondo sintetico)")
 ap.add_argument("--virtual", action="store_true", help="forzar laparoscopio virtual (sin ArUco)")
 ap.add_argument("--preset", default="auto")
-ap.add_argument("--proc", choices=["pelvis", "anastomosis", "anastomosis_colon", "vats", "tamis", "uniportal", "tamis_cierre", "ivor_abdominal", "ivor_toracica", "ivor_anastomosis", "hemicolectomia_der", "hemicolectomia_izq", "anastomosis_ileocolica", "gastrectomia_distal", "anastomosis_gastroyeyunal", "resection_anterior_baja", "anastomosis_colorrectal", "apendicectomia", "colecistectomia"], default="pelvis",
+ap.add_argument("--proc", default=None, choices=["pelvis", "anastomosis", "anastomosis_colon", "vats", "tamis", "uniportal", "tamis_cierre", "ivor_abdominal", "ivor_toracica", "ivor_anastomosis", "hemicolectomia_der", "hemicolectomia_izq", "anastomosis_ileocolica", "gastrectomia_distal", "anastomosis_gastroyeyunal", "resection_anterior_baja", "anastomosis_colorrectal", "apendicectomia", "colecistectomia"],
                 help="pelvis = linfadenectomia pelvica + diseccion; anastomosis(_colon) = sutura manual termino-terminal; "
                      "vats = VATS izquierda (4L/7/10L); tamis = escision de espesor completo; uniportal = sleeve bronquial por puerto unico; "
                      "gastrectomia_distal = control vascular + D2 JGCA + movilizacion; "
@@ -30,6 +30,8 @@ ap.add_argument("--selftest", action="store_true", help="autodiagnostico complet
 ap.add_argument("--setup", action="store_true", help="asistente de primer uso: camara, colores, hoja ArUco")
 ap.add_argument("--no-fallback", action="store_true", help="no pasar a la version 2D si el 3D falla")
 ap.add_argument("--niveles", action="store_true", help="muestra la jerarquia de procedimientos N0-N4 (recomienda, no bloquea)")
+ap.add_argument("--menu", action="store_true", help="abre el menu grafico de procedimientos (por defecto si no se pasa --proc)")
+ap.add_argument("--alumno", default=None, help="nombre o iniciales del alumno (si falta se pregunta; tambien config.yaml: alumno)")
 ap.add_argument("--render-d", choices=["off", "auto", "on"], help="opcion D (mejoras visuales): interruptor maestro; off gana sobre config.yaml")
 ap.add_argument("--gl-timers", action="store_true", help="timers GL por pasada + desglose CPU del render (informe, tecla g, CSV)")
 a = ap.parse_args()
@@ -91,7 +93,24 @@ if a.demo:
         _, rep, _ = app3d.run_demo(a.demo, preset=a.preset, backend_name=a.backend, procedure=a.proc)
     print(json.dumps(rep[key], indent=1, ensure_ascii=False, default=float)); sys.exit(0)
 try:
-    app3d.run_live(cfg, a.camera, a.test, a.preset, a.backend, a.calib, a.virtual, a.proc)
+    from endotrainer.sim3d import menu as menu3d
+    alumno = menu3d.resolve_alumno(cfg, a.alumno)
+    if a.proc is None or a.menu:
+        if not alumno:
+            alumno = menu3d.ask_alumno("")
+        sel = menu3d.run(cfg, alumno=alumno)
+        if not sel or sel.get("action") != "start" or sel.get("procedure") not in ap._option_string_actions["--proc"].choices:
+            raise SystemExit(0)
+        proc = sel["procedure"]; alumno = sel.get("alumno", alumno) or alumno
+    else:
+        proc = a.proc
+        if not alumno:
+            alumno = menu3d.ask_alumno("")
+    while True:   # tarjeta final: N = siguiente recomendado, R = repetir, Q/Esc = cerrar
+        res = app3d.run_live(cfg, a.camera, a.test, a.preset, a.backend, a.calib, a.virtual, proc, alumno=alumno) or {}
+        if res.get("action") not in ("next", "repeat") or res.get("procedure") not in ap._option_string_actions["--proc"].choices:
+            break
+        proc = res["procedure"]; a.proc = proc
 except KeyboardInterrupt:
     pass
 except Exception:

@@ -435,7 +435,7 @@ def run(cfg, camera_index=None, test=False):
             break
         if k in KEYS_MODE:
             st.mode = KEYS_MODE[k]
-        elif k == ord('n'): st.step(1)
+        elif k in (ord('n'), ord('p')): st.step(1)       # n oficial; p alias (igual que el 3D)
         elif k == ord('b'): st.step(-1)
         elif k == ord('h'): st.show_help = not st.show_help
         elif k == ord('t'): st.tracker = None if st.tracker else st.make_tracker()

@@ -43,8 +43,8 @@ class Etiqueta(unittest.TestCase):
             sim.hud.draw = lambda out, lines, *a, **k: got.append(list(lines))
             R, tv = sim.scope.pose(); raw = app3d.synthetic_box_frame(sim, R, tv, 320, 180)
             sim.frame(raw, 1.0)
-            self.assertTrue(got and got[-1][1].startswith("Nivel 1 · "), got[-1][:2] if got else None)
-            self.assertNotIn("Nivel", got[-1][0])                          # la linea de version no cambia
+            self.assertTrue(got and isinstance(got[-1][0], str) and got[-1][0].startswith("Nivel 1 · "), got[-1][:2] if got else None)
+            self.assertFalse(any(isinstance(l, str) and "Endotrainer 3D v" in l for l in got[-1]))  # modo entrenamiento: sin telemetría
         finally:
             sim.renderer.release()
 

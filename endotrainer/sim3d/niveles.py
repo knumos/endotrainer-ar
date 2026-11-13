@@ -98,6 +98,16 @@ def meets_threshold(summary, d=None):
     return (not faltan), ", ".join(faltan)
 
 
+def filter_history(history, alumno=None):
+    """Si alumno tiene nombre, solo sus filas; si está vacío, todo el historial (CSV antiguos sin columna)."""
+    if not history:
+        return []
+    name = (alumno or "").strip()
+    if not name:
+        return list(history)
+    return [r for r in history if (r.get("alumno") or "").strip() == name]
+
+
 def _consecutive_ok(procedure, history):
     """Sesiones seguidas MÁS RECIENTES de este modo que cumplieron el umbral (filas de progreso.csv; las antiguas sin la
     columna cumple_umbral cortan la racha)."""
@@ -109,7 +119,7 @@ def _consecutive_ok(procedure, history):
     return n
 
 
-def recommend(procedure, ok, motivo="", history=None):
+def recommend(procedure, ok, motivo="", history=None, include_current=True):
     """Texto 'Siguiente recomendado' (recomienda, no bloquea) -> (id recomendado, texto).
     - no cumple: repetir el modo (con lo que falta);
     - cumple pero con menos de N sesiones seguidas: repetir (k/N);
@@ -120,7 +130,7 @@ def recommend(procedure, ok, motivo="", history=None):
         return "", ""
     if not ok:
         return procedure, f"Siguiente recomendado: repetir {tag(procedure)}" + (f" — falta: {motivo}" if motivo else "")
-    k = _consecutive_ok(procedure, history) + 1
+    k = consecutive_ok(procedure, history) + (1 if include_current else 0)
     if k < need:
         return procedure, f"Siguiente recomendado: repetir {tag(procedure)} ({k}/{need} sesiones seguidas con el umbral)"
     r = route()
@@ -131,7 +141,29 @@ def recommend(procedure, ok, motivo="", history=None):
     return nxt, f"Siguiente recomendado: {tag(nxt)} · {level_label(nxt)}{sube}"
 
 
+def consecutive_ok(procedure, history):
+    """Racha actual (sesiones ya registradas) de un modo que cumplen el umbral."""
+    return _consecutive_ok(procedure, history)
+
+
+def recommend_from_history(history, alumno=None):
+    """Siguiente recomendado a partir del historial YA guardado (menú / Mi progreso; no suma la sesión en curso)."""
+    h = filter_history(history, alumno)
+    if not h:
+        r = route(); pid = r[0] if r else ""
+        if not pid:
+            return "", ""
+        menu = _g().get("niveles", {}).get("menu", {})
+        return pid, f"Siguiente recomendado: empieza por {pid} (menú {menu.get(pid, '-')})"
+    proc = h[-1].get("procedimiento") or ""
+    if not proc or level_of(proc) is None:
+        return "", ""
+    ok = h[-1].get("cumple_umbral") == "si"
+    return recommend(proc, ok, "", h, include_current=False)
+
+
 def read_history(path):
+
     """Filas de progreso.csv como dicts (solo lectura; archivo ausente o ilegible -> [])."""
     import csv, os
     if not path or not os.path.exists(path):

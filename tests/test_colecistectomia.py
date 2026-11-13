@@ -450,14 +450,20 @@ class TestColMotor(unittest.TestCase):
             R, tv = sim.scope.pose(); raw = app3d.synthetic_box_frame(sim, R, tv, 320, 180)
             sim.frame(raw, 1.0)
             L = got[-1]
-            self.assertTrue(L[1].startswith("Nivel 1 · "))
-            self.assertTrue(any(l.startswith("Fase: visión crítica de seguridad (CVS)") for l in L), L)
-            cvs = [l for l in L if l.startswith("CVS: ")]
-            self.assertTrue(cvs and "NO LIGAR" in cvs[0] and "anterior" in cvs[0] and "tercio inferior" in cvs[0], L)
-            self.assertTrue(any(l.startswith("Referencias: ") for l in L)); self.assertFalse(any(l.startswith("Ganglios:") for l in L))
-            self.assertFalse(any(l.startswith("Siguiente:") for l in L))
+            self.assertTrue(any(isinstance(l, str) and l.startswith("Nivel 1 · ") for l in L), L)
+            self.assertTrue(any(isinstance(l, str) and l.startswith("Fase: visión crítica de seguridad (CVS)") for l in L), L)
+            cvs_txt = [l for l in L if isinstance(l, str) and l.startswith("CVS: ")]
+            self.assertTrue(any("NO LIGAR" in l for l in cvs_txt), L)
+            cvs_bars = [l for l in L if isinstance(l, tuple) and l[0] == "bars" and str(l[1]).startswith("CVS")]
+            names = " ".join(ch[0] for b in cvs_bars for ch in b[2])
+            self.assertTrue(cvs_bars and "anterior" in names and "tercio inferior" in names, L)
+            self.assertTrue(any((isinstance(l, str) and l.startswith("Referencias:")) or
+                                (isinstance(l, tuple) and l[0] == "bars" and str(l[1]).startswith("Referencias")) for l in L), L)
+            self.assertFalse(any((isinstance(l, str) and l.startswith("Ganglios:")) or
+                                 (isinstance(l, tuple) and l[0] == "bars" and str(l[1]).startswith("Ganglios")) for l in L), L)
+            self.assertFalse(any(isinstance(l, str) and l.startswith("Siguiente:") for l in L))
             _achieve_cvs(sim.tissue); sim.frame(raw, 2.0)
-            self.assertTrue(any(l.startswith("CVS: LOGRADA") for l in got[-1]), got[-1])
+            self.assertTrue(any(isinstance(l, str) and l.startswith("CVS: LOGRADA") for l in got[-1]), got[-1])
         finally:
             sim.renderer.release()
 

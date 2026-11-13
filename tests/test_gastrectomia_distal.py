@@ -211,6 +211,7 @@ class TestGastricData(unittest.TestCase):
         self.assertEqual(len(lines), 4)
         for nd in c["nodes"]:
             self.assertIn(nd["name"].replace("Ganglio ", ""), " ".join(lines))
-        for proc in ("hemicolectomia_der", "ivor_abdominal"):
+        for proc in ("hemicolectomia_der", "hemicolectomia_izq", "ivor_abdominal", "ivor_toracica"):   # 1.3.33: wrap de 3 por línea
             stub.c = app3d.proc_cfg(proc)
-            self.assertEqual(len(app3d.Sim3D._node_hud_lines(stub)), 1)
+            n = len(stub.c["nodes"])
+            self.assertEqual(len(app3d.Sim3D._node_hud_lines(stub)), (n + 2) // 3, proc)

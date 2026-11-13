@@ -8,10 +8,10 @@ COLUMNS = ["fecha", "procedimiento", "duracion_s", "puntuacion", "seguridad", "p
            "anillo_marcado_pct", "espesor_completo_pct", "margen_min_mm", "avisos_margen", "cierre_defecto_puntos",
            "puntos", "plan", "transmurales", "tension_max_N", "aposicion_mm", "nudo", "nudo_seguro", "hilo_roto",
            "choques_puerto", "backend", "preset", "fps",
-           # jerarquia (feat/apendicectomia): al FINAL para que los progreso.csv antiguos se actualicen sin descolocar columnas.
+           # jerarquia + alumno: al FINAL para que los progreso.csv antiguos se actualicen sin descolocar columnas.
            # No se inicializan en el resumen: pediculos_* y movilizacion_pct solo existen en los modos que los tienen.
            "nivel", "pediculos_ligados", "pediculos_total", "movilizacion_pct", "ganglios_pct", "ganglios_min_pct",
-           "cumple_umbral", "siguiente_recomendado"]
+           "cumple_umbral", "siguiente_recomendado", "alumno"]
 LEVEL_COLUMNS = COLUMNS[COLUMNS.index("nivel"):]
 
 
@@ -118,10 +118,12 @@ def summarize(rep, history=None):
             tips.append("Muchos choques en el puerto único: trabaja en planos distintos (óptica arriba, instrumentos abajo).")
     seg = max(0.0, 100.0 - pen); prog = float(np.clip(prog, 0, 100))
     s.update(seguridad=round(seg), progreso=round(prog), puntuacion=round(0.6 * seg + 0.4 * prog))
+    s["alumno"] = (rep.get("alumno") or "").strip()
     _levels(s, proc, cfg, d if "diseccion_3d" in rep else {}, history)
     if not tips:
         tips.append("Sin errores relevantes: repite buscando menor tiempo." if prog >= 80 else "Sesión segura: sigue avanzando en la tarea.")
     s["consejos"] = tips
+    s["_titulo"] = rep.get("titulo") or proc
     s["lineas"] = _lines(s, rep)
     return s
 
@@ -129,6 +131,8 @@ def summarize(rep, history=None):
 def _levels(s, proc, cfg, d, history):
     """Nivel, % por ganglio, movilizacion, umbral y 'Siguiente recomendado' (columnas nuevas del CSV)."""
     from . import niveles
+    s["alumno"] = (s.get("alumno") or "")
+    history = niveles.filter_history(history, s["alumno"])
     s["nivel"] = cfg.get("nivel", "")
     expo = d.get("exposicion_ganglios") or {}
     if expo:
@@ -166,8 +170,42 @@ def _lines(s, rep):
     if s.get("siguiente_recomendado"):
         L.append(s["siguiente_recomendado"] + "  (recomienda, no bloquea)")
     L += ["Consejos:"] + ["  · " + t for t in s["consejos"][:4]]
-    L.append("Guardado en sessions/progreso.csv · cualquier tecla = cerrar")
+    L.append("Guardado en sessions/progreso.csv · " + " · ".join(f"{k} = {v}" for k, v, _ in summary_actions(s)))
     return L
+
+
+def verdict(s):
+    """('APROBADO' | 'REPETIR' | '', color BGR) a partir de cumple_umbral (vacio si el modo no tiene nivel)."""
+    c = s.get("cumple_umbral")
+    if c == "si":
+        return "APROBADO · cumple el umbral", (80, 200, 80)
+    if c == "no":
+        return "REPETIR · aún no cumple el umbral", (40, 160, 255)
+    return "", (200, 200, 200)
+
+
+def summary_actions(s):
+    """Acciones explicitas de la tarjeta final: [(tecla, texto, accion)]. accion: 'next' | 'repeat' | 'close'."""
+    acts = []
+    nid = s.get("siguiente_recomendado_id")
+    if nid and nid != s.get("procedimiento"):
+        acts.append(("N", f"siguiente recomendado ({nid})", "next"))
+    acts.append(("R", "repetir", "repeat"))
+    acts.append(("Q/Esc", "cerrar", "close"))
+    return acts
+
+
+# Teclas de la tarjeta final (cv2.waitKey & 0xFF): cualquier otra tecla se ignora.
+SUMMARY_KEYS = {ord("n"): "next", ord("N"): "next", 13: "next", ord("r"): "repeat", ord("R"): "repeat",
+                ord("q"): "close", ord("Q"): "close", 27: "close"}
+
+
+def summary_key_action(key, s):
+    """Accion para una tecla en la tarjeta final, o None si se ignora (no 'cualquier tecla cierra')."""
+    a = SUMMARY_KEYS.get(key)
+    if a == "next" and not any(x[2] == "next" for x in summary_actions(s)):
+        return None
+    return a
 
 
 def _fmt(v):
@@ -221,9 +259,67 @@ def append_csv(summary, path=os.path.join("sessions", "progreso.csv")):
 
 
 def render_summary(img, summary):
+    """Tarjeta de debrief a pantalla completa: tapa el HUD de la sesion (fondo casi opaco), puntuacion grande,
+    seguridad vs progreso, veredicto (cumple_umbral), 3-4 consejos y acciones con teclas explicitas."""
     import cv2
-    from endotrainer.setup_wizard import _text
-    out = (img * 0.35).astype(img.dtype) if img is not None else None
-    if out is None:
-        out = np.zeros((720, 1280, 3), np.uint8)
-    return _text(out, summary["lineas"], org=(40, 40), size=max(18, out.shape[0] // 34))
+    h, w = (img.shape[:2] if img is not None else (720, 1280))
+    base = np.zeros((h, w, 3), np.uint8)
+    if img is not None:
+        base = (cv2.GaussianBlur(img, (0, 0), 9) * 0.12).astype(np.uint8)   # el HUD previo queda ilegible
+    out = base
+    s = summary; k = h / 720.0
+    sc = lambda v: max(1, int(round(v * k)))
+    card = (sc(60), sc(40), w - sc(60), h - sc(40))
+    cv2.rectangle(out, card[:2], card[2:], (28, 26, 24), -1)
+    cv2.rectangle(out, card[:2], card[2:], (90, 90, 90), 2)
+    vtxt, vcol = verdict(s)
+    cv2.rectangle(out, card[:2], (card[2], card[1] + sc(8)), vcol, -1)
+    try:
+        from PIL import Image, ImageDraw
+        from endotrainer.core.drawing import _font
+        im = Image.fromarray(cv2.cvtColor(out, cv2.COLOR_BGR2RGB)); d = ImageDraw.Draw(im)
+        F = lambda z, b=False: _font(max(10, int(z * k)), b)
+        rgb = lambda c: (c[2], c[1], c[0])
+        x = card[0] + sc(40); y = card[1] + sc(28)
+        title = f"RESUMEN · {s.get('_titulo') or s.get('procedimiento', '')} · {s.get('duracion_s', '')} s"
+        d.text((x, y), title, font=F(24, True), fill=(240, 240, 240)); y += sc(46)
+        d.text((x, y), f"{s.get('puntuacion', 0)}", font=F(96, True), fill=(255, 255, 255))
+        sw = d.textlength(f"{s.get('puntuacion', 0)}", font=F(96, True))
+        d.text((x + sw + sc(8), y + sc(60)), "/100", font=F(22, True), fill=(190, 190, 190))
+        bx = x + sw + sc(90); by = y + sc(14)
+        for lab, val, col in (("Seguridad", s.get("seguridad", 0), (80, 200, 255)), ("Progreso", s.get("progreso", 0), (120, 220, 120))):
+            d.text((bx, by), f"{lab} {val}", font=F(18, True), fill=(230, 230, 230))
+            bw = sc(260); x0b = bx + sc(150)
+            d.rectangle([x0b, by + sc(4), x0b + bw, by + sc(20)], fill=(60, 60, 60))
+            d.rectangle([x0b, by + sc(4), x0b + int(bw * max(0, min(100, float(val or 0))) / 100), by + sc(20)], fill=(col[2], col[1], col[0]))
+            by += sc(26)
+        y += sc(112)
+        d.text((x, y), "Puntuación orientativa (APROXIMADO, no validada) · 60 % seguridad + 40 % progreso", font=F(15), fill=(170, 170, 170)); y += sc(32)
+        if vtxt:
+            d.text((x, y), vtxt, font=F(26, True), fill=rgb(vcol)); y += sc(40)
+        if s.get("siguiente_recomendado"):
+            d.text((x, y), s["siguiente_recomendado"] + "  (recomienda, no bloquea)", font=F(17), fill=(210, 210, 210)); y += sc(32)
+        d.text((x, y), "Consejos", font=F(20, True), fill=(240, 240, 240)); y += sc(30)
+        maxw = card[2] - x - sc(40)
+        for tip in (s.get("consejos") or [])[:4]:
+            words, line = tip.split(), "·"
+            for wd in words:
+                cand = line + " " + wd
+                if d.textlength(cand, font=F(17)) > maxw:
+                    d.text((x, y), line, font=F(17), fill=(220, 220, 220)); y += sc(24); line = "  " + wd
+                else:
+                    line = cand
+            d.text((x, y), line, font=F(17), fill=(220, 220, 220)); y += sc(28)
+        # acciones
+        ay = card[3] - sc(64); ax = x
+        for key, txt, _ in summary_actions(s):
+            lab = f"[{key}] {txt}"
+            tw = d.textlength(lab, font=F(19, True))
+            d.rounded_rectangle([ax - sc(10), ay - sc(8), ax + tw + sc(10), ay + sc(30)], radius=sc(8), fill=(55, 60, 70))
+            d.text((ax, ay), lab, font=F(19, True), fill=(255, 255, 255)); ax += int(tw) + sc(36)
+        d.text((x, card[3] - sc(22)), "Guardado en sessions/progreso.csv", font=F(13), fill=(150, 150, 150))
+        out[:] = cv2.cvtColor(np.array(im), cv2.COLOR_RGB2BGR)
+    except Exception:
+        from endotrainer.setup_wizard import _text
+        _text(out, summary["lineas"], org=(card[0] + 20, card[1] + 30), size=max(18, h // 34), box=False)
+    return out

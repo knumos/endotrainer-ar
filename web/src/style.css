@@ -5,9 +5,14 @@ html,body { margin:0; height:100%; background:var(--bg); color:var(--txt); font:
 #stage { flex:1; min-height:0; display:flex; align-items:center; justify-content:center; background:#000; position:relative; }
 #view { max-width:100%; max-height:100%; touch-action:none; user-select:none; -webkit-user-select:none; display:block; }
 #video { position:absolute; width:1px; height:1px; opacity:0; pointer-events:none; }
-#bar { display:flex; flex-wrap:wrap; gap:6px; padding:6px; background:#1a1c20; align-content:flex-start; }
+#bar { display:flex; flex-direction:column; gap:6px; padding:6px; background:#1a1c20; }
+#tabs { display:flex; gap:6px; }
+#tabs .tab { flex:1; min-height:44px; border-radius:10px; font-size:16px; }
+#tabs .tab.on { background:#3caaff; color:#081018; }
+.panel { display:flex; flex-wrap:wrap; gap:6px; align-content:flex-start; }
+.panel[hidden], .grp[hidden] { display:none !important; }
 .grp { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
-.grp + .grp { border-left:1px solid #333; padding-left:6px; }
+.panel .grp + .grp { border-left:1px solid #333; padding-left:6px; }
 button, select { min-height:var(--b); min-width:var(--b); padding:0 14px; border:0; border-radius:12px; background:var(--btn); color:var(--txt); font-size:17px; font-weight:600; touch-action:manipulation; }
 button:active { filter:brightness(1.4); }
 button.on { background:var(--on); }
@@ -20,14 +25,29 @@ input[type=range] { width:150px; height:var(--b); accent-color:#3caaff; }
 /* iPad horizontal: video a la izquierda, controles en columna a la derecha */
 @media (orientation:landscape) and (max-height:1100px) {
   #app { flex-direction:row; }
-  #bar { width:300px; flex-direction:column; flex-wrap:nowrap; overflow-y:auto; }
-  #bar { gap:5px; padding:5px; }
+  #bar { width:300px; flex-wrap:nowrap; overflow-y:auto; gap:5px; padding:5px; }
+  .panel { flex-direction:column; flex-wrap:nowrap; gap:5px; }
   .grp { width:100%; display:grid; grid-template-columns:repeat(3, 1fr); gap:5px; }
-  .grp + .grp { border-left:0; border-top:1px solid #333; padding-left:0; padding-top:5px; }
+  .panel .grp + .grp { border-left:0; border-top:1px solid #333; padding-left:0; padding-top:5px; }
   button, select { --b:50px; min-width:0; padding:0 6px; font-size:15px; }
   .lbl { text-align:center; }
-  .lbl.wide, #camsel, #opacity { grid-column:1 / -1; width:100%; max-width:100%; }
+  .lbl.wide, .wide, #camsel, #opacity { grid-column:1 / -1; width:100%; max-width:100%; }
   #modes { grid-template-columns:1fr 1fr; }
   #modes button { text-align:left; font-size:14px; line-height:1.15; }
 }
 @media (orientation:landscape) and (min-width:1600px) { #bar { width:340px; } }
+/* iPad / móvil vertical: el lienzo ocupa todo el ancho y se ancla arriba (sin franja negra superior);
+   la barra queda debajo, compacta y con scroll propio, aprovechando el alto sobrante. */
+@media (orientation:portrait) {
+  #stage { flex:0 0 auto; align-items:flex-start; }
+  #view { width:100%; height:auto; max-height:62vh; max-height:62dvh; object-fit:contain; }
+  #bar { flex:1 1 auto; min-height:0; overflow-y:auto; }
+  .panel { flex-direction:column; flex-wrap:nowrap; }
+  .grp { width:100%; display:grid; grid-template-columns:repeat(4, 1fr); gap:6px; }
+  .panel .grp + .grp { border-left:0; border-top:1px solid #333; padding-left:0; padding-top:6px; }
+  button, select { --b:52px; min-width:0; padding:0 8px; font-size:16px; }
+  .lbl { text-align:center; }
+  .lbl.wide, .wide, #camsel, #opacity { grid-column:1 / -1; width:100%; max-width:100%; }
+  #modes { grid-template-columns:repeat(3, 1fr); }
+  #modes button { text-align:left; font-size:15px; line-height:1.15; }
+}

@@ -66,7 +66,7 @@ Después se ejecuta solo un **diagnóstico** (`--check`), que mide los FPS y **e
 
 ## 4. Entrenar
 
-`run3d_windows.bat` muestra un menú:
+`run3d_windows.bat` (sin argumentos) abre un **menú gráfico** agrupado por nivel N0–N4: cada tarjeta muestra el nombre, la última puntuación y si se cumplió el umbral, y destaca el **siguiente recomendado**. Al arrancar se pide el **nombre o iniciales** (sin cuenta; queda en `progreso.csv`). En el menú: **P** = Mi progreso, **0** = cambiar el nombre, **Enter** = iniciar el destacado, **Esc** = salir. Las teclas de siempre siguen siendo atajos:
 
 | Opción | Procedimiento |
 |---|---|
@@ -103,7 +103,7 @@ También puedes lanzar uno directamente, por ejemplo `run3d_windows.bat tamis` o
 
 **Colecistectomía (B / `colecistectomia`, nivel N1, APROXIMADO; también `run3d_windows.bat colecistectomia`):** tracciona el fondo a craneal y la bolsa de Hartmann a lateral. Localiza el surco de Rouvière y la base del segmento 4 y diseca siempre por encima (ventral) de esa línea: el colédoco queda por debajo. Logra la **visión crítica de seguridad**: limpia el triángulo hepatocístico (cara anterior y posterior; el ganglio cístico marca la A. cística) y separa el tercio inferior de la vesícula de la placa cística sin entrar en el hígado. El HUD muestra el % de cada zona; hasta que todas pasan del 90 % el simulador **no deja ligar** (cada intento cuenta como error de seguridad: −10; el cístico y la A. cística cuentan por separado, y repetir el mismo pedículo antes de 2 s no vuelve a restar). El tejido que se pierde por **desgarro** también cuenta para el % de la CVS, no solo el disecado. Con la CVS lograda, liga el cístico y la A. cística cerca de la vesícula con energía sostenida 0,3 s (sin clips), lejos del colédoco y de la A. hepática derecha. No diseques la grasa medial e inferior al colédoco ni por debajo de la línea R4U (penaliza). Si en la vida real no se logra la CVS: rescate (colecistectomía subtotal o colangiografía), no simulado.
 
-**Niveles N0-N4 (recomendación, no bloqueo):** el menú de Windows agrupa los modos por nivel: N0 habilidades (2), N1 básicos (A, B), N2 intermedios (1, 4, 5, C), N3 avanzados (H, J, I, 3, E), N4 expertos (K, L, M, N, F, G, 6). Ninguna tecla cambió. Se recomienda subir de nivel tras 2 sesiones consecutivas que cumplan los umbrales actuales (≥60 % de exposición por ganglio y ≥90 % de movilización). Nada se bloquea. `python main3d.py --niveles` imprime la lista.
+**Niveles N0-N4 (recomendación, no bloqueo):** el menú gráfico agrupa los modos por nivel: N0 habilidades (2), N1 básicos (A, B), N2 intermedios (1, 4, 5, C), N3 avanzados (H, J, I, 3, E), N4 expertos (K, L, M, N, F, G, 6). Ninguna tecla cambió. Se recomienda subir de nivel tras 2 sesiones consecutivas que cumplan los umbrales actuales (≥60 % de exposición por ganglio y ≥90 % de movilización). La racha se cuenta **por alumno**. Nada se bloquea. `python main3d.py --niveles` imprime la lista. Un procedimiento concreto se lanza igual que antes: `run3d_windows.bat colecistectomia`.
 
 **Hemicolectomías 1.3.16 (APROXIMADO):** en H/I completa control vascular → D2 → movilización lateral. Expón los pedículos y mantén energía 0,3 s sobre cada uno, lejos de estructuras críticas: se vuelven grises al contar como ligados (4 a la derecha, 3 a la izquierda). Una interrupción reinicia la ligadura. No equivale a una técnica clínica de sellado ni usa clips. Retira grasa superficial junto a la línea de Toldt y la flexura, protegiendo uréter/gonadales y el bazo a la izquierda. El HUD avanza de fase al completar pedículos, exponer cada ganglio ≥60% y movilizar ≥90% de la zona. El progreso pondera 35% pedículos, 40% exposición ganglionar media y 25% grasa retirada en la zona lateral. Después abre **J** (ileocólica derecha) o **3** (colocólica izquierda); no cambia automáticamente de modo. Sección intestinal, extracción de pieza y grapadora no se simulan.
 
@@ -116,7 +116,9 @@ También puedes lanzar uno directamente, por ejemplo `run3d_windows.bat tamis` o
 - **VATS:** el recurrente izquierdo rodea el cayado por debajo y asciende por detrás.
 - **Uniportal:** el bronquio muestra anillos de cartílago y la pared membranosa posterior.
 
-- **Pasos guiados:** abajo verás «Paso i/n». Pulsa **p** para el siguiente y **b** para el anterior.
+- **Pasos guiados:** abajo verás «Paso i/n». Pulsa **n** para el siguiente y **b** para el anterior (igual en 3D, 2D y web; `p` sigue funcionando como alias en 3D/2D).
+- **HUD de entrenamiento (1.3.33):** por defecto solo muestra procedimiento y nivel, fase/progreso, pinzas y alertas. La telemetría (tets, subpasos, ms, preset, pose) aparece con **d** (diagnóstico) o con `hud: {dev: true}` en `config.yaml`. La lista de atajos sale con **h**.
+- **Tarjeta final:** al salir (`q`) verás la puntuación, seguridad y progreso, si cumples el umbral (APROBADO / REPETIR) y los consejos. Pulsa **N** = siguiente recomendado, **R** = repetir o **Q/Esc** = cerrar; las demás teclas no hacen nada.
 - **Teclas:**
 
   | Tecla | Acción |
@@ -134,7 +136,9 @@ También puedes lanzar uno directamente, por ejemplo `run3d_windows.bat tamis` o
   | `r` | reinicia el intento (lo guarda) |
   | `j` | informe |
   | `s` | captura |
-  | `h` | ayuda |
+  | `n` / `b` | paso siguiente / anterior (`p` = alias de `n`) |
+  | `d` | diagnóstico: colores + telemetría |
+  | `h` | ayuda (atajos) |
   | `q` | salir |
 
 **Profundidad de las pinzas (APROXIMADO, desactivada por defecto desde 1.3.20):** la punta virtual se apoya siempre en el tejido, como en 1.3.13, y puede agarrar. Si activas `tracking.depth.enabled: true` en `config.yaml`, el 3D estima la distancia por el tamaño aparente de las dos marcas de color (`tracking.depth.marker_mm` = diámetro equivalente de UNA marca, mídela en mm); al cerrar la pinza la profundidad se congela en la del último frame abierto. No es visión estéreo.
@@ -148,7 +152,7 @@ También puedes lanzar uno directamente, por ejemplo `run3d_windows.bat tamis` o
   - clic derecho: energía;
   - rueda: tracción;
   - espacio: pedal.
-- **Al salir (`q`)** aparece el **RESUMEN** con la puntuación orientativa, la seguridad, el progreso y consejos. Cada intento se añade a **`sessions\progreso.csv`**, que se abre con Excel (separador «;»), para seguir tu evolución y compartirla con residentes.
+- **Al salir (`q`)** aparece el **RESUMEN** con la puntuación orientativa, la seguridad, el progreso y consejos. Cada intento se añade a **`sessions\progreso.csv`** (ahora con columna `alumno`; un CSV antiguo se actualiza solo), que se abre con Excel (separador «;»). En el menú, **P = Mi progreso** muestra tus sesiones recientes y la tendencia por procedimiento.
   La puntuación es **APROXIMADA y no está validada**; sirve para comparar tus propios intentos.
 
 ## Privacidad y modo de respaldo

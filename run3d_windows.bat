@@ -109,12 +109,14 @@ for %%P in (pelvis anastomosis anastomosis_colon vats tamis uniportal tamis_cier
 )
 if defined PROC (
   shift
-) else (
-  if "%~1"=="" call :menu
 )
-if not defined PROC set "PROC=pelvis"
 if "!PROC!"=="__2d" ( "%VPY%" main.py & pause & exit /b 0 )
-"%VPY%" main3d.py --proc !PROC! %1 %2 %3 %4 %5 %6
+if defined PROC (
+  "%VPY%" main3d.py --proc !PROC! %1 %2 %3 %4 %5 %6
+) else (
+  REM sin procedimiento: menu grafico (las teclas 1-6, A-N siguen siendo atajos)
+  "%VPY%" main3d.py %1 %2 %3 %4 %5 %6
+)
 pause
 exit /b 0
 

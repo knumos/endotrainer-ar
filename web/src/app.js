@@ -5,6 +5,12 @@ window.EndoApp = function () {
   const DATA = window.ENDO_DATA;
   const PAL = DATA.colors_rgb;
   const rgb = (c, a = 1) => { const v = typeof c === "string" ? PAL[c] : c; return a === 1 ? `rgb(${v[0]},${v[1]},${v[2]})` : `rgba(${v[0]},${v[1]},${v[2]},${a})`; };
+  const barState = (pct, okAt, midFrac = 0.5) => (pct >= okAt ? "ok" : pct >= midFrac * okAt ? "mid" : "low");
+  const shortNode = (name) => String(name || "").replace("Ganglio ", "").split(" (")[0];
+  function nodeBarRow(items, thr, label) {
+    const chips = items.map(([name, frac]) => { const pct = 100 * frac; return { name: `${shortNode(name)} ${pct.toFixed(0)}%`, pct, state: barState(pct, 100 * thr) }; });
+    return chips.length ? { bars: true, label: label || "Ganglios:", chips } : null;
+  }
   const FONT = '"DejaVu Sans", "Helvetica Neue", Helvetica, Arial, sans-serif';
   const HANDS = Object.keys(DATA.markers_default);
 
@@ -172,6 +178,7 @@ window.EndoApp = function () {
       this.strokes.push((c) => { c.strokeStyle = rgb(col); c.lineWidth = w; c.beginPath(); c.ellipse(c0[0], c0[1], ax[0], ax[1], (T.rotDeg * Math.PI) / 180, 0, 7); c.stroke(); });
     }
     rect(p1, p2, col, t = 2) { const w = this.sc(t); this.strokes.push((c) => { c.strokeStyle = rgb(col); c.lineWidth = w; c.strokeRect(p1[0], p1[1], p2[0] - p1[0], p2[1] - p1[1]); }); }
+    fillBox(p1, p2, col) { this.strokes.push((c) => { c.fillStyle = typeof col === "string" && !PAL[col] ? col : rgb(col); c.fillRect(p1[0], p1[1], p2[0] - p1[0], p2[1] - p1[1]); }); }
     panel(p1, p2, a = 0.55) { this.panels.push((c) => { c.fillStyle = `rgba(0,0,0,${a})`; c.fillRect(p1[0], p1[1], p2[0] - p1[0], p2[1] - p1[1]); }); }
     fontPx(size) { return Math.max(8, Math.trunc(size * this.s)); }
     text(s, org, col = "texto", size = 16, bold = false, anchor = "ls") { this.texts.push([s, org, col, this.fontPx(size), bold, anchor]); }
@@ -389,9 +396,40 @@ window.EndoApp = function () {
     }
     drawDial(cv, [W - s(80), y + s(46)], st.bevel, st.lock);
     if (metrics && metrics.length) {
-      const lh = s(20), x0 = s(12), y0 = s(92), bw = Math.max(...metrics.map((t) => cv.textW(t, 14))) + s(24);
-      cv.panel([x0, y0], [x0 + bw, y0 + lh * metrics.length + s(10)]);
-      metrics.forEach((t, i) => cv.text(t, [x0 + s(12), y0 + s(6) + i * lh], "texto", 14, i === 0, "lt"));
+      const lh = s(20), x0 = s(12), y0 = s(92), BAR_W = s(34), GAP = s(10), size = 14;
+      const chipW = (name) => cv.textW(name, size) + s(6) + BAR_W + GAP;
+      const rows = [];
+      const maxW = Math.min(W * 0.5, W - s(24));
+      for (const it of metrics) {
+        if (it && it.bars) {
+          const lab = it.label || "", chips = it.chips || [], lw = lab ? cv.textW(lab, size) + s(8) : 0;
+          let cur = [], w = lw;
+          for (const ch of chips) {
+            const cw = chipW(ch.name);
+            if (cur.length && w + cw > maxW - s(24)) { rows.push({ label: rows.some((r) => r.bars) ? "" : lab, lw, chips: cur, bars: true }); cur = []; w = lw; }
+            cur.push(ch); w += cw;
+          }
+          if (cur.length || lab) rows.push({ label: rows.some((r) => r.bars) && cur.length < chips.length ? "" : lab, lw, chips: cur, bars: true });
+        } else rows.push({ text: it, bars: false });
+      }
+      const widthOf = (r) => r.bars ? r.lw + (r.chips || []).reduce((a, c) => a + chipW(c.name), 0) : cv.textW(r.text, size);
+      const bw = Math.max(s(24), ...rows.map((r) => widthOf(r) + s(24)));
+      cv.panel([x0, y0], [x0 + bw, y0 + lh * rows.length + s(10)]);
+      const colOf = (st) => ({ ok: "hecho", mid: "objetivo", low: "peligro" }[st] || "texto2");
+      rows.forEach((r, i) => {
+        const yy = y0 + s(6) + i * lh;
+        if (!r.bars) { cv.text(r.text, [x0 + s(12), yy], "texto", size, i === 0, "lt"); return; }
+        let cx = x0 + s(12);
+        if (r.label) { cv.text(r.label, [cx, yy], "texto", size, false, "lt"); cx += r.lw; }
+        for (const ch of r.chips) {
+          cv.text(ch.name, [cx, yy], "texto", size, false, "lt");
+          const bx = cx + cv.textW(ch.name, size) + s(6), by0 = yy + s(5), by1 = yy + s(13);
+          cv.fillBox([bx, by0], [bx + BAR_W, by1], [70, 70, 70]);
+          const fw = Math.round(BAR_W * Math.max(0, Math.min(100, +ch.pct || 0)) / 100);
+          if (fw > 0) cv.fillBox([bx, by0], [bx + fw, by1], colOf(ch.state));
+          cx = bx + BAR_W + GAP;
+        }
+      });
     }
     if (st.showLegend && m && m.legend && m.legend.length) {
       const lh = s(24), bw = Math.max(...m.legend.map((l) => cv.textW(l[1], 15))) + s(48);
@@ -500,11 +538,17 @@ window.EndoApp = function () {
       if (Object.keys(st.path).length) metrics.push("Recorrido " + Object.entries(st.path).map(([k, v]) => `${handName(k)} ${v.toFixed(2)}`).join(" · "));
       if (Object.keys(grasp.grasps).length) metrics.push("Agarres " + Object.entries(grasp.grasps).map(([k, v]) => `${handName(k)} ${v}`).join(" · ") + (Object.keys(grasp.closedTime).length ? " · cerrada " + Object.values(grasp.closedTime).map((v) => v.toFixed(1) + "s").join(" · ") : ""));
       if (grasp.critical) metrics.push(`Pinza sobre crítica: ${grasp.critical}`);
-      if (m.id === 7) { const r = sim3.report(), tr = Math.max(0, ...Object.values(sim3.traction));
-        metrics.push(`Zona despejada: ${r.zona_objetivo_despejada_pct} % · Ganglios expuestos: ${r.ganglios_expuestos}/${r.ganglios_total}`,
-          `Tracciones: ${r.agarres_grasa} · ahora ${tr.toFixed(2)} / ${C3.tear_threshold} · Desgarros: ${r.desgarros} (junto a crítica ${r.desgarros_cerca_de_critica})`,
+      if (m.id === 7) { const r = sim3.report(), tr = Math.max(0, ...Object.values(sim3.traction)), zp = r.zona_objetivo_despejada_pct;
+        metrics.push({ bars: true, label: "", chips: [{ name: `Zona despejada ${zp} %`, pct: zp, state: barState(zp, 90) }] });
+        const nb = nodeBarRow(sim3.nodes.map((n, i) => [n.name, sim3.exposure(i)]), C3.node_exposed_fraction, "Ganglios:");
+        if (nb) metrics.push(nb);
+        metrics.push(`Agarres ${r.agarres_grasa} · tracción ${tr.toFixed(2)} / ${C3.tear_threshold} · Desgarros: ${r.desgarros} (junto a crítica ${r.desgarros_cerca_de_critica})`,
           `Registro: ${st.reg.src === "marcas" ? "4 marcas" : "manual"} (${st.reg.blobs} manchas) · calidad ${st.q3.name} · 3D ${avg(perf3.sim).toFixed(1)}+${avg(perf3.render).toFixed(1)} ms`); }
-      if (m.id === 6) { const d = diss.metrics(anatomy[6], now); metrics.push(`Zona despejada: ${d.zona_objetivo_despejada_pct} %`, `Ganglios expuestos: ${d.ganglios_expuestos}/${d.ganglios_total}`, `Tiempo: ${d.tiempo_s} s`);
+      if (m.id === 6) { const d = diss.metrics(anatomy[6], now), zp = d.zona_objetivo_despejada_pct;
+        metrics.push({ bars: true, label: "", chips: [{ name: `Zona despejada ${zp} %`, pct: zp, state: barState(zp, 90) }] });
+        const nb = nodeBarRow((anatomy[6] || []).filter((s) => s.kind === "ganglio").map((s) => [s.name, diss.exposure(s)]), DATA.dissection.node_exposed_fraction, "Ganglios:");
+        if (nb) metrics.push(nb);
+        metrics.push(`Tiempo: ${d.tiempo_s} s`);
         if (tissue) { const tj = tissue.report(); metrics.push(`Tracciones: ${tj.agarres_grasa} · máx ${tj.traccion_max.toFixed(2)} · Desgarros: ${tj.desgarros}`); } }
     }
     for (const k of HANDS) {
@@ -516,7 +560,11 @@ window.EndoApp = function () {
     if (m && m.id === 1 && metrics) {
       const r = suture.report(); metrics.push(`Puntos con hilo: ${r.puntos_hechos}/${r.puntos_total} (${st.threadColor})`);
       if (r.espaciado_medio !== null) metrics.push(`Espaciado medio ${r.espaciado_medio.toFixed(3)} · CV ${r.espaciado_cv.toFixed(2)}`);
-      if (Object.keys(r.tension).length) metrics.push("Tensión: " + Object.entries(r.tension).map(([k, v]) => `${k} ${v}`).join(" · "));
+      if (Object.keys(r.tension).length) {
+        const tensState = { adecuada: "ok", tensa: "low", floja: "mid" };
+        const chips = Object.entries(r.tension).map(([k, v]) => ({ name: `${k} ×${v}`, pct: 100, state: tensState[k] || "mid" }));
+        metrics.push({ bars: true, label: "Tensión (APROXIMADO):", chips });
+      }
       if (st.threadPts) metrics.push(`Hilo: ${st.threadPts.length / 2} px · en punto ${suture.lastCount}`);
     }
     if (st.threadPts && st.threadPts.length) cv.after.push((c) => { c.fillStyle = "rgb(255,80,255)";
@@ -660,18 +708,36 @@ window.EndoApp = function () {
         ms_medio: { sim: Math.round(avg(perf3.sim) * 100) / 100, render: Math.round(avg(perf3.render) * 100) / 100 } } } : {}), bisel_deg: st.bevel, horizonte_bloqueado: st.lock };
   }
   function summaryCanvas(rep) {
-    const pw = Math.trunc(W * 0.42), out = mk(W + pw, H), c = out.getContext("2d"), s = Math.min(W / 1280, H / 720), sc = (v) => Math.max(1, Math.round(v * s));
-    c.drawImage(canvas, 0, 0); c.fillStyle = "rgb(25,25,25)"; c.fillRect(W, 0, pw, H);
-    const lines = [["RESUMEN DE SESIÓN", 22, true], [rep.fecha, 14, false], ["", 8, false], [`Modo final: ${rep.modo_final}`, 16, true], [`Duración: ${rep.duracion_s} s`, 16, false], [`Invasiones: ${rep.invasiones_total}`, 16, true]];
-    for (const [k, v] of Object.entries(rep.invasiones_por_estructura)) lines.push([`   · ${k}: ${v}`, 14, false]);
-    lines.push([`Choques de instrumentos: ${rep.colisiones_instrumentos}`, 16, true]);
-    lines.push([`Agarres: ${Object.entries(rep.pinza.agarres_por_mano).map(([k, v]) => k + " " + v).join(", ") || 0}`, 15, false], [`Pinza sobre estructura crítica: ${rep.pinza.pinza_sobre_critica_total}`, 15, true]);
-    if (rep.sutura.puntos_hechos) lines.push([`Sutura: ${rep.sutura.puntos_hechos}/${rep.sutura.puntos_total} puntos · espaciado CV ${rep.sutura.espaciado_cv}`, 15, true], [`Tensión: ${Object.entries(rep.sutura.tension).map(([k, v]) => k + " " + v).join(", ") || "-"}`, 15, false]);
-    if (rep.diseccion_3d) { const e = rep.diseccion_3d; lines.push([`Disección 3D: despejada ${e.zona_objetivo_despejada_pct} % · ganglios ${e.ganglios_expuestos}/${e.ganglios_total}`, 15, true], [`Tracción máx ${e.traccion_max} · desgarros ${e.desgarros} (junto a crítica ${e.desgarros_cerca_de_critica}) · sangrados ${e.sangrados_menores}`, 15, false]); }
-    for (const [k, v] of Object.entries(rep.recorrido_por_mano_unidades)) lines.push([`Recorrido ${k}: ${v}`, 15, false]);
-    const d = rep.diseccion; lines.push(["", 8, false], ["Disección linfática", 16, true], [`Zona objetivo despejada: ${d.zona_objetivo_despejada_pct} %`, 15, false], [`Ganglios expuestos: ${d.ganglios_expuestos}/${d.ganglios_total}`, 15, false], [`Tiempo: ${d.tiempo_s} s`, 15, false]);
-    let y = sc(24); c.textBaseline = "top"; c.fillStyle = "#fff";
-    for (const [t, sz, b] of lines) { c.font = `${b ? "bold " : ""}${Math.max(8, Math.trunc(sz * s))}px ${FONT}`; c.fillText(t, W + sc(20), y); y += sc(sz + 12); }
+    // Tarjeta de debrief: tapa por completo el HUD de la sesion (fondo casi opaco) y resume lo esencial.
+    const out = mk(W, H), c = out.getContext("2d"), s = Math.min(W / 1280, H / 720), sc = (v) => Math.max(1, Math.round(v * s));
+    c.filter = "blur(8px)"; c.drawImage(canvas, 0, 0); c.filter = "none";
+    c.fillStyle = "rgba(0,0,0,0.88)"; c.fillRect(0, 0, W, H);
+    const cx0 = sc(60), cy0 = sc(36), cw = W - 2 * cx0, ch = H - 2 * cy0;
+    c.fillStyle = "rgb(28,26,24)"; c.fillRect(cx0, cy0, cw, ch); c.strokeStyle = "rgb(90,90,90)"; c.lineWidth = 2; c.strokeRect(cx0, cy0, cw, ch);
+    const errs = rep.invasiones_total + rep.colisiones_instrumentos + rep.pinza.pinza_sobre_critica_total;
+    const ok = errs === 0, vcol = ok ? "rgb(80,200,80)" : "rgb(255,160,40)";
+    c.fillStyle = vcol; c.fillRect(cx0, cy0, cw, sc(8));
+    const f = (sz, b) => `${b ? "bold " : ""}${Math.max(8, Math.trunc(sz * s))}px ${FONT}`;
+    let x = cx0 + sc(36), y = cy0 + sc(30); c.textBaseline = "top"; c.textAlign = "left";
+    const line = (txt, sz, b, col = "#eee", gap = 10) => { c.font = f(sz, b); c.fillStyle = col; c.fillText(txt, x, y); y += sc(sz + gap); };
+    line(`RESUMEN DE SESIÓN · ${rep.modo_final} · ${rep.duracion_s} s`, 24, true, "#fff", 14);
+    line(rep.fecha, 14, false, "#aaa", 14);
+    line(ok ? "SIN ERRORES DE SEGURIDAD · sigue avanzando" : `REPETIR · ${errs} error(es) de seguridad`, 28, true, vcol, 18);
+    line(`Invasiones: ${rep.invasiones_total}` + Object.entries(rep.invasiones_por_estructura).map(([k, v]) => ` · ${k} ${v}`).join(""), 18, true);
+    line(`Choques de instrumentos: ${rep.colisiones_instrumentos} · Pinza sobre crítica: ${rep.pinza.pinza_sobre_critica_total}`, 18, false);
+    line(`Agarres: ${Object.entries(rep.pinza.agarres_por_mano).map(([k, v]) => k + " " + v).join(", ") || 0}` +
+      (Object.keys(rep.recorrido_por_mano_unidades).length ? " · Recorrido " + Object.entries(rep.recorrido_por_mano_unidades).map(([k, v]) => `${k} ${v}`).join(", ") : ""), 16, false);
+    if (rep.sutura.puntos_hechos) line(`Sutura: ${rep.sutura.puntos_hechos}/${rep.sutura.puntos_total} puntos · espaciado CV ${rep.sutura.espaciado_cv} · tensión ${Object.entries(rep.sutura.tension).map(([k, v]) => k + " " + v).join(", ") || "-"}`, 16, false);
+    const d = rep.diseccion; line(`Disección: zona despejada ${d.zona_objetivo_despejada_pct} % · ganglios ${d.ganglios_expuestos}/${d.ganglios_total} · ${d.tiempo_s} s`, 16, false);
+    if (rep.diseccion_3d) { const e = rep.diseccion_3d; line(`Disección 3D: despejada ${e.zona_objetivo_despejada_pct} % · ganglios ${e.ganglios_expuestos}/${e.ganglios_total} · desgarros ${e.desgarros} (junto a crítica ${e.desgarros_cerca_de_critica})`, 16, false); }
+    y += sc(8); line("Consejos", 18, true, "#fff", 8);
+    const tips = [];
+    if (rep.invasiones_total) tips.push("Identifica y separa la estructura crítica antes de acercar la punta.");
+    if (rep.colisiones_instrumentos) tips.push("Trabaja en planos distintos para no cruzar instrumentos.");
+    if (rep.pinza.pinza_sobre_critica_total) tips.push("No cierres la pinza sobre estructuras críticas.");
+    if (!tips.length) tips.push("Sesión segura: repite buscando menor tiempo y recorrido.");
+    for (const tp of tips.slice(0, 4)) line("· " + tp, 16, false, "#ddd", 8);
+    c.font = f(13, false); c.fillStyle = "#999"; c.fillText("Resumen orientativo (APROXIMADO) · JSON + PNG descargados", x, cy0 + ch - sc(28));
     return out;
   }
   function download(name, blob) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000); }
@@ -696,7 +762,14 @@ window.EndoApp = function () {
       mb.appendChild(button);
     }
   }
+  function setTab(tab) {
+    st.tab = tab;
+    for (const [b, pnl, id] of [["tabTrain", "panelTrain", "train"], ["tabSet", "panelSet", "settings"]]) {
+      const on = id === tab; $(b).classList.toggle("on", on); $(b).setAttribute("aria-selected", String(on)); $(pnl).hidden = !on;
+    }
+  }
   function buildUi() {
+    $("tabTrain").addEventListener("click", () => setTab("train")); $("tabSet").addEventListener("click", () => setTab("settings")); setTab("train");
     const mb = $("modes");
     fillModeButtons(mb, [...DATA.modes, ...(modes[7] ? [modes[7]] : [])]);
     mb.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => setMode(+b.dataset.mode)));
@@ -760,7 +833,7 @@ window.EndoApp = function () {
     tracker: () => tracker, sim3d: () => sim3, view3d: () => view3, perf3, quality, ensure3d,
     state: st, data: DATA, modes, anatomy, diss, grasp, tissue, tissueFrameMs, suture,
     setDemoThreadNorm(poly) { const T = transform(); st.demoThread = poly ? poly.map((p) => T.toPx(p[0], p[1])) : null; },
-    setMode, step, resetCounters, report, saveSession, calibrateAt, calibrateMarkerAt, demoPadCorners,
+    setMode, setTab, step, resetCounters, report, saveSession, calibrateAt, calibrateMarkerAt, demoPadCorners,
     pause() { running = false; }, resume() { running = true; },
     /** dibuja instrumentos sinteticos con marcadores en estas posiciones normalizadas (o null) */
     setDemoTipsNorm(t) { const T = transform(); st.demoTips = t ? Object.fromEntries(Object.entries(t).map(([k, p]) => [k, p ? [...T.toPx(p[0], p[1]), p.length > 2 ? p[2] * T.u : 0] : null])) : null; },

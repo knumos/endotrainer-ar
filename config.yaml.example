@@ -22,6 +22,12 @@ ui:
   show_help: true
   use_pil_text: true
   status_suffix: "Cámara USB 30°"
+# HUD 3D (1.3.33): por defecto modo entrenamiento (sin telemetria). Para ver siempre tets, subpasos, ms, preset y pose
+# (igual que la tecla d), descomenta:
+# hud:
+#   dev: true
+# Alumno por defecto del menu grafico (opcional; si falta se pregunta al iniciar):
+# alumno: "OG"
 optic:                  # optica de 30 grados (paso y desplazamiento por defecto en shared/endotrainer_data.json)
   bevel_deg: 0          # posicion inicial del bisel ([ y ] cambian, r resetea)
   horizon_lock: false   # l: contra-rota el video para mantener el horizonte

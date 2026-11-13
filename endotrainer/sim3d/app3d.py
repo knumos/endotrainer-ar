@@ -168,6 +168,17 @@ def measure_preset(active, procedure="pelvis", target_fps=30, frames=45, path=PR
     return best, res
 
 
+def bar_state(pct, ok_at, mid_frac=0.5):
+    """Color del chip (solo visualizacion; no cambia umbrales): ok >= ok_at, mid >= mid_frac*ok_at, si no low."""
+    pct = float(pct)
+    return "ok" if pct >= ok_at else ("mid" if pct >= mid_frac * ok_at else "low")
+
+
+def tension_state(frac):
+    """Tension del hilo / umbral de corte (cheese_N): verde < 60 %, ambar < 90 %, rojo >= 90 %."""
+    return "ok" if frac < 0.6 else ("mid" if frac < 0.9 else "low")
+
+
 class HUD:
     def __init__(self, panel=False):
         self.panel = panel          # fisica-perf B (hud_panel): una mezcla para todo el panel de lineas
@@ -179,36 +190,165 @@ class HUD:
         except Exception:
             self.font = None
 
+    def _text_width(self, s, size=16):
+        """Ancho en px de una cadena (aprox. si no hay TTF)."""
+        if self.font is None:
+            return max(1, int(len(s) * (9 if size <= 16 else 14)))
+        return int(self._mask(s, size).shape[1])
+
+    def _wrap_lines(self, lines, max_w, size=16):
+        """Parte lineas para que ninguna rebase max_w px (el fondo del panel puede ajustarse al contenido)."""
+        out = []
+        for s in lines:
+            if s is None or s == "":
+                out.append("")
+                continue
+            if self._text_width(s, size) <= max_w:
+                out.append(s)
+                continue
+            buf = ""
+            for tok in s.split(" "):
+                cand = tok if not buf else buf + " " + tok
+                if self._text_width(cand, size) <= max_w:
+                    buf = cand
+                    continue
+                if buf:
+                    out.append(buf)
+                if self._text_width(tok, size) <= max_w:
+                    buf = tok
+                    continue
+                # token mas largo que el panel: se corta por caracteres
+                piece = ""
+                for ch in tok:
+                    nxt = piece + ch
+                    if piece and self._text_width(nxt, size) > max_w:
+                        out.append(piece)
+                        piece = ch
+                    else:
+                        piece = nxt
+                buf = piece
+            if buf:
+                out.append(buf)
+        return out
+
+    # ---- chips de progreso (lote 2): una fila = ("bars", etiqueta, [(nombre, pct 0-100, estado)]) ----
+    BAR_W, CHIP_GAP = 34, 10
+    STATE_BGR = {"ok": (80, 200, 80), "mid": (0, 190, 255), "low": (60, 60, 230), "info": (200, 200, 200)}
+
+    @staticmethod
+    def is_bars(item):
+        return isinstance(item, tuple) and len(item) == 3 and item[0] == "bars"
+
+    def _chip_w(self, name, size=16):
+        return self._text_width(name, size) + 6 + self.BAR_W + self.CHIP_GAP
+
+    def _layout_bars(self, item, max_w, size=16):
+        """Parte una fila de chips en filas que quepan en max_w -> [(etiqueta_o_vacia, [chips])]."""
+        _, label, chips = item
+        if not chips:
+            return [], (self._text_width(label, size) + 8 if label else 0)
+        rows, cur, w0 = [], [], self._text_width(label, size) + 8 if label else 0
+        w = w0
+        for ch in chips:
+            cw = self._chip_w(ch[0], size)
+            if cur and w + cw > max_w:
+                rows.append((label if not rows else "", cur)); cur = []; w = w0
+            cur.append(ch); w += cw
+        rows.append((label if not rows else "", cur))
+        return rows, w0
+
+    def _row_w(self, label_w, chips, size=16):
+        return label_w + sum(self._chip_w(c[0], size) for c in chips)
+
+    def _draw_bars_row(self, img, x, y, label_w, label, chips, size=16):
+        if label:
+            self._put(img, label, x, y, size, (240, 240, 240))
+        cx = x + label_w
+        for name, pct, state in chips:
+            self._put(img, name, cx, y, size, (235, 235, 235))
+            bx = cx + self._text_width(name, size) + 6; by0 = y + 5; by1 = y + 14
+            col = self.STATE_BGR.get(state, self.STATE_BGR["info"])
+            cv2.rectangle(img, (bx, by0), (bx + self.BAR_W, by1), (70, 70, 70), -1)
+            fw = int(round(self.BAR_W * max(0.0, min(100.0, float(pct))) / 100.0))
+            if fw > 0:
+                cv2.rectangle(img, (bx, by0), (bx + fw, by1), col, -1)
+            cx = bx + self.BAR_W + self.CHIP_GAP
+
+    def _put(self, img, s, x, y, size, bgr):
+        if self.font is None:
+            cv2.putText(img, shared_ascii(s), (x, y + 14), cv2.FONT_HERSHEY_SIMPLEX, 0.5, bgr, 1, cv2.LINE_AA)
+        else:
+            self._text(img, s, x, y, size, bgr)
+
     def draw(self, img, lines, banner=None, alert=None, hint=None):
         """Solo se tocan las regiones del HUD (antes: 2 copias + 2 mezclas del frame completo y conversion PIL del
         frame entero, ~15 ms en CPU de escritorio y ~35 ms en portatil). El texto se rasteriza una vez por cadena
-        (cache) y se mezcla con su mascara: mismo aspecto, ~1-3 ms."""
+        (cache) y se mezcla con su mascara: mismo aspecto, ~1-3 ms.
+        El fondo semitransparente se dimensiona al texto envuelto: ninguna linea se dibuja fuera del rectangulo."""
         h, w = img.shape[:2]
+        row_h, size = 22, 16
+        hint_lines, hint_h = [], 0
         if hint:
-            r = img[h - 26:h]; r[:] = cv2.addWeighted(np.full_like(r, (60, 40, 0)), 0.7, r, 0.3, 0)
-        pw = 430 if self.font is None else max([430] + [24 + self._mask(s_, 16).shape[1] for s_ in lines])   # avisos largos legibles
-        y1 = min(h, 16 + 22 * len(lines)); r = img[8:y1, 8:min(w, pw)]
-        r[:] = cv2.convertScaleAbs(r, alpha=0.55)
+            hint_lines = self._wrap_lines([hint], max(40, w - 28), size)
+            hint_h = 6 + 20 * len(hint_lines)
+            r = img[h - hint_h:h]
+            r[:] = cv2.addWeighted(np.full_like(r, (60, 40, 0)), 0.7, r, 0.3, 0)
+        banner_h = 56 if banner else 0
+        max_panel_w = min(w - 16, max(420, int(w * 0.50)))
+        wrapped = []        # str o ("__row__", label_w, label, chips)
+        for it in (lines or []):
+            if self.is_bars(it):
+                rows, lw = self._layout_bars(it, max_panel_w - 24, size)
+                wrapped += [("__row__", lw, lab, chips) for lab, chips in rows]
+            else:
+                wrapped += self._wrap_lines([it], max_panel_w - 24, size)
+        max_rows = max(1, (h - hint_h - banner_h - 16) // row_h)
+        wrapped = wrapped[:max_rows]
+        width_of = lambda s: self._row_w(s[1], s[3], size) if isinstance(s, tuple) else self._text_width(s, size)
+        pw = 24
+        if wrapped:
+            pw = min(max_panel_w, max(24 + width_of(s) for s in wrapped) + 24)
+        has_rows = any(isinstance(s, tuple) for s in wrapped)
+        y0, x0 = 8, 8
+        y1 = min(h - hint_h - 4, y0 + 8 + row_h * max(1, len(wrapped)))
+        x1 = min(w, x0 + pw)
+        r = img[y0:y1, x0:x1]
+        r[:] = cv2.convertScaleAbs(r, alpha=0.40)
         if alert:
             col = (0, 0, 255) if alert[0] == 2 else (0, 200, 255)
             cv2.rectangle(img, (0, 0), (w - 1, h - 1), col, 6 if alert[0] == 2 else 3)
         if self.font is None:
-            for i, s in enumerate(lines):
-                cv2.putText(img, shared_ascii(s), (16, 30 + 22 * i), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (240, 240, 240), 1, cv2.LINE_AA)
+            for i, s in enumerate(wrapped):
+                yy = 30 + row_h * i
+                if yy >= y1 - 2:
+                    break
+                if isinstance(s, tuple):
+                    self._draw_bars_row(img, 16, yy - 14, s[1], s[2], s[3], size)
+                else:
+                    cv2.putText(img, shared_ascii(s), (16, yy), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (240, 240, 240), 1, cv2.LINE_AA)
             if banner:
-                cv2.putText(img, shared_ascii(banner), (w // 2 - 300, h - 40), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 255), 2, cv2.LINE_AA)
-            if hint:
-                cv2.putText(img, shared_ascii(hint), (12, h - 8), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 200), 1, cv2.LINE_AA)
+                cv2.putText(img, shared_ascii(banner), (w // 2 - 300, h - 40 - hint_h), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 255), 2, cv2.LINE_AA)
+            for i, s in enumerate(hint_lines):
+                cv2.putText(img, shared_ascii(s), (12, h - hint_h + 16 + 20 * i), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 200), 1, cv2.LINE_AA)
             return img
-        if not (self.panel and self._text_panel(img, lines, 16, 14, 22, 16, (240, 240, 240))):
-            for i, s in enumerate(lines):
-                self._text(img, s, 16, 14 + 22 * i, 16, (240, 240, 240))
+        # El panel compacto solo es identico al camino por linea si el texto cabe en el interlineado.
+        if has_rows or not (self.panel and self._text_panel(img, wrapped, 16, 14, row_h, size, (240, 240, 240))):
+            for i, s in enumerate(wrapped):
+                yy = 14 + row_h * i
+                if yy + 4 >= y1:
+                    break
+                if isinstance(s, tuple):
+                    self._draw_bars_row(img, 16, yy, s[1], s[2], s[3], size)
+                else:
+                    self._text(img, s, 16, yy, size, (240, 240, 240))
         if banner:
             tw = self.font[28].getlength(banner)
-            cv2.rectangle(img, (int(w / 2 - tw / 2 - 14), h - 78), (int(w / 2 + tw / 2 + 14), h - 30), (0, 0, 150), -1)
-            self._text(img, banner, int(w / 2 - tw / 2), h - 74, 28, (255, 255, 255))
-        if hint:
-            self._text(img, hint, 12, h - 23, 16, (210, 255, 255))
+            by1 = h - 30 - hint_h
+            by0 = by1 - 48
+            cv2.rectangle(img, (int(w / 2 - tw / 2 - 14), by0), (int(w / 2 + tw / 2 + 14), by1), (0, 0, 150), -1)
+            self._text(img, banner, int(w / 2 - tw / 2), by0 + 4, 28, (255, 255, 255))
+        for i, s in enumerate(hint_lines):
+            self._text(img, s, 12, h - hint_h + 3 + 20 * i, 16, (210, 255, 255))
         return img
 
     def _mask(self, s, size):
@@ -353,7 +493,10 @@ class Sim3D:
         self.collar = CollarTracker(self.c, self.K, self.dist, {k: v for k, v in cc.items() if k != "enabled"}) if cc.get("enabled", False) else None
         self._collar = {}; self._collar_hist = {}; self.collar_status = {}
         self.reg.full_res = self.collar is not None     # collar de 3 mm: deteccion ArUco a resolucion completa
-        self.hud = HUD(panel=self.c["fisica_perf"]["hud_panel"] == "on"); self.show_help = True; self.debug = False   # d: panel de depuracion del tracking de color
+        self.hud = HUD(panel=self.c["fisica_perf"]["hud_panel"] == "on")
+        self.show_help = False   # h: atajos; por defecto HUD de entrenamiento (sin telemetria ni lista de teclas)
+        self.show_dev = bool(((local_cfg or {}).get("hud") or {}).get("dev", False))  # telemetria: hud.dev o tecla d
+        self.debug = False   # d: panel de depuracion del tracking de color (+ telemetria de desarrollador)
         self.frame_ms = []; self.render_ms = []; self.t_start = None; self.last_pose_src = "virtual"
         self._slow = self._fast = 0
         self.frame_size = None; self._track_frames = 0; self._track_hits = {}; self._mouse_frames = 0
@@ -781,6 +924,23 @@ class Sim3D:
         return [(lab if i == 0 else " " * len(lab)) + ", ".join(entries[i:i + width])
                 for i in range(0, len(entries), width)]
 
+    def dev_mode(self):
+        """Telemetria de desarrollador visible: tecla d (depuracion) o config hud.dev."""
+        return bool(getattr(self, "show_dev", False) or getattr(self, "debug", False))
+
+    def _node_bars(self):
+        """Chips de exposicion por ganglio (mismo umbral node_exposed_fraction que el informe; solo visual)."""
+        nodes = self.c.get("nodes") or []
+        if not nodes:
+            return None
+        thr = 100.0 * float(self.c.get("node_exposed_fraction", 0.6))
+        chips = []
+        for i, nd in enumerate(nodes):
+            short = nd["name"].replace("Ganglio ", "").split(" (")[0]
+            pct = 100.0 * self.tissue.node_exposure(i)
+            chips.append((f"{short} {pct:.0f}%", pct, bar_state(pct, thr)))
+        return ("bars", self.c.get("hud_nodes_label", "Ganglios: ").strip(), chips)
+
     def _hud(self, out, tools):
         T = self.tissue
         worst = None
@@ -789,32 +949,56 @@ class Sim3D:
                 worst = (lvl, name, dist)
         sd = self.c.get("side", "derecha")
         side = (sd.upper() + " (espejo)") if self.mirror else sd.upper()
-        head = [f"Endotrainer 3D v{__version__}  ·  {self.active.upper()}  ·  {T.scene.preset} {T.scene.n_tets} tets  ·  {T.substeps} subpasos",
-                f"Pose: {self.last_pose_src}"]
+        dev = self.dev_mode()
+        # Linea de titulo (entrenamiento): nivel + procedimiento + lado + paso i/n
+        step_txt = f" · Paso {self.hint_i + 1}/{len(self.hints)}" if self.hints else ""
+        lines = [f"{getattr(self, 'level_hud', '')}{self.title} · lado {side}{step_txt}"]
+        dev_lines = []; pelvis_lines = []
+        if dev:
+            dev_lines.append(f"Endotrainer 3D v{__version__}  ·  {self.active.upper()}  ·  {T.scene.preset} {T.scene.n_tets} tets  ·  {T.substeps} subpasos")
+            dev_lines.append(f"Pose: {self.last_pose_src}")
         if hasattr(T, "hud_lines"):
-            lines = head[:1] + [f"{getattr(self, 'level_hud', '')}{self.title} · lado {side}"] + head[1:] + T.hud_lines() + [f"sim {np.mean(T.sim_ms[-30:]):.1f} ms  ·  render {np.mean(self.render_ms[-30:] or [0]):.1f} ms"]
+            lines += T.hud_lines()
+            cut = float((getattr(T, "a", None) or {}).get("cheese_N") or 0)
+            if cut > 0:
+                fr = float(getattr(T, "tension", 0.0)) / cut
+                lines.insert(2, ("bars", "", [(f"Tensión {T.tension:.2f}/{cut:.1f} N (APROXIMADO)", 100 * min(1.0, fr), tension_state(fr))]))
         else:
-            lines = head[:1] + [f"{getattr(self, 'level_hud', '')}{self.title} · lado {side}"] + head[1:] + [
-                 f"Grasa retirada {T.cleared_pct():.0f}%  ·  agarres {T.grasps}  ·  desgarros {T.tears}  ·  energía {T.cautery_s:.1f}s",
-                 *self._node_hud_lines(),
-                 f"sim {np.mean(T.sim_ms[-30:]):.1f} ms  ·  render {np.mean(self.render_ms[-30:] or [0]):.1f} ms"]
+            gp = float(T.cleared_pct())
+            pelvis_lines = [("bars", "", [(f"Grasa retirada {gp:.0f}%", gp, bar_state(gp, 90))]),
+                            f"agarres {T.grasps}  ·  desgarros {T.tears}  ·  energía {T.cautery_s:.1f}s"]
+            nb = self._node_bars()
+            if nb:
+                pelvis_lines.append(nb)
+            lines += pelvis_lines
+        if dev:
+            dev_lines.append(f"sim {np.mean(T.sim_ms[-30:]):.1f} ms  ·  render {np.mean(self.render_ms[-30:] or [0]):.1f} ms")
         hemi = getattr(T, "hemi_status", lambda: None)()
         if hemi:
-            lines.insert(3, f"Fase: {hemi['fase']} · pedículos {hemi['pediculos']}/{hemi['total']} · movilización {hemi['movilizacion_pct']:.0f}% (APROXIMADO)")
+            tot = max(1, int(hemi["total"])); pd = 100.0 * hemi["pediculos"] / tot; mob = float(hemi["movilizacion_pct"])
+            chips = ([(f"Pedículos {hemi['pediculos']}/{hemi['total']}", pd, bar_state(pd, 100))] if hemi["total"] else []) \
+                + [(f"Movilización {mob:.0f}%", mob, bar_state(mob, 90))]
+            lines.insert(1, f"Fase: {hemi['fase']} (APROXIMADO)")
+            lines.insert(2, ("bars", "", chips))
             if hemi.get("cvs"):                 # G5: estado de la compuerta CVS en el HUD
                 cv = hemi["cvs"]
-                lines.insert(4, "CVS: LOGRADA · ya puedes ligar cístico y A. cística" if cv["lograda"] else
-                             "CVS: " + " · ".join(f"{k} {v:.0f}%" for k, v in (hemi.get("zonas_hud") or cv["zonas"]).items())
-                             + f" (cada zona ≥{cv['min_pct']:.0f}%) · NO LIGAR todavía" + (f" · bloqueos {cv['bloqueos']}" if cv["bloqueos"] else ""))
+                if cv["lograda"]:
+                    lines.insert(3, "CVS: LOGRADA · ya puedes ligar cístico y A. cística")
+                else:
+                    mp = float(cv["min_pct"])
+                    lines.insert(3, ("bars", "CVS:", [(f"{k} {v:.0f}%", v, bar_state(v, mp)) for k, v in (hemi.get("zonas_hud") or cv["zonas"]).items()]))
+                    lines.insert(4, f"CVS: cada zona ≥{mp:.0f}% · NO LIGAR todavía" + (f" · bloqueos {cv['bloqueos']}" if cv["bloqueos"] else ""))
             elif hemi.get("zonas_hud"):         # G6 sin compuerta
-                lines.insert(4, "Zonas: " + " · ".join(f"{k} {v:.0f}%" for k, v in hemi["zonas_hud"].items()))
+                lines.insert(3, ("bars", "Zonas:", [(f"{k} {v:.0f}%", v, bar_state(v, 90)) for k, v in hemi["zonas_hud"].items()]))
             if hemi.get("siguiente") and (hemi["completo"] or self.hint_i == len(self.hints) - 1):
                 lines.append("Siguiente: " + hemi["siguiente"]["mode"] + " (menú " + hemi["siguiente"]["menu"] + ")")
         ex = getattr(T, "excision_report", lambda: None)()
         if ex:   # TAMIS: sin lineas de pelvis (grasa/ganglios)
-            lines[3:5] = [f"agarres {T.grasps}  ·  desgarros {T.tears}  ·  energía {T.cautery_s:.1f}s"]
-            lines.insert(4, f"Escisión: anillo marcado {ex['anillo_marcado_pct']:.0f}% · espesor completo {ex['espesor_completo_pct']:.0f}% · margen mín "
-                            + ("-" if ex["margen_lateral_min_mm"] is None else f"{ex['margen_lateral_min_mm']:.0f} mm") + f" · avisos {ex['avisos_margen']}")
+            lines = [lines[0], f"agarres {T.grasps}  ·  desgarros {T.tears}  ·  energía {T.cautery_s:.1f}s",
+                     ("bars", "Escisión:", [(f"anillo {ex['anillo_marcado_pct']:.0f}%", ex["anillo_marcado_pct"], bar_state(ex["anillo_marcado_pct"], 100)),
+                                            (f"espesor completo {ex['espesor_completo_pct']:.0f}%", ex["espesor_completo_pct"], bar_state(ex["espesor_completo_pct"], 100))]),
+                     "Margen mín " + ("-" if ex["margen_lateral_min_mm"] is None else f"{ex['margen_lateral_min_mm']:.0f} mm") + f" · avisos {ex['avisos_margen']}"] \
+                + [l for l in lines[1:] if not any(l is d for d in pelvis_lines)]
         if self.port:
             lines.append(f"Puerto único: choques {self.port_hits} · conflicto {self.port_conflict_s:.1f} s · separación mín ejes {'-' if self.port_min_mm is None else self.port_min_mm} mm")
         for hand, tl in tools.items():
@@ -822,9 +1006,9 @@ class Sim3D:
             held_ = bool((getattr(self.tracker, "jaw_held", None) or {}).get(hand)) if self.tracker is not None else False
             lines.append(f"{hand}: {tl['jaw'] or '?'}{' + ENERGÍA' if tl['cautery'] else ''}" + (" · AGARRANDO" if hand in T.grab else "")
                          + (" · apertura retenida (falta 1 cinta)" if held_ else "")
-                         + ("" if rp is None else f" · giro≈{rp:.0f}°")
-                         + self._axis_hud(hand)
-                         + self._collar_hud(hand))
+                         + ("" if (rp is None or not dev) else f" · giro≈{rp:.0f}°")
+                         + (self._axis_hud(hand) if dev else "")
+                         + (self._collar_hud(hand) if dev else ""))
         if worst and not hasattr(T, "hud_lines"):
             lines.append(f"{'PELIGRO' if worst[0] == 2 else 'Cerca'}: {worst[1]} a {worst[2] * 1000:.1f} mm")
         if getattr(self, "size_warning", None):
@@ -833,7 +1017,7 @@ class Sim3D:
             lines.append("AVISO: " + self.reg.warning)
         mh = self.mode_hud()
         if mh:
-            lines.insert(2, mh)
+            lines.insert(1, mh)
         for w_ in getattr(self, "color_warnings", []):
             lines.append("AVISO: " + w_)
         for w_ in getattr(self, "color_live_warn", {}).values():
@@ -842,16 +1026,23 @@ class Sim3D:
         if self.c.get("aviso_hud"):                # aviso fijo sin malla 3D (TAMIS: pared anterior fuera del campo, R11.4)
             lines.append(self.c["aviso_hud"])
         if not self.mouse.get("enabled", True):
-            lines.append("Cursor: off (u)")
+            if dev:
+                lines.append("Cursor: off (u)")
         elif self.tracker is not None:
             lines.append(f"AVISO: el RATÓN controla la pinza {self.mouse['hand'].upper()} (no la cámara) · u = apagar")
+        if dev_lines:
+            lines += ["— diagnóstico —"] + dev_lines
         if self.show_help and not self.debug:
             if hasattr(T, "hud_lines"):
-                lines.append("Porta (mano izq.): mantener clic sobre el punto = clavar · soltar = sacar · t = cambiar a pinza dcha. (clic = tirar del hilo) · k = nudo 2-1-1 (K = lazo simple)")
+                lines.append("Porta (izq.): mantener clic = clavar · soltar = sacar · t = pinza dcha. · k nudo 2-1-1 · K lazo")
             else:
-                lines.append("Ratón (si cursor on): izq.=cerrar pinza · der.=energía · rueda=tracción · espacio=pedal")
-            lines.append("u cursor on/off · v AR/virtual · [ ] óptica 30° · , . horizonte · +/- avance · o opacidad · m espejo · r reiniciar intento · j informe · d depuración de colores · s captura · p/b pasos · h ayuda · q salir y resumen")
-        hint = f"Paso {self.hint_i + 1}/{len(self.hints)}: {self.hints[self.hint_i]}   (p = siguiente · b = anterior)" if self.hints and self.show_help else None
+                lines.append("Ratón (cursor on): izq. cerrar · der. energía · rueda tracción · espacio pedal")
+            lines += ["n/b paso · h ayuda · d diagnóstico · q salir y resumen",
+                      "u cursor · v AR/virtual · [ ] óptica · , . horizonte · +/- avance",
+                      "o opacidad · m espejo · r reiniciar · j informe · s captura"]
+        elif not self.debug:
+            lines.append("h = ayuda")
+        hint = f"Paso {self.hint_i + 1}/{len(self.hints)}: {self.hints[self.hint_i]}   (n = siguiente · b = anterior)" if self.hints else None
         self.hud.draw(out, lines, T.banner, worst, hint)
 
     def gl_panel(self, out):
@@ -1320,7 +1511,7 @@ def depth_point(o, d, dist, surf, snap_m=0.004):
 
 
 # ---------------------------------------------------------------------- bucle en vivo
-def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_name=None, calib_path=None, virtual=False, procedure="pelvis"):
+def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_name=None, calib_path=None, virtual=False, procedure="pelvis", alumno=""):
     from endotrainer.core.camera import Camera, ScoringClock, live_frame
     cc = local_cfg.get("camera", {})
     w, h = cc.get("width", 1280), cc.get("height", 720)
@@ -1332,6 +1523,7 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
     else:
         calib = None
     sim = Sim3D(w, h, preset, backend_name, local_cfg, calib, procedure=procedure)
+    sim.alumno = (alumno or "").strip()
     sim.cam = cam                    # informe: formato, backend y fps reales de captura
     if virtual:
         sim.mode = "virtual"
@@ -1440,7 +1632,7 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
         elif kc == ord('h'): sim.show_help = not sim.show_help
         elif kc == ord('d'): sim.debug = not sim.debug
         elif kc == ord('g'): sim.show_gl = not sim.show_gl      # panel de pasadas GL (opcion D; datos con --gl-timers)
-        elif kc == ord('p'): sim.step_hint(+1)
+        elif kc in (ord('n'), ord('p')): sim.step_hint(+1)       # n oficial; p alias (versiones <= 1.3.32)
         elif kc == ord('b'): sim.step_hint(-1)
         elif kc == ord('r'):
             if getattr(sim.tissue, "t", 0) > 10: save_report(sim)      # cada intento queda en progreso.csv
@@ -1456,13 +1648,25 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
     if rd_csv is not None:
         rd_csv.close(); print("CSV de pasadas:", rd_csv.path)
     summ = save_report(sim); cam.release()
+    action = {"action": "close", "procedure": procedure}
     if summ:
-        from .scoring import render_summary
+        from .scoring import render_summary, summary_key_action
         try:
-            cv2.imshow(WINDOW, render_summary(out, summ)); cv2.waitKey(0)
+            card = render_summary(out, summ)
+            while True:                       # teclas explicitas: N siguiente · R repetir · Q/Esc cerrar (el resto se ignora)
+                cv2.imshow(WINDOW, card); kk = cv2.waitKey(0)
+                if kk == -1:
+                    break
+                a = summary_key_action(kk & 0xFF, summ)
+                if a:
+                    action["action"] = a
+                    if a == "next":
+                        action["procedure"] = summ.get("siguiente_recomendado_id") or procedure
+                    break
         except cv2.error:
             pass
     cv2.destroyAllWindows()
+    return action
 
 
 def save_report(sim, out_dir=None):
@@ -1478,6 +1682,8 @@ def save_report(sim, out_dir=None):
     try:
         from .scoring import summarize, append_csv
         from .niveles import read_history
+        if getattr(sim, "alumno", None):
+            rep["alumno"] = sim.alumno
         summ = summarize(rep, read_history(os.path.join(out_dir, "progreso.csv")))
         rep["resumen"] = {k: v for k, v in summ.items() if k != "lineas"}
     except Exception as e:      # noqa  (el resumen nunca debe impedir guardar el informe)

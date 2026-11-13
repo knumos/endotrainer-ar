@@ -1,5 +1,5 @@
 {
- "version": "1.3.32",
+ "version": "1.3.33",
  "_nota": "Fuente UNICA de contenido compartido (Python + Web). Coordenadas normalizadas: origen centro, 1.0 = media altura (360 px a 1280x720), y hacia abajo. Contenido clinico APROXIMADO, pendiente de revision.",
  "reference": {
   "width": 1280,
@@ -3374,6 +3374,7 @@
      "Libera la curvatura menor (ganglio 3a) hacia el hiato.",
      "Tubulización de la plastia (3-4 cm) con endograpadora: fuera del simulador en esta versión."
     ],
+    "hud_nodes_per_line": 3,
     "nivel": 3
    },
    "ivor_toracica": {
@@ -3690,6 +3691,7 @@
       "_nota": "6 subpasos: 1 tet de ganglio volteado al arrancar en la malla gruesa de pruebas (v1.3.3)"
      }
     },
+    "hud_nodes_per_line": 3,
     "nivel": 4
    },
    "ivor_anastomosis": {
@@ -4086,6 +4088,7 @@
      "mode": "anastomosis_ileocolica",
      "menu": "J"
     },
+    "hud_nodes_per_line": 3,
     "nivel": 3
    },
    "hemicolectomia_izq": {
@@ -4429,6 +4432,7 @@
      "mode": "anastomosis_colon",
      "menu": "3"
     },
+    "hud_nodes_per_line": 3,
     "nivel": 3
    },
    "anastomosis_ileocolica": {
