@@ -17,9 +17,13 @@ eventos y puntuacion identicos bit a bit al camino original en la caja (CPU x64)
   solape_gpu      E  Sin ti.sync al final del paso: la CPU sigue (deteccion, logica) mientras la GPU integra; se
                      sincroniza al leer posiciones. OFF por defecto. El timer de calidad adaptativa mide del
                      lanzamiento al final de la sincronizacion.
+  ray_mt          1.3.34 (perf 1.3) Tissue3D.surface_point por interseccion rayo-triangulo vectorizada (Moller-
+                     Trumbore + prefiltro AABB) en vez de heightfield 72x72 + marcha de 0,5 mm. UNICA excepcion a
+                     'identico bit a bit': el punto es la superficie real (diferencia tipica < 1 mm, ver
+                     tests/test_surface_point_mt.py). OFF = camino de v1.3.33.
 """
 FISICA_PERF_DEFAULT = {"hud_panel": "on", "kernel_subpaso": "off", "puntas_args": "on", "dist_vec": "on",
-                       "solape_gpu": "off"}
+                       "solape_gpu": "off", "ray_mt": "on"}
 
 
 def fisica_perf_cfg(raw):

@@ -311,8 +311,90 @@ class Tissue3D:
             known[i0:i1 + 1, j0:j1 + 1] = self._hm_sub(x, i0, i1, j0, j1, g)
         return known[ix, iy]
 
+    # ------------------------------------------------------------------ 1.3.34 (perf 1.3): rayo exacto vectorizado
+    # surface_point = interseccion rayo-triangulo (Moller-Trumbore, geom.ray_triangles, el mismo de anastomosis) contra
+    # los triangulos de superficie, con prefiltro AABB: el rayo se recorta a la franja z [zmin, zmax] del tejido y solo
+    # se prueban los triangulos cuya caja toca la caja de ese tramo (cajas por paso de fisica, una vez). Sustituye al
+    # heightfield 72x72 + marcha de 0,5 mm (v1.3.33): el punto es la superficie real (sin el cuantizado de 0,5 mm ni la
+    # altura maxima por celda); diferencia tipica < 1 mm (ver tests/test_surface_point_mt.py). Sin impacto: el mismo
+    # suelo z < 0 que antes (primer paso de 0,5 mm bajo z = 0) o None. Kill switch: sim3d_gpu.fisica_perf.ray_mt: off.
+    RAY_STEP = 0.0005
+
+    def _ray_mt_on(self):
+        v = self.__dict__.get("_raymt")
+        if v is None:
+            from .fisica_perf import fp_on
+            v = self._raymt = fp_on(self.cfg, "ray_mt")
+        return v
+
+    def _tri_boxes(self):
+        """Cajas xy de los triangulos de superficie (min/max por columnas de F.T, sin reunir A/B/C de todos) y franja z
+        del tejido; cache por posiciones (cambian cada paso: las dos puntas comparten) y topologia."""
+        x = self.positions(); c = self.__dict__.get("_tbx")
+        if c is not None and c[0] is x and c[1] == self.topo:
+            return c[2]
+        F = self.surface(); ft = self.__dict__.get("_tbx_ft")
+        if ft is None or ft[0] is not F:
+            ft = self._tbx_ft = (F, np.ascontiguousarray(F.T))
+        bx = []
+        for k in (0, 1):
+            a = x[:, k][ft[1]]
+            bx += [np.minimum(np.minimum(a[0], a[1]), a[2]), np.maximum(np.maximum(a[0], a[1]), a[2])]
+        z = x[:, 2]
+        v = (F, *bx, float(z.min()) if len(z) else 0.0, float(z.max()) if len(z) else -1.0)
+        self._tbx = (x, self.topo, v)
+        return v
+
+    def _surface_point_mt(self, origin, direction, max_t=1.0):
+        o = np.asarray(origin, float); d = np.asarray(direction, float); d = d / np.linalg.norm(d)
+        step = self.RAY_STEP; n = int(max_t / step)
+        # suelo (igual que el heightfield): primer paso k con z < 0, si cae dentro de los n pasos
+        k_floor = None
+        if o[2] < 0:
+            k_floor = 0
+        elif d[2] < 0:
+            kf = int(np.floor(-o[2] / d[2] / step)) + 1
+            while kf > 0 and o[2] + d[2] * ((kf - 1) * step) < 0:   # redondeo: primer k con z < 0 exacto
+                kf -= 1
+            while o[2] + d[2] * (kf * step) >= 0:
+                kf += 1
+            k_floor = kf if kf < n else None
+        t_end = (n - 1) * step if k_floor is None else k_floor * step
+        F, lox, hix, loy, hiy, zmin, zmax = self._tri_boxes()
+        hit_t = None
+        if len(F) and t_end > 0:
+            # tramo del rayo dentro de la franja z del tejido (+1e-6 m)
+            t0, t1 = 0.0, t_end
+            if abs(d[2]) > 1e-12:
+                ta, tb = (zmin - 1e-6 - o[2]) / d[2], (zmax + 1e-6 - o[2]) / d[2]
+                t0, t1 = max(t0, min(ta, tb)), min(t1, max(ta, tb))
+            elif not (zmin - 1e-6 <= o[2] <= zmax + 1e-6):
+                t1 = -1.0
+            if t1 >= t0:
+                p0, p1 = o + d * t0, o + d * t1
+                blo = np.minimum(p0, p1) - 1e-6; bhi = np.maximum(p0, p1) + 1e-6
+                sel = np.nonzero((hix >= blo[0]) & (lox <= bhi[0]) & (hiy >= blo[1]) & (loy <= bhi[1]))[0]
+                if len(sel):
+                    from .geom import ray_triangles
+                    x = self.positions(); Fs = F[sel]
+                    t, _ = ray_triangles(o, d, x[Fs[:, 0]], x[Fs[:, 1]], x[Fs[:, 2]])
+                    if t is not None and t <= t_end:
+                        hit_t = t
+        if hit_t is not None:
+            return o + d * hit_t
+        if k_floor is not None:
+            return o + d * (k_floor * step)
+        return None
+
     def surface_point(self, origin, direction, max_t=1.0):
-        """Rayo -> primer punto de la superficie (heightfield de los vertices de superficie). None si no corta."""
+        """Rayo -> primer punto de la superficie del tejido (triangulos reales, 1.3.34). None si no corta."""
+        if self._ray_mt_on():
+            return self._surface_point_mt(origin, direction, max_t)
+        return self._surface_point_hf(origin, direction, max_t)
+
+    def _surface_point_hf(self, origin, direction, max_t=1.0):
+        """Camino de v1.3.33 (fisica_perf.ray_mt: off y referencia de los tests): heightfield 72x72 de la superficie
+        + marcha de 0,5 mm. None si no corta."""
         x = self.positions(); c = getattr(self, "_hm", None)
         if self._celdas_on() and not (c is not None and c[0] is x and c[1] == self.topo):
             return self._surface_point_celdas(origin, direction, max_t)
@@ -330,7 +412,7 @@ class Tissue3D:
         return P[i] if hit[i] else None
 
     def _surface_point_celdas(self, origin, direction, max_t=1.0, chunk=32):
-        """Igual que surface_point (mismo punto, bit a bit) evaluando solo las celdas que el rayo puede tocar, en orden
+        """Igual que _surface_point_hf (mismo punto, bit a bit) evaluando solo las celdas que el rayo puede tocar, en orden
         y por tramos, hasta el primer impacto. Un paso por encima de la z maxima del tejido nunca impacta (hz <= z max
         de las muestras; margen 1e-6 m) y fuera del campo solo cuenta z < 0, como en el original."""
         W, H = self.cfg["field_m"]; g = self.HM_G
