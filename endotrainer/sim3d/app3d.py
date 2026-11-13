@@ -179,6 +179,9 @@ def tension_state(frac):
     return "ok" if frac < 0.6 else ("mid" if frac < 0.9 else "low")
 
 
+from endotrainer.core.hud import HUD_MS_EVERY  # noqa: E402  (1.3.34, perf 1.4: refresco del texto de ms)
+
+
 class HUD:
     def __init__(self, panel=False):
         self.panel = panel          # fisica-perf B (hud_panel): una mezcla para todo el panel de lineas
@@ -280,19 +283,22 @@ class HUD:
         else:
             self._text(img, s, x, y, size, bgr)
 
-    def draw(self, img, lines, banner=None, alert=None, hint=None):
-        """Solo se tocan las regiones del HUD (antes: 2 copias + 2 mezclas del frame completo y conversion PIL del
-        frame entero, ~15 ms en CPU de escritorio y ~35 ms en portatil). El texto se rasteriza una vez por cadena
-        (cache) y se mezcla con su mascara: mismo aspecto, ~1-3 ms.
-        El fondo semitransparente se dimensiona al texto envuelto: ninguna linea se dibuja fuera del rectangulo."""
-        h, w = img.shape[:2]
-        row_h, size = 22, 16
+    @staticmethod
+    def _key(lines):
+        """Clave hashable del contenido del HUD (las filas de chips llevan listas)."""
+        return tuple((it[0], it[1], tuple(tuple(c) for c in it[2])) if HUD.is_bars(it) else it for it in (lines or []))
+
+    def _layout(self, h, w, lines, banner, hint, row_h, size):
+        """1.3.34 (perf 1.4): envoltura de lineas, chips y tamano del panel. Solo depende del texto y del tamano del
+        frame: se cachea (el HUD cambia pocas veces por segundo; antes se recalculaba todo en cada frame)."""
+        key = (h, w, self._key(lines), bool(banner), hint)
+        c = self.__dict__.get("_lay")
+        if c is not None and c[0] == key:
+            return c[1]
         hint_lines, hint_h = [], 0
         if hint:
             hint_lines = self._wrap_lines([hint], max(40, w - 28), size)
             hint_h = 6 + 20 * len(hint_lines)
-            r = img[h - hint_h:h]
-            r[:] = cv2.addWeighted(np.full_like(r, (60, 40, 0)), 0.7, r, 0.3, 0)
         banner_h = 56 if banner else 0
         max_panel_w = min(w - 16, max(420, int(w * 0.50)))
         wrapped = []        # str o ("__row__", label_w, label, chips)
@@ -308,10 +314,26 @@ class HUD:
         pw = 24
         if wrapped:
             pw = min(max_panel_w, max(24 + width_of(s) for s in wrapped) + 24)
-        has_rows = any(isinstance(s, tuple) for s in wrapped)
         y0, x0 = 8, 8
-        y1 = min(h - hint_h - 4, y0 + 8 + row_h * max(1, len(wrapped)))
-        x1 = min(w, x0 + pw)
+        lay = (hint_lines, hint_h, wrapped, any(isinstance(s, tuple) for s in wrapped),
+               min(h - hint_h - 4, y0 + 8 + row_h * max(1, len(wrapped))), min(w, x0 + pw))
+        self._lay = (key, lay)
+        return lay
+
+    def draw(self, img, lines, banner=None, alert=None, hint=None):
+        """Solo se tocan las regiones del HUD (antes: 2 copias + 2 mezclas del frame completo y conversion PIL del
+        frame entero, ~15 ms en CPU de escritorio y ~35 ms en portatil). El texto se rasteriza una vez por cadena
+        (cache) y se mezcla con su mascara: mismo aspecto, ~1-3 ms.
+        El fondo semitransparente se dimensiona al texto envuelto: ninguna linea se dibuja fuera del rectangulo.
+        1.3.34 (perf 1.4): layout cacheado por contenido (_layout) y, en el panel compacto, los pixeles de texto de
+        todo el panel cacheados (_text_panel); el oscurecido sigue siendo solo la ROI del panel."""
+        h, w = img.shape[:2]
+        row_h, size = 22, 16
+        hint_lines, hint_h, wrapped, has_rows, y1, x1 = self._layout(h, w, lines, banner, hint, row_h, size)
+        if hint:
+            r = img[h - hint_h:h]
+            r[:] = cv2.addWeighted(np.full_like(r, (60, 40, 0)), 0.7, r, 0.3, 0)
+        y0, x0 = 8, 8
         r = img[y0:y1, x0:x1]
         r[:] = cv2.convertScaleAbs(r, alpha=0.40)
         if alert:
@@ -397,14 +419,20 @@ class HUD:
         lento en la caja: el coste es la aritmetica por pixel, no las llamadas.)"""
         if not lines:
             return True
-        parts = [self._sparse(s, size) for s in lines]
-        if max(self._mask(s, size).shape[0] for s in lines) > dy:
-            return False
         h, w = img.shape[:2]
-        Y = np.concatenate([p[0] + (y + dy * i) for i, p in enumerate(parts)])
-        X = np.concatenate([p[1] + x for p in parts]); a = np.concatenate([p[2] for p in parts])
-        if len(Y) and (Y.min() < 0 or X.min() < 0 or Y.max() >= h or X.max() >= w):
-            k = (Y >= 0) & (Y < h) & (X >= 0) & (X < w); Y, X, a = Y[k], X[k], a[k]
+        key = (tuple(lines), x, y, dy, size, h, w)         # 1.3.34 (perf 1.4): bitmap del panel cacheado
+        c = self.__dict__.get("_pcache")
+        if c is not None and c[0] == key:
+            Y, X, a = c[1]
+        else:
+            parts = [self._sparse(s, size) for s in lines]
+            if max(self._mask(s, size).shape[0] for s in lines) > dy:
+                return False
+            Y = np.concatenate([p[0] + (y + dy * i) for i, p in enumerate(parts)])
+            X = np.concatenate([p[1] + x for p in parts]); a = np.concatenate([p[2] for p in parts])
+            if len(Y) and (Y.min() < 0 or X.min() < 0 or Y.max() >= h or X.max() >= w):
+                k = (Y >= 0) & (Y < h) & (X >= 0) & (X < w); Y, X, a = Y[k], X[k], a[k]
+            self._pcache = (key, (Y, X, a))
         if not len(Y):
             return True
         px = img[Y, X]
@@ -971,8 +999,11 @@ class Sim3D:
             if nb:
                 pelvis_lines.append(nb)
             lines += pelvis_lines
-        if dev:
-            dev_lines.append(f"sim {np.mean(T.sim_ms[-30:]):.1f} ms  ·  render {np.mean(self.render_ms[-30:] or [0]):.1f} ms")
+        if dev:   # 1.3.34 (perf 1.4): el texto de ms se rehace cada HUD_MS_EVERY frames (mismo dato, menos cadenas nuevas)
+            n_ = self.__dict__.get("_hud_n", 0); self._hud_n = n_ + 1
+            if n_ % HUD_MS_EVERY == 0 or self.__dict__.get("_hud_ms_txt") is None:
+                self._hud_ms_txt = f"sim {np.mean(T.sim_ms[-30:]):.1f} ms  ·  render {np.mean(self.render_ms[-30:] or [0]):.1f} ms"
+            dev_lines.append(self._hud_ms_txt)
         hemi = getattr(T, "hemi_status", lambda: None)()
         if hemi:
             tot = max(1, int(hemi["total"])); pd = 100.0 * hemi["pediculos"] / tot; mob = float(hemi["movilizacion_pct"])
