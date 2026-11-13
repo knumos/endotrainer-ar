@@ -142,6 +142,20 @@ class SurfacePointMT(unittest.TestCase):
             if a is not None:
                 np.testing.assert_array_equal(a, b)
 
+    def test_cache_de_celdas_sigue_a_la_malla(self):
+        """Regresion 1.3.34 (test_overlay_v1322 con ray_mt on): si surface() cambia dentro del mismo paso (el test del
+        instrumento delante oculta el tejido), height_cells no debe reutilizar las cajas de la malla anterior."""
+        T = self.Tissue3D(self.app3d.proc_cfg("pelvis"), "baja")
+        T.height_cells([3], [3]); surf = T.surface
+        T.surface = lambda: np.zeros((0, 3), np.int32)
+        try:
+            self.assertEqual(float(T.height_cells([40], [40])[0]), -1.0)       # sin triangulos: celda vacia
+        finally:
+            T.surface = surf
+        T._hmk = None
+        T._hm = None; ref = T._heightmap()[40, 40]; T._hm = None
+        self.assertEqual(T.height_cells([40], [40])[0], ref)
+
     def test_mas_rapido_con_cache_de_cajas(self):
         """Dos puntas por frame: la 2.a llamada reutiliza las cajas del paso (no se recalculan)."""
         T = self.T[("pelvis", "media")]; T.__dict__.pop("_tbx", None)

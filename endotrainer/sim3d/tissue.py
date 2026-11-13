@@ -254,15 +254,17 @@ class Tissue3D:
         triangulos que pueden caer en ella, mismas muestras y mismo calculo de celda."""
         F = self.surface(); W, H = self.cfg["field_m"]
         vc = getattr(self, "_hm_vc", None)
-        if vc is None or vc[0] is not x or vc[1] != self.topo:        # caja de celdas de cada triangulo (una vez por paso)
+        # caja de celdas de cada triangulo (una vez por paso). 1.3.34: la cache tambien depende de F (antes solo de
+        # posiciones y topologia: si surface() devolvia otra malla en el mismo paso, sel tenia el tamano de la vieja)
+        if vc is None or vc[0] is not x or vc[1] != self.topo or len(vc[2]) != len(F) or vc[6] is not F:
             vx = np.clip((x[:, 0] / W * g).astype(int), 0, g - 1); vy = np.clip((x[:, 1] / H * g).astype(int), 0, g - 1)
             ft = getattr(self, "_hm_ft", None)
             if ft is None or ft[0] is not F:
                 ft = self._hm_ft = (F, np.ascontiguousarray(F.T))
             a, b = vx[ft[1]], vy[ft[1]]          # (3, nF): min/max por columnas (~10x mas rapido que .min(1))
             vc = self._hm_vc = (x, self.topo, np.minimum(np.minimum(a[0], a[1]), a[2]), np.maximum(np.maximum(a[0], a[1]), a[2]),
-                                np.minimum(np.minimum(b[0], b[1]), b[2]), np.maximum(np.maximum(b[0], b[1]), b[2]))
-        _, _, fx0, fx1, fy0, fy1 = vc
+                                np.minimum(np.minimum(b[0], b[1]), b[2]), np.maximum(np.maximum(b[0], b[1]), b[2]), F)
+        _, _, fx0, fx1, fy0, fy1, _ = vc
         # muestra baricentrica: su celda esta entre las de sus vertices (+-1 por redondeo)
         sel = (fx1 >= a0 - 1) & (fx0 <= a1 + 1) & (fy1 >= b0 - 1) & (fy0 <= b1 + 1)
         T3 = x[F[sel]]; P = np.matmul(self._hm_bc(), T3).reshape(-1, 3)
