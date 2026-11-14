@@ -33,6 +33,9 @@ optic:                  # optica de 30 grados (paso y desplazamiento por defecto
   horizon_lock: false   # l: contra-rota el video para mantener el horizonte
 tracking:
   enabled: true         # tecla 't'
+  # 1.5 (SOLO build de evaluacion iso-1.5-1.2): vision (ArUco + color + collar + grasp + eje) en un hilo dedicado
+  # mientras el hilo principal hace fisica/render/HUD del frame anterior (+1 frame de latencia). off = secuencial.
+  vision_worker: on
   min_area: 80
   smoothing: 0.5        # 0 = sin suavizado, 0.9 = muy suave (mas retardo)
   hold_frames: 5        # frames que se mantiene la ultima posicion si se pierde el marcador
