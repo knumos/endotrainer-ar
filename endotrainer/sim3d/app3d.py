@@ -460,6 +460,10 @@ def adapt_floor(nominal, min_substeps, frac=ADAPT_MIN_FRAC):
     return max(int(min_substeps), int(math.ceil(float(frac) * int(nominal))))
 
 
+def new_occ_stats():
+    return {"frames": 0, "frames_con_oclusor": 0, "por_mano": {}, "sin_eje": {}, "dentro_tejido": {}, "alternada": 0}
+
+
 class Sim3D:
     def __init__(self, w=1280, h=720, preset="auto", backend_name=None, local_cfg=None, calib=None, verbose=True, procedure="pelvis"):
         self.c = proc_cfg(procedure); local_cfg = local_cfg or {}
@@ -541,13 +545,15 @@ class Sim3D:
         self.stage_ms = {}; self._mark = None          # tiempos por etapa (ms) del frame 3D, para el informe
         import threading
         self.vision_lock = threading.RLock(); self._vmark = None; self._closing = {}   # 1.5: VisionWorker
+        self.vision_epoch = 0; self.vision_epoch_drops = 0; self.vision_epoch_drops_main = 0   # Phys: epoca de reinicio (tecla r)
+        self._reset_pendiente = False; self._reporte_pendiente = False                            # Phys: r/j que no obtuvieron el lock
         self.lock_skips = {}; self._notice = None; self._vis_record = None; self._vnames = []   # 1.5: Sec H1/H2
         self.show_gl = False                            # tecla g: panel de pasadas GL (opcion D, F0)
         # oclusion de la pinza REAL (feat/oclusion-pinza): config.yaml oclusion_pinza; tecla x la alterna en vivo
         from .oclusion import occ_cfg
         self.renderer.occ_cfg = occ_cfg((local_cfg or {}).get("oclusion_pinza"))
         self._real_hands = set(); self._occ_pos = {}
-        self.occ_stats = {"frames": 0, "frames_con_oclusor": 0, "por_mano": {}, "sin_eje": {}, "dentro_tejido": {}, "alternada": 0}
+        self.occ_stats = new_occ_stats()
         self.jaw_cal = None; self.jaw_cal_closed = {}; self.jaw_cal_msg = None; self._openings = {}
         self.jaw_cal_from_cfg = False; self._jaw_msg_until = 0.0; self.jaw_cal_result = None
 
@@ -792,7 +798,15 @@ class Sim3D:
         job = {raw, now, scripted, [mouse], [t0]} -> dict con TODO lo que necesita frame_from_vision (resultado nuevo
         por frame: el hilo principal no comparte buffers mutables con el hilo de vision)."""
         with self.vision_lock:
-            return self._vision(job)
+            ep = job.get("epoch")
+            if ep is not None and ep != self.vision_epoch:
+                # Phys: el job se envio ANTES de pulsar r. Procesarlo escribiria tracker/grasp con una imagen anterior al
+                # reinicio (agarre fantasma). No se toca ningun estado vivo; el resultado se descarta.
+                self.vision_epoch_drops += 1
+                return {"descartado_epoca": True, "epoch": ep, "meta": job.get("meta"), "seq": job.get("seq")}
+            vis = self._vision(job)
+            vis["epoch"] = ep
+            return vis
 
     def _vision(self, job):
         raw, now, scripted = job["raw"], job["now"], job.get("scripted", False)
@@ -1463,6 +1477,8 @@ class Sim3D:
         if getattr(self, "vision_worker", None) is not None:      # 1.5: hilo de vision (enviados/devueltos/ms)
             out["vision_worker"] = self.vision_worker.info()
             out["vision_worker"]["lock_omitidos"] = dict(self.lock_skips)      # Sec H2
+            out["vision_worker"]["descartados_epoca"] = self.vision_epoch_drops + self.vision_epoch_drops_main   # Phys
+            out["vision_worker"]["epoca"] = self.vision_epoch
         return out
 
 
@@ -1989,6 +2005,7 @@ def _run_live_loop(sim, cam, clock, rec, worker, rd_csv, rd_fh, m, frame_record,
         raw = cam.read()
         q1 = time.perf_counter()
         now = clock.advance(time.monotonic(), cam.fresh)
+        if _apply_pending_keys(sim): ev_n = 0          # Phys: r/j que no consiguieron el lock en su momento
         if worker is None:
             out = live_frame(sim, raw, now, cam.fresh, last_out); scored = cam.fresh; meta = (cam.frame_index, cam.frame_t)
         else:                       # se puntua el frame anterior (su raw/now/meta viajan con el resultado)
@@ -2069,27 +2086,68 @@ def _log_rec_frame(sim, rec, meta, ev_n, threaded, frame_record):
     return len(evs)
 
 
+def _reset_locked(sim):
+    """Reinicio de un intento (tecla r). El llamador TIENE vision_lock. Cubre el review 1.3.36 (item 7): todo el estado de
+    sesion (oclusion, tiempos de bucle, poses, areas, profundidad congelada, ultimas puntas, sangrado en GPU, metricas)."""
+    if getattr(sim.tissue, "t", 0) > 10: save_report(sim)      # cada intento queda en progreso.csv
+    sim.vision_epoch += 1          # Phys: los jobs de vision enviados antes de r (en vuelo o ya devueltos) se descartan
+    sim.tissue.reset(); sim.t_start = None; sim.hint_i = 0; sim._t_frame_last = None
+    sim.port_hits = 0; sim.port_conflict_s = 0.0; sim._port_in = False; sim._port_last_hit = -1e9; sim.port_min_mm = None
+    sim.scope_clean = True
+    sim.frame_ms.clear(); sim.render_ms.clear(); sim._track_frames = 0; sim._track_hits = {}; sim.stage_ms.clear(); sim._mouse_frames = 0; sim._jaw_diag = {}; sim.tq.reset()
+    for q_ in (getattr(sim, "loop_ms", None) or {}).values():
+        q_.clear()
+    sim.occ_stats = new_occ_stats()
+    sim.pose_frames = {"ar": 0, "virtual": 0, "sin_hoja": 0}; sim.mode_changes = 0; sim._mode_prev = None
+    sim._areas.clear(); sim._depth_frozen.clear(); sim._last_px.clear()
+    sim._real_hands = set(); sim._occ_pos = {}; sim._vis_record = None
+    sv = getattr(sim.renderer, "sangrado", None)
+    if sv is not None:             # charcos, gotas y mancha del sangrado visual (la textura GPU se limpia en el siguiente frame)
+        sv.reset()
+    if sim.grasp is not None: sim.grasp.reset()
+    if sim.tracker is not None and hasattr(sim.tracker, "reset_metrics"):
+        sim.tracker.reset_metrics()
+
+
 def _key_reset(sim):
     """Tecla r (nuevo intento). Bajo vision_lock con timeout (Sec H2): el hilo de vision no escribe tracker/grasp/tq
-    mientras se reinicia; si esta atascado, se omite con aviso en el HUD. Devuelve True si se reinicio."""
+    mientras se reinicia. Phys: si el lock no se consigue en VISION_LOCK_TIMEOUT_S el reinicio NO se pierde:
+    sim._reset_pendiente = True y se aplica en el siguiente frame (_apply_pending_keys). True si se reinicio ahora."""
     if not sim.try_vision_lock("tecla r"):
+        sim._reset_pendiente = True
         return False
     try:
-        if getattr(sim.tissue, "t", 0) > 10: save_report(sim)      # cada intento queda en progreso.csv
-        sim.tissue.reset(); sim.t_start = None; sim.hint_i = 0; sim._t_frame_last = None
-        sim.port_hits = 0; sim.port_conflict_s = 0.0; sim._port_in = False; sim._port_last_hit = -1e9; sim.port_min_mm = None
-        sim.frame_ms.clear(); sim.render_ms.clear(); sim._track_frames = 0; sim._track_hits = {}; sim.stage_ms.clear(); sim._mouse_frames = 0; sim._jaw_diag = {}; sim.tq.reset()
-        if sim.grasp is not None: sim.grasp.reset()
+        _reset_locked(sim); sim._reset_pendiente = False
     finally:
         sim.vision_lock.release()
     return True
 
 
+def _apply_pending_keys(sim):
+    """Phys: aplica r/j que no consiguieron vision_lock (sin esperar: acquire no bloqueante, un intento por frame).
+    Informe antes que reinicio. Devuelve True si se aplico un reinicio (el bucle pone ev_n = 0)."""
+    if not (sim._reset_pendiente or sim._reporte_pendiente):
+        return False
+    if not sim.vision_lock.acquire(timeout=0.0):
+        return False
+    reset = False
+    try:
+        if sim._reporte_pendiente:
+            sim._reporte_pendiente = False; save_report(sim)
+        if sim._reset_pendiente:
+            sim._reset_pendiente = False; _reset_locked(sim); reset = True
+    finally:
+        sim.vision_lock.release()
+    return reset
+
+
 def _key_report(sim):
-    """Tecla j (informe). Bajo vision_lock con timeout (Sec H2)."""
+    """Tecla j (informe). Bajo vision_lock con timeout (Sec H2); si no se consigue, queda pendiente (Phys)."""
     if not sim.try_vision_lock("tecla j"):
+        sim._reporte_pendiente = True
         return None
     try:
+        sim._reporte_pendiente = False
         return save_report(sim)
     finally:
         sim.vision_lock.release()

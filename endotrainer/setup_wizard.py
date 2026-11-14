@@ -306,6 +306,8 @@ def run_wizard(config_path="config.yaml", camera=None):
     if wz.cancel:
         print("Asistente cancelado: no se guardó nada."); return 1
     save_config(config_path, apply_results(cfg, wz.res))
-    open(DONE_FLAG, "w").write(datetime.now().isoformat())
+    flag_path = os.path.join(os.path.dirname(os.path.abspath(config_path)), DONE_FLAG)   # junto a config.yaml, no en el CWD
+    with open(flag_path, "w", encoding="utf-8") as f:
+        f.write(datetime.now().isoformat())
     print(f"Guardado en {config_path} (copia anterior en {config_path}.bak). Puedes repetirlo con: run3d_windows.bat --setup")
     return 0

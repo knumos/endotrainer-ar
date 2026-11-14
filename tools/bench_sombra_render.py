@@ -46,7 +46,8 @@ def main():
         print(proc, out[proc], flush=True)
         r_on.release(); r_off.release()
     if a.salida:
-        json.dump(out, open(a.salida, "w"), indent=1)
+        with open(a.salida, "w", encoding="utf-8") as f_out:
+            json.dump(out, f_out, indent=1)
 
 
 if __name__ == "__main__":

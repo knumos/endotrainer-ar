@@ -382,16 +382,16 @@ def run(cfg, camera_index=None, test=False):
     raw_holder = {}
 
     def on_mouse(ev, x, y, flags, _):
-        if st.thread_cal and ev == cv2.EVENT_LBUTTONDOWN and "disp" in raw_holder:
-            r = st.thread.calibrate(raw_holder["disp"], x, y); st.thread_cal = False
+        if st.thread_cal and ev == cv2.EVENT_LBUTTONDOWN and "frame" in raw_holder:
+            r = st.thread.calibrate(display_frame(raw_holder["frame"], st), x, y); st.thread_cal = False
             st.msg = f"Hilo {st.thread.color} calibrado: H {r['lower'][0]}-{r['upper'][0]}"
             print(f"[calibracion hilo] {st.thread.color}: lower={r['lower']} upper={r['upper']} (copialo a config.yaml: suture.colors)")
             return
-        if st.calibrating and ev in (cv2.EVENT_LBUTTONDOWN, cv2.EVENT_RBUTTONDOWN) and "disp" in raw_holder:
+        if st.calibrating and ev in (cv2.EVENT_LBUTTONDOWN, cv2.EVENT_RBUTTONDOWN) and "frame" in raw_holder:
             hand = "izquierda" if ev == cv2.EVENT_LBUTTONDOWN else "derecha"
             if st.tracker is None:
                 st.tracker = st.make_tracker()
-            r = st.tracker.calibrate(hand, raw_holder["disp"], x, y)
+            r = st.tracker.calibrate(hand, display_frame(raw_holder["frame"], st), x, y)
             print(f"[calibracion] {hand}: lower={r['lower']} upper={r['upper']} (copialo a config.yaml)")
             return
         if ev == cv2.EVENT_LBUTTONDOWN or (ev == cv2.EVENT_MOUSEMOVE and flags & cv2.EVENT_FLAG_LBUTTON):
@@ -419,7 +419,7 @@ def run(cfg, camera_index=None, test=False):
             frame = synthetic_frame(frame.shape[1], frame.shape[0], tips={
                 "izquierda": (*T.to_px(0.15 + 0.35 * math.sin(tt * 0.7), 0.35 * math.sin(tt * 1.1)), 0 if math.sin(tt * 0.5) > 0.6 else int(0.12 * T.u)),
                 "derecha": (*T.to_px(0.6 + 0.2 * math.cos(tt * 0.5), 0.3 * math.cos(tt * 0.9)), int(0.12 * T.u))})
-        raw_holder["disp"] = display_frame(frame, st)
+        raw_holder["frame"] = frame      # display_frame solo al calibrar (render ya lo aplica una vez por frame)
         r0 = time.perf_counter()
         if n_fps % HUD_MS_EVERY == 0:
             fps_hud = fps

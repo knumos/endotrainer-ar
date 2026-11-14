@@ -112,7 +112,7 @@ class VisionWorker:
 
 
 def vision_worker_on(local_cfg):
-    """config.yaml tracking.vision_worker: on|off (bool YAML). Default ON solo en el build de evaluacion."""
+    """config.yaml tracking.vision_worker: on|off (bool YAML). Default ON (1.3.37)."""
     v = ((local_cfg or {}).get("tracking") or {}).get("vision_worker", "on")
     s = ("on" if v else "off") if isinstance(v, bool) else str(v).strip().lower()
     return s != "off"
@@ -134,8 +134,15 @@ def live_frame_worker(sim, worker, raw, now, fresh, previous=None, meta=None):
     rec = getattr(sim, "recorder", None)
     job = {"raw": raw, "now": now, "scripted": False, "tips_given": False, "meta": meta,
            "mouse": {"hand": m.get("hand"), "enabled": m.get("enabled"), "px": m.get("px")},
-           "record": bool(rec is not None and getattr(rec, "active", False))}   # Sec H1: instantanea para el JSONL
+           "record": bool(rec is not None and getattr(rec, "active", False)),   # Sec H1: instantanea para el JSONL
+           "epoch": getattr(sim, "vision_epoch", 0)}                             # Phys: epoca de reinicio al enviar
     vis = worker.exchange(job)
     if vis is None:
+        return (previous if previous is not None else raw).copy(), False, None
+    if vis.get("descartado_epoca"):        # lo descarto vision_stage (ya contado): job anterior a la tecla r
+        return (previous if previous is not None else raw).copy(), False, None
+    if vis.get("epoch", getattr(sim, "vision_epoch", 0)) != getattr(sim, "vision_epoch", 0):
+        # el job termino antes de r pero se devuelve despues: su resultado es de la sesion anterior (agarre fantasma)
+        sim.vision_epoch_drops_main = getattr(sim, "vision_epoch_drops_main", 0) + 1
         return (previous if previous is not None else raw).copy(), False, None
     return sim.frame_from_vision(vis), True, vis.get("meta")

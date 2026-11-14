@@ -14,6 +14,8 @@ capsulas analiticas de los instrumentos. Pista perceptiva (con la luz coaxial no
   tejido y estructuras; nada sobre instrumentos ni hilo. Intensidad 0,5: APROXIMADO (criterio visual)."""
 import numpy as np
 
+from .geom_util import side_vector
+
 AO = {"intensidad": 0.5, "res": (64, 48, 16), "margen_z_m": 0.005, "max_capsulas": 6}
 
 
@@ -80,7 +82,7 @@ def capsulas_instr(tools, cfg=AO):
             continue
         axis = axis / np.linalg.norm(axis)
         L = float(np.clip(tl.get("len", 0.12), 0.12, 0.40))
-        side = np.cross(axis, [0, 0, 1.0]); side /= max(np.linalg.norm(side), 1e-9)
+        side = side_vector(axis)
         op = 0.004 if jaw == "ABIERTA" else 0.0006
         caps = [(p + axis * 0.009, p + axis * L, 0.0025)] + [(p + axis * 0.009 + side * sg * 0.0007, p + side * sg * op, 0.0009) for sg in (-1, 1)]
         for a, b, r in caps:

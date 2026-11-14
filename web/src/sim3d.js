@@ -128,7 +128,13 @@
         let tr = 0; for (const n of g.nodes) tr = Math.max(tr, Math.hypot(X[3 * n] - R[3 * n], X[3 * n + 1] - R[3 * n + 1], X[3 * n + 2] - R[3 * n + 2]));
         this.traction[h] = tr; this.tractionMax = Math.max(this.tractionMax, tr);
         if (tr > c.tear_threshold) {
-          const [gx, gy] = g.g; let n = 0; for (let q = 0; q < this.M; q++) if (Math.hypot(this.cen[3 * q] - gx, this.cen[3 * q + 1] - gy) <= c.tear_radius && this._deactivate(q)) n++;
+          const [gx, gy] = g.g;
+          // los nodos agarrados ya se movieron con la pinza: los centroides deformados (this.cen) estan junto a su centro ACTUAL,
+          // no junto al punto inicial del agarre (review 1.3.36 item 4); se retiran los de ambas zonas
+          let cx = 0, cy = 0; for (const nd of g.nodes) { cx += X[3 * nd]; cy += X[3 * nd + 1]; }
+          cx /= g.nodes.length || 1; cy /= g.nodes.length || 1;
+          let n = 0; for (let q = 0; q < this.M; q++) { const qx = this.cen[3 * q], qy = this.cen[3 * q + 1];
+            if ((Math.hypot(qx - cx, qy - cy) <= c.tear_radius || Math.hypot(qx - gx, qy - gy) <= c.tear_radius) && this._deactivate(q)) n++; }
           const [vd, vn] = this.nearestVessel(gx, gy), ev = { t: r3(now), mano: h, x: r3(gx), y: r3(gy), traccion: r3(tr), tetraedros: n, estructura_cercana: vn, dist_estructura: r3(vd), cerca_estructura_critica: vd <= c.tear_vessel_warn };
           this.tears.push(ev); this.bleeds.push({ x: gx, y: gy, t: now }); out.push(ev); delete this.grabbed[h]; if (this.t0 === null) this.t0 = now;
           this.banner = ev.cerca_estructura_critica ? `DESGARRO junto a ${vn}: sangrado` : "DESGARRO del tejido: sangrado menor"; this.bannerUntil = now + 2.5;

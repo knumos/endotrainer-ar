@@ -40,6 +40,12 @@
 - Colon: anastomosis termino-terminal de colon. Nudo de cirujano en todas las anastomosis.
 
 
+## 1.3.37 (revisión de 1.3.36 + build de rendimiento 1.5/1.2)
+- **VisionWorker:** la visión corre en un hilo propio (`tracking.vision_worker`, on por defecto; off = secuencial). Época de reinicio: la tecla r descarta los resultados de visión anteriores (sin agarre fantasma); r/j no se pierden si el candado tarda.
+- **Normales Taichi:** `fisica_perf.normales_kernel` (on; off = CPU).
+- **Correcciones:** `--bench/--demo` sin `--proc`, fuga de contextos GL, reloj del sangrado, bowel con mano perdida, pase `oclusion` en los timers, menú con `sessions_dir`, `_put` por ROI, y otras de severidad media/baja (ver changelog del README).
+- **`alta.bat`:** abre el menú con calidad alta.
+
 ## 1.3.36 (oclusión de la pinza real, sobre 1.3.35)
 - **Pinza real delante del tejido (oclusión):** antes la cámara era solo el fondo y el tejido virtual tapaba siempre a la
   pinza real. Ahora, por cada pinza real seguida, un oclusor invisible (vástago hacia la entrada real + cápsula de

@@ -436,11 +436,13 @@ def main():
     os.makedirs(a.salida, exist_ok=True); stamp = datetime.now().strftime("%Y%m%d_%H%M")
     base = os.path.join(a.salida, f"rendimiento_{stamp}")
     txt = texto(sis, res, ver, a.segundos, ab)
-    open(base + ".txt", "w", encoding="utf-8").write(txt)
-    json.dump({"sistema": sis, "resultados": res, "veredicto": ver, "segundos_por_caso": a.segundos,
-               "umbral": {"fps_medio": OBJ_FPS, "fps_p1": OBJ_P1, "nota": "APROXIMADO"},
-               **({"render_d": {"perfiles": perfiles, "repeticiones": reps, "deltas": ab}} if ab is not None else {})},
-              open(base + ".json", "w", encoding="utf-8"), indent=1, ensure_ascii=False)
+    with open(base + ".txt", "w", encoding="utf-8") as f_txt:
+        f_txt.write(txt)
+    with open(base + ".json", "w", encoding="utf-8") as f_json:
+        json.dump({"sistema": sis, "resultados": res, "veredicto": ver, "segundos_por_caso": a.segundos,
+                   "umbral": {"fps_medio": OBJ_FPS, "fps_p1": OBJ_P1, "nota": "APROXIMADO"},
+                   **({"render_d": {"perfiles": perfiles, "repeticiones": reps, "deltas": ab}} if ab is not None else {})},
+                  f_json, indent=1, ensure_ascii=False)
     print("\n" + txt + f"\n\nInforme: {base}.txt / .json")
     return 0
 

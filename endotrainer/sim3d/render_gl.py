@@ -4,6 +4,8 @@ textura procedural, vasos/nervio/ureter como tubos, ganglios, sangre, humo de en
 Postproceso: profundidad de campo, distorsion tipo ojo de pez, vineteado circular y tonemapping."""
 import numpy as np
 
+from .geom_util import side_vector
+
 VS_BG = """#version 330
 in vec2 p; out vec2 uv; void main(){ uv = vec2(p.x*0.5+0.5, 0.5-p.y*0.5); gl_Position = vec4(p, 0.9999, 1.0); }"""
 FS_BG = """#version 330
@@ -714,7 +716,7 @@ class LapRenderer:
             L = float(np.clip(tl.get("len", 0.12), 0.12, 0.40))   # 1.3.22: hasta el borde si el eje viene de la imagen
             V, N, F = tube_mesh([p + axis * 0.009, p + axis * L], 0.0025, 12, 2)
             out.append((V, N, np.tile(col, (len(V), 1)), F))
-            side = np.cross(axis, [0, 0, 1.0]); side /= max(np.linalg.norm(side), 1e-9)
+            side = side_vector(axis)
             op = 0.004 if jaw == "ABIERTA" else 0.0006
             for sg in (-1, 1):
                 V, N, F = tube_mesh([p + axis * 0.009 + side * sg * 0.0007, p + side * sg * op], 0.0009, 10, 2)
@@ -737,7 +739,7 @@ class LapRenderer:
             axis = axis / np.linalg.norm(axis)
             L = float(np.clip(tl.get("len", 0.12), 0.12, 0.40))
             specs.append(([p + axis * 0.009, p + axis * L], 0.0025, 12, 2)); cols.append((0.55, 0.56, 0.58))
-            side = np.cross(axis, [0, 0, 1.0]); side /= max(np.linalg.norm(side), 1e-9)
+            side = side_vector(axis)
             op = 0.004 if jaw == "ABIERTA" else 0.0006
             for sg in (-1, 1):
                 specs.append(([p + axis * 0.009 + side * sg * 0.0007, p + side * sg * op], 0.0009, 10, 2))
