@@ -623,9 +623,24 @@ class LapRenderer:
             self.vao_t = ctx.vertex_array(pm, attrs, self.b_idx, skip_errors=True)
             self._topo = t.topo
         with tm.cpu("cpu_normales"):
-            self.b_pos.write(x.tobytes()); self.b_nrm.write(vertex_normals(x, F).tobytes())
+            self.b_pos.write(x.tobytes()); self.b_nrm.write(self._normales(x, F).tobytes())
         with tm.cpu("cpu_sangre"):
             self.b_bld.write(t.bleed_weights(x, now).astype(np.float32).tobytes())
+
+    def _normales(self, x, F):
+        """1.2 (fisica_perf.normales_kernel): normales del tejido en el kernel Taichi del solver si el tejido las
+        expone (Tissue3D y Anastomosis3D: positions() == solver.x); si no, o si el kernel falla, CPU de v1.3.33."""
+        nk = self.__dict__.get("_nk")
+        if nk is None:
+            from .fisica_perf import fp_on
+            sv = getattr(self.t, "solver", None)
+            nk = self._nk = bool(fp_on(getattr(self.t, "cfg", None), "normales_kernel") and hasattr(sv, "vertex_normals"))
+        if nk and len(F):
+            try:
+                return self.t.solver.vertex_normals(F)
+            except Exception as e:  # noqa: nunca romper el render por esta optimizacion
+                print("[aviso] normales_kernel desactivado (se usa CPU):", repr(e)); self._nk = False
+        return vertex_normals(x, F)
 
     def _release_ao(self):
         for r in getattr(self, "_ao_res", []):
