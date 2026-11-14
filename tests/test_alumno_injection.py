@@ -1,12 +1,14 @@
 """Protección del nombre de alumno (allowlist) y de celdas de texto del CSV (inyección de fórmulas)."""
 import csv
+from pathlib import Path
 import inspect
 import os
 import tempfile
 import unicodedata
 import unittest
 
-from endotrainer.sim3d import app3d, menu, scoring
+from endotrainer.sim3d import app3d, menu, niveles, scoring
+from endotrainer.sim3d import textsafe
 
 
 class TestCleanAlumno(unittest.TestCase):
@@ -45,6 +47,48 @@ class TestCleanAlumno(unittest.TestCase):
         self.assertEqual(menu.clean_alumno(None), "")
         self.assertEqual(menu.clean_alumno("@@@"), "")
 
+    def test_lstrip_guion_y_punto_inicial(self):
+        self.assertEqual(menu.clean_alumno("-ana"), "ana")
+        self.assertEqual(menu.clean_alumno(".ana"), "ana")
+        self.assertEqual(menu.clean_alumno(" - . ana"), "ana")
+        self.assertEqual(menu.clean_alumno("---"), "")
+        # el guion y el punto se conservan en medio / al final
+        self.assertEqual(menu.clean_alumno("J. Muñoz-R."), "J. Muñoz-R.")
+
+    def test_strip_tras_recorte_a_24(self):
+        # 25 caracteres, el 24.º es espacio: tras recortar quedaría un espacio final
+        raw = "abcdefghijklmnopqrstuvw x"
+        self.assertEqual(len(raw), 25)
+        self.assertEqual(raw[23], " ")
+        out = menu.clean_alumno(raw)
+        self.assertEqual(out, "abcdefghijklmnopqrstuvw")
+        self.assertFalse(out.endswith(" "))
+        self.assertLessEqual(len(out), menu.MAX_NAME)
+        # 25 caracteres con espacio no terminal: recorte a 24 sin espacio final
+        raw24 = "abcde fghijklmnopqrstuvwx"
+        self.assertEqual(len(raw24), 25)
+        out24 = menu.clean_alumno(raw24)
+        self.assertEqual(out24, "abcde fghijklmnopqrstuvw")
+        self.assertEqual(len(out24), 24)
+        self.assertFalse(out24.endswith(" "))
+
+    def test_apostrofos_solo_tras_caracter_aceptado(self):
+        self.assertEqual(menu.clean_alumno("O'Connor"), "O'Connor")
+        self.assertEqual(menu.clean_alumno("O’Connor"), "O’Connor")  # U+2019
+        self.assertEqual(menu.clean_alumno("'Connor"), "Connor")
+        self.assertEqual(menu.clean_alumno("’Connor"), "Connor")
+
+    def test_marcas_combinantes_mn_mc(self):
+        # Devanagari: virama (Mn) y matras (Mc) se conservan tras una letra
+        self.assertEqual(menu.clean_alumno("प्रिया"), "प्रिया")
+        # una marca combinante suelta al inicio se descarta; el resto se conserva
+        self.assertEqual(menu.clean_alumno("\u0301ana"), "ana")
+        # español NFD (acento descompuesto) sigue saliendo bien vía NFC
+        nfd = unicodedata.normalize("NFD", "José Muñoz")
+        self.assertEqual(menu.clean_alumno(nfd), "José Muñoz")
+        nfc = unicodedata.normalize("NFC", "María Ángela")
+        self.assertEqual(menu.clean_alumno(nfc), "María Ángela")
+
     def test_puntos_de_entrada_cli_config_menu(self):
         self.assertEqual(menu.resolve_alumno({"alumno": "José Muñoz"}, None), "José Muñoz")
         self.assertEqual(menu.resolve_alumno({"alumno": "=CMD"}, None), "CMD")
@@ -74,6 +118,14 @@ class TestFmtFormulaInjection(unittest.TestCase):
         self.assertEqual(scoring._fmt(-1.25), "-1,25")
         self.assertEqual(scoring._fmt(-1), "-1")  # entero: no es celda de texto
         self.assertEqual(scoring._fmt(0), "0")
+
+    def test_fmt_mira_primer_caracter_significativo(self):
+        self.assertEqual(scoring._fmt(" =CMD"), "' =CMD")
+        self.assertEqual(scoring._fmt("\u200b=HYPERLINK(1)"), "'\u200b=HYPERLINK(1)")
+        self.assertEqual(scoring._fmt("  @foo"), "'  @foo")
+        # espacios/Cf solos no se citan
+        self.assertEqual(scoring._fmt("   "), "   ")
+        self.assertEqual(scoring._fmt("\u200b\u200e"), "\u200b\u200e")
 
     def test_append_csv_aplica_fmt_en_celdas_de_texto(self):
         with tempfile.TemporaryDirectory() as d:
@@ -128,6 +180,105 @@ class TestAlumnoEnScoringYRunLive(unittest.TestCase):
         src = inspect.getsource(app3d.run_live)
         self.assertIn("clean_alumno", src)
         self.assertIn("sim.alumno = clean_alumno", src)
+
+
+    def test_upgrade_csv_no_cita_numericos_y_guarda_texto(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "progreso.csv")
+            old = scoring.COLUMNS[:-1]  # sin columna alumno (prefijo de COLUMNS)
+            by = {c: "" for c in old}
+            by["fecha"] = "2026-11-01"
+            by["procedimiento"] = "apendicectomia"
+            by["margen_min_mm"] = "-3,5"
+            by["tension_max_N"] = "-1.25"
+            by["puntuacion"] = "88"
+            by["backend"] = "=CMD"
+            by["nudo"] = "2-1-1"
+            with open(p, "w", encoding="utf-8-sig", newline="") as f:
+                w = csv.writer(f, delimiter=";")
+                w.writerow(old)
+                w.writerow([by[c] for c in old])
+            row = {c: "" for c in scoring.COLUMNS}
+            row["alumno"] = "OG"
+            row["procedimiento"] = "pelvis"
+            scoring.append_csv(row, p)
+            with open(p, encoding="utf-8-sig", newline="") as f:
+                rec = list(csv.reader(f, delimiter=";"))
+            data = dict(zip(rec[0], rec[1]))
+            self.assertEqual(data["margen_min_mm"], "-3,5")
+            self.assertEqual(data["tension_max_N"], "-1.25")
+            self.assertEqual(data["puntuacion"], "88")
+            self.assertEqual(data["backend"], "'=CMD")
+            self.assertEqual(data["nudo"], "2-1-1")
+            self.assertEqual(data["alumno"], "")
+
+
+class TestRoundtripCsvFilterHistory(unittest.TestCase):
+    """Ida y vuelta CSV → read_history → filter_history (casos pedidos por Sec)."""
+
+    CASES = (
+        ("-ana", "ana"),
+        ("O'Connor", "O'Connor"),
+        ("abcde fghijklmnopqrstuvwx", "abcde fghijklmnopqrstuvw"),  # 25 chars → 24, sin espacio final
+    )
+
+    def test_summarize_append_read_filter(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "progreso.csv")
+            for raw, expected in self.CASES:
+                self.assertEqual(menu.clean_alumno(raw), expected)
+                self.assertFalse(expected.endswith(" "))
+                self.assertLessEqual(len(expected), 24)
+                if raw == "abcde fghijklmnopqrstuvwx":
+                    self.assertEqual(len(raw), 25)
+                    self.assertEqual(len(expected), 24)
+                rep = {
+                    "procedimiento": "pelvis",
+                    "fecha": "2026-11-13",
+                    "duracion_s": 1,
+                    "alumno": raw,
+                }
+                s = scoring.summarize(rep)
+                self.assertEqual(s["alumno"], expected)
+                scoring.append_csv(s, p)
+            history = niveles.read_history(p)
+            self.assertEqual(len(history), 3)
+            for raw, expected in self.CASES:
+                found = niveles.filter_history(history, raw)
+                self.assertEqual(len(found), 1, raw)
+                self.assertEqual(found[0]["alumno"], expected)
+                self.assertEqual(len(niveles.filter_history(history, expected)), 1)
+
+    def test_filter_history_casas_grafias_viejas(self):
+        # filas previas al guard (o sucias) casan tras clean_alumno a ambos lados
+        h = [
+            {"procedimiento": "pelvis", "alumno": "ana rios,"},
+            {"procedimiento": "pelvis", "alumno": "-ana"},
+            {"procedimiento": "pelvis", "alumno": "'-ana"},
+        ]
+        self.assertEqual(len(niveles.filter_history(h, "ana rios")), 1)
+        self.assertEqual(len(niveles.filter_history(h, "-ana")), 2)
+        self.assertEqual(len(niveles.filter_history(h, "ana")), 2)
+
+
+class TestTextsafeModule(unittest.TestCase):
+    def test_reexport_y_sin_ciclo_ni_cv2(self):
+        self.assertIs(menu.clean_alumno, textsafe.clean_alumno)
+        self.assertIs(menu.MAX_NAME, textsafe.MAX_NAME)
+        src_ts = Path(textsafe.__file__).read_text(encoding="utf-8")
+        src_sc = Path(scoring.__file__).read_text(encoding="utf-8")
+        self.assertNotIn("from .menu", src_sc)
+        self.assertNotIn("import menu", src_sc)
+        import ast
+        tree = ast.parse(src_ts)
+        imported = []
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                imported += [a.name.split(".")[0] for a in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                imported.append((node.module or "").split(".")[0])
+        self.assertEqual(set(imported) - {"", "__future__"}, {"unicodedata"})
+        self.assertNotIn("cv2", imported)
 
 
 if __name__ == "__main__":

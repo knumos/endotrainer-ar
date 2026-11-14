@@ -3,7 +3,7 @@ consejos en espanol; se anade a sessions/progreso.csv (Excel en espanol: separad
 import csv, os
 import numpy as np
 
-from .menu import clean_alumno
+from .textsafe import _FORMULA_PREFIXES, _first_significant_char, clean_alumno
 
 COLUMNS = ["fecha", "procedimiento", "duracion_s", "puntuacion", "seguridad", "progreso", "alertas_criticas", "energia_cerca_critica",
            "desgarros", "desgarros_junto_critica", "sangrados_sin_coagular", "grasa_retirada_pct", "ganglios_expuestos",
@@ -210,20 +210,38 @@ def summary_key_action(key, s):
     return a
 
 
-# Prefijos que Excel/LibreOffice interpretan como fórmula al abrir un CSV.
-_FORMULA_PREFIXES = frozenset("=+-@\t\r")
-
-
 def _fmt(v):
-    """Celda de progreso.csv: coma decimal en floats; en texto, se antepone ' si parece fórmula."""
+    """Celda de progreso.csv: coma decimal en floats; en texto, se antepone ' si parece fórmula.
+
+    El prefijo se decide por el primer carácter que no es espacio ni Cf (no solo el literal [0]).
+    """
     if isinstance(v, float):
         return str(v).replace(".", ",")
     if v is None:
         return ""
     s = str(v)
-    if isinstance(v, str) and s and s[0] in _FORMULA_PREFIXES:
+    if isinstance(v, str) and s and _first_significant_char(s) in _FORMULA_PREFIXES:
         return "'" + s
     return s
+
+
+def _is_numeric_cell(s):
+    """True si la celda (ya como texto de CSV) es un número, p. ej. -3,5 / -1.25 / 88.
+
+    Usado al migrar filas antiguas: esos valores no deben recibir comilla anti-fórmula.
+    """
+    if not isinstance(s, str):
+        return False
+    t = s.strip()
+    if not t:
+        return False
+    if t.count(",") == 1 and "." not in t:
+        t = t.replace(",", ".")
+    try:
+        float(t)
+    except ValueError:
+        return False
+    return True
 
 
 def _header(path):
@@ -246,7 +264,8 @@ def _upgrade_csv(path, old):
     with private_open(tmp, "w", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f, delimiter=";"); w.writerow(COLUMNS)
         for r in rows:
-            w.writerow(r + [""] * (len(COLUMNS) - len(r)))
+            padded = r + [""] * (len(COLUMNS) - len(r))
+            w.writerow([c if _is_numeric_cell(c) else _fmt(c) for c in padded])
     os.replace(tmp, path)
 
 
