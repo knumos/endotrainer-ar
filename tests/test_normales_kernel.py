@@ -71,6 +71,35 @@ class TestNormalesKernel(unittest.TestCase):
         self.assertIs(T.solver._nrm_Fref, F1)                         # CSR reconstruido para la superficie nueva
         T.step(1 / 60, {}, 0.0); _cmp(self, T, "paso tras corte")
 
+    def test_h4_indices_fuera_de_rango(self):
+        """Sec H4: 0 <= F < n se valida explicitamente (el kernel no comprueba limites)."""
+        T = self._sim().tissue; n = T.solver.n; F = np.array(T.surface())
+        for bad in (n, -1, 2 ** 33):
+            G = F.astype(np.int64); G[0, 1] = bad
+            with self.assertRaises(ValueError, msg=str(bad)):
+                T.solver.vertex_normals(G)
+        with self.assertRaises(ValueError):
+            T.solver.vertex_normals(F.astype(np.float32))
+        _cmp(self, T, "valida tras rechazar")                         # la cache no quedo con la F mala
+
+    def test_h4_cache_por_contenido(self):
+        """Sec H4: la cache del CSR se invalida por CONTENIDO: F mutada en sitio (mismo objeto) reconstruye; una F
+        nueva con el mismo contenido no."""
+        from endotrainer.sim3d.render_gl import vertex_normals
+        T = self._sim().tissue; sv = T.solver
+        F = np.array(T.surface(), np.int32); x = T.positions().astype(np.float32)
+        calls = {"k": 0}; orig = sv._nrm_topology
+
+        def spy(G):
+            calls["k"] += 1; return orig(G)
+        sv._nrm_topology = spy
+        sv.vertex_normals(F); self.assertEqual(calls["k"], 1)
+        sv.vertex_normals(F.copy()); self.assertEqual(calls["k"], 1)  # mismo contenido, otro objeto: sin reconstruir
+        F[: len(F) // 2, [1, 2]] = F[: len(F) // 2, [2, 1]]           # invierte caras EN SITIO (misma identidad)
+        b = sv.vertex_normals(F); self.assertEqual(calls["k"], 2)
+        a = vertex_normals(x, F)
+        self.assertLess(float(np.abs(a - b).max()), TOL)
+
     def test_vertices_interiores_cero(self):
         T = self._sim().tissue
         F = T.surface(); n = T.solver.vertex_normals(F)

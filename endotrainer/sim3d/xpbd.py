@@ -266,10 +266,18 @@ class XPBDSolver:
         cap = 4 * max(1, self.m)                    # caras de borde <= 4 por tet (cota dura)
         self.nF = ti.Vector.field(3, ti.i32, cap); self.nInc = ti.field(ti.i32, 3 * cap)
         self.nStart = ti.field(ti.i32, self.n + 1); self.nrm = ti.Vector.field(3, ti.f32, self.n)
-        self._nrm_cap = cap; self._nrm_Fref = None; self._nrm_ok = True
+        self._nrm_cap = cap; self._nrm_Fref = None; self._nrm_Fkey = None; self._nrm_ok = True
 
     def _nrm_topology(self, F):
-        """CSR vertice -> caras (host, solo si cambia F: la superficie se cachea por topologia en el tejido)."""
+        """CSR vertice -> caras (host, solo si cambia el CONTENIDO de F). Sec H4: valida 0 <= F < n antes de convertir
+        a int32 (el kernel no comprueba limites: un indice fuera de rango leeria/escribiria fuera de self.x)."""
+        F = np.asarray(F)
+        if F.size and (F.ndim != 2 or F.shape[1] != 3):
+            raise ValueError(f"normales_kernel: F con forma {F.shape}, se espera (m, 3)")
+        if F.size and not np.issubdtype(F.dtype, np.integer):
+            raise ValueError(f"normales_kernel: F de tipo {F.dtype}, se esperan indices enteros")
+        if F.size and (int(F.min()) < 0 or int(F.max()) >= self.n):
+            raise ValueError(f"normales_kernel: indices de F fuera de [0, {self.n}) (min {int(F.min())}, max {int(F.max())})")
         F = np.ascontiguousarray(F, np.int32).reshape(-1, 3)
         if len(F) > self._nrm_cap:
             raise ValueError(f"normales_kernel: {len(F)} caras > cota {self._nrm_cap}")
@@ -296,7 +304,9 @@ class XPBDSolver:
     def vertex_normals(self, F):
         """(n,3) float32: normales de las posiciones ACTUALES del solver (self.x) para la superficie F."""
         self._nrm_alloc()
-        if self._nrm_Fref is not F:
-            self._nrm_topology(F); self._nrm_Fref = F
+        k = self._nrm_Fkey; Fa = np.asarray(F)
+        if k is None or k.shape != Fa.shape or not np.array_equal(k, Fa):   # Sec H4: cache por CONTENIDO, no identidad
+            self._nrm_topology(Fa); self._nrm_Fkey = Fa.copy()
+        self._nrm_Fref = F
         self._normals_k()
         return self.nrm.to_numpy()
