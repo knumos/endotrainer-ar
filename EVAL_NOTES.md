@@ -144,3 +144,39 @@ de render byte a byte contra los golden (`test_render_d_off` y otras), `test_fis
 Extras sobre el commit probado: JS `node --test` 33/33, `tools/build_web.py --check` OK (web al día) y
 `tools/check_anatomy3d.py` OK.
 No se probó en GPU real (en la caja no hay CUDA ni Vulkan): queda pendiente para Phys y Sec en el PC.
+
+---
+
+## Cambios de seguridad aplicados (Sec) — tag `iso-1.5-1.2-eval2`
+
+Sec aprobó `iso-1.5-1.2-eval` **con cambios**. Se aplicaron los cuatro (H4 incluido) en commits nuevos sobre `c11819e`:
+`9394a94` (H1–H3) y `26206d5` (H4). Diff incremental: `git diff c11819e iso-1.5-1.2-eval2`. Con
+`tracking.vision_worker: off` y `normales_kernel: off` la salida sigue idéntica a v1.3.33. En secuencial el lock nunca
+está disputado, no se toma instantánea y el informe/cierre siguen el mismo orden.
+
+| Item | Archivo | Qué cambió |
+|---|---|---|
+| **H1** (bajo) | `core/recorder.py`, `sim3d/app3d.py`, `tracking/vision_worker.py` | `frame_snapshot()` separa los campos de tracking de `frame_record` (misma salida JSON y mismo orden de claves). Con el hilo y la grabación activa, `live_frame_worker` marca el job con `record`; `_vision` toma la instantánea (blobs, apertura, mordazas, held, pinza, holding, aruco y los ms de visión de ESE frame) y la pasa en `vis`. El registro (`_log_rec_frame`) usa esa instantánea, ya no el tracker/grasp vivo del frame N+1. |
+| **H2** (bajo-medio) | `sim3d/app3d.py` | `Sim3D.try_vision_lock()` = `acquire(timeout=VISION_LOCK_TIMEOUT_S)` (0.25 s). Se aplica en HUD/panel GL/overlay `d`, registro de la grabación, tecla `r` (`_key_reset`) y tecla `j` (`_key_report`). Si un job de visión retiene el lock: se omite el paso, se suma en `tracking.vision_worker.lock_omitidos` y aparece un aviso de 2 s en pantalla ("VISION OCUPADA: … omitido"; el HUD omitido pone "HUD OMITIDO: VISION OCUPADA"). Si se omite una línea del JSONL, sus eventos pasan a la siguiente. |
+| **H3** (bajo) | `sim3d/app3d.py` | El cierre de `run_live` está en el `finally` (`_live_teardown`): parar el hilo, `cam.on_frame=None` + `rec.stop()`, cerrar el CSV de pasadas, informe final y `cam.release()`, en el orden de v1.3.33. Cada paso corre aunque falle otro. Con una excepción ya en curso (p. ej. `VisionWorkerError`) solo avisa, para no taparla; en la salida normal re-lanza el primer error al terminar. El informe final (`_final_report`) se escribe normal si el hilo terminó; si no, bajo `vision_lock` con timeout de 2 s; y si tampoco se consigue el lock, se escribe `save_report(..., incomplete=motivo)`: un JSON mínimo `*_incompleto.json` con `"incompleto": true`, que no lee tracker/grasp/registrador y no añade fila a `progreso.csv`. |
+| **H4** (opcional) | `sim3d/xpbd.py` | `vertex_normals`/`_nrm_topology` validan explícitamente forma (m,3), tipo entero y `0 <= F < n` **antes** de convertir a int32 (un int64 grande no puede envolver). La caché del CSR se invalida por **contenido** de F (`array_equal` contra una copia), no por identidad: una F mutada en sitio reconstruye el CSR; una F nueva con el mismo contenido no. Un error lanza `ValueError` y el render vuelve a la CPU (fallback existente). |
+
+**Pruebas nuevas**
+- `tests/test_sec_fixes_iso.py` (14).
+  - H1: la instantánea da la misma línea que el estado vivo. El registro usa la instantánea y los ms de visión.
+    Sim3D real con el hilo: en 30 frames cada línea JSONL tiene índice, tiempo y datos de tracking del mismo frame
+    (comparados con el camino secuencial), y la prueba comprueba que el estado vivo iba un frame por delante.
+  - H2: con el lock retenido por otro hilo, HUD, registro y teclas r/j vuelven enseguida, avisan y no se bloquean.
+    Sim3D real: `frame_from_vision` no se bloquea con el lock retenido.
+  - H3: orden de cierre; cierre completo con excepción (sin taparla, o re-lanzada después en la salida normal);
+    `run_live` llama al cierre en el `finally`; hilo sin terminar → informe bajo lock; lock atascado → informe
+    incompleto; el informe incompleto no lee el tracking.
+- `tests/test_normales_kernel.py` (+2, H4): índices fuera de rango (n, −1, 2³³, float) → `ValueError` y la caché
+  queda sana. Caché por contenido (mutación en sitio reconstruye; misma F copiada no).
+
+**Resultados** (módulo por módulo sobre `git archive` de `26206d5`, venv py310): 67 módulos y 658 pruebas. Fallan
+exactamente las mismas 4 pruebas preexistentes de arriba. `test_sec_fixes_iso` 14/14, `test_normales_kernel` 9/9,
+`test_vision_worker` 12/12, `test_grabacion_sesion` 37/37, `test_security` 11/11 y `test_camera_capture` 7/7, también
+en `.venv_gpu`.
+Pendiente en el PC con NVIDIA: H4 en CUDA/Vulkan (la validación es en host; el kernel no cambió) y medir el coste de
+H2/H1 con el hilo (instantánea solo con grabación activa; `array_equal` de F ≈ decenas de µs por frame).
