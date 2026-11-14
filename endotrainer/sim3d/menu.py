@@ -194,7 +194,11 @@ def _edit_key(kc, state):
             buf.pop()
     elif 32 <= kc < 127 and len(buf) < MAX_NAME:
         ch = chr(kc)
-        if _alumno_char_ok(ch, after_accepted=bool(buf)):
+        # Cosmético: no mostrar espacio, punto ni guion mientras el buffer está vacío
+        # (clean_alumno los quitaría al confirmar).
+        if not buf and ch in " .-":
+            pass
+        elif _alumno_char_ok(ch, after_accepted=bool(buf)):
             buf.append(ch)
     state["name_buf"] = "".join(buf)
     return state, None

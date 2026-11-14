@@ -1,6 +1,6 @@
 """Resumen pedagogico de una sesion 3D: metricas planas, puntuacion orientativa 0-100 (APROXIMADA, no validada) y
 consejos en espanol; se anade a sessions/progreso.csv (Excel en espanol: separador ';' y coma decimal, UTF-8 BOM)."""
-import csv, os
+import csv, os, re
 import numpy as np
 
 from .textsafe import _FORMULA_PREFIXES, _first_significant_char, clean_alumno
@@ -213,7 +213,8 @@ def summary_key_action(key, s):
 def _fmt(v):
     """Celda de progreso.csv: coma decimal en floats; en texto, se antepone ' si parece fórmula.
 
-    El prefijo se decide por el primer carácter que no es espacio ni Cf (no solo el literal [0]).
+    El prefijo se decide con _first_significant_char: salta isspace()/Z*/Cf, pero
+    evalúa tab y CR antes de saltarlos (son prefijos peligrosos).
     """
     if isinstance(v, float):
         return str(v).replace(".", ",")
@@ -225,23 +226,18 @@ def _fmt(v):
     return s
 
 
+# Número estricto de celda CSV: signo opcional, dígitos, decimal opcional (coma o punto),
+# exponente opcional. Sin strip (un espacio alrededor ya no es número) y sin nan/inf/1_000.
+_NUMERIC_CELL_RE = re.compile(r"^[+-]?\d+(?:[.,]\d+)?(?:[eE][+-]?\d+)?$")
+
+
 def _is_numeric_cell(s):
     """True si la celda (ya como texto de CSV) es un número, p. ej. -3,5 / -1.25 / 88.
 
     Usado al migrar filas antiguas: esos valores no deben recibir comilla anti-fórmula.
+    No acepta nan, inf, 1_000 ni celdas con espacios alrededor.
     """
-    if not isinstance(s, str):
-        return False
-    t = s.strip()
-    if not t:
-        return False
-    if t.count(",") == 1 and "." not in t:
-        t = t.replace(",", ".")
-    try:
-        float(t)
-    except ValueError:
-        return False
-    return True
+    return isinstance(s, str) and _NUMERIC_CELL_RE.fullmatch(s) is not None
 
 
 def _header(path):

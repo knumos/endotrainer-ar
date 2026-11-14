@@ -89,6 +89,52 @@ class TestCleanAlumno(unittest.TestCase):
         nfc = unicodedata.normalize("NFC", "María Ángela")
         self.assertEqual(menu.clean_alumno(nfc), "María Ángela")
 
+
+    def test_idempotencia(self):
+        c = menu.clean_alumno
+        cases = [
+            "-'ana",
+            "-\u0303a",  # guion + tilde combinante + a
+            "O'Connor",
+            "प्रिया",
+            "-ana",
+            ".ana",
+            "'Connor",
+            "\u0301ana",
+            "  ana  \n rios; ",
+            '=HYPERLINK("http://x")',
+            "José Muñoz",
+            unicodedata.normalize("NFD", "José Muñoz"),
+            "J. Muñoz-R.",
+            "---",
+            "",
+            None,
+            " =CMD",
+            "A" * 30,
+            "abcdefghijklmnopqrstuvw x",
+            " - . 'ana",
+            "-\u0301ana",
+            "='ana",
+            "@-ana",
+            "O’Connor",
+            "\u200b-ana",
+            " -'O'Connor",
+            "=. -'ana",
+            "\u00a0-ana",
+            "a-b.c",
+            "  ",
+            "...",
+        ]
+        for x in cases:
+            self.assertEqual(c(c(x)), c(x), repr(x))
+        self.assertEqual(c("-'ana"), "ana")
+        self.assertEqual(c("-\u0303a"), "a")
+        self.assertEqual(c("O'Connor"), "O'Connor")
+        self.assertEqual(c("प्रिया"), "प्रिया")
+        # el primer paso ya deja un valor estable (no "'ana" ni marca suelta)
+        self.assertFalse(c("-\u0303a").startswith("\u0303"))
+        self.assertNotEqual(c("-'ana"), "'ana")
+
     def test_puntos_de_entrada_cli_config_menu(self):
         self.assertEqual(menu.resolve_alumno({"alumno": "José Muñoz"}, None), "José Muñoz")
         self.assertEqual(menu.resolve_alumno({"alumno": "=CMD"}, None), "CMD")
@@ -279,6 +325,67 @@ class TestTextsafeModule(unittest.TestCase):
                 imported.append((node.module or "").split(".")[0])
         self.assertEqual(set(imported) - {"", "__future__"}, {"unicodedata"})
         self.assertNotIn("cv2", imported)
+
+
+class TestIsNumericCell(unittest.TestCase):
+    def test_acepta_numeros_estrictos(self):
+        for s in ("88", "0", "-3,5", "-1.25", "+1", "1e10", "1E-2", "3,14e+1", "0.0", "-0"):
+            self.assertTrue(scoring._is_numeric_cell(s), s)
+
+    def test_rechaza_nan_inf_guion_bajo_y_espacios(self):
+        for s in ("nan", "NaN", "inf", "INF", "-inf", "+inf", "1_000", " 5 ", "5 ", " 5",
+                  "", "2-1-1", ".", "-.", "+.", "1.", ".5", "1, ", "1e", "1e+", "--1", "++1"):
+            self.assertFalse(scoring._is_numeric_cell(s), s)
+        self.assertFalse(scoring._is_numeric_cell(None))
+        self.assertFalse(scoring._is_numeric_cell(88))  # solo str
+
+
+class TestFirstSignificantChar(unittest.TestCase):
+    def test_salta_espacio_z_y_cf_pero_no_tab_ni_cr(self):
+        f = textsafe._first_significant_char
+        self.assertEqual(f(" =CMD"), "=")
+        self.assertEqual(f("\u200b=X"), "=")          # ZWSP (Cf)
+        self.assertEqual(f("\u00a0=CMD"), "=")         # nbsp (Zs)
+        self.assertEqual(f("\u2003@foo"), "@")         # em space (Zs)
+        self.assertEqual(f("\u2028+1"), "+")           # line separator (Zl)
+        self.assertEqual(f("\tfoo"), "\t")
+        self.assertEqual(f("\rfoo"), "\r")
+        self.assertEqual(f(" \tfoo"), "\t")            # espacio se salta; tab se evalúa
+        self.assertEqual(f("\n=CMD"), "=")             # LF no es prefijo: se salta
+        self.assertEqual(f("   "), "")
+        self.assertEqual(f("\u200b\u200e"), "")
+        self.assertEqual(f("OG"), "O")
+        self.assertEqual(f(""), "")
+
+    def test_fmt_usa_la_misma_regla(self):
+        self.assertEqual(scoring._fmt("\u00a0=CMD"), "'\u00a0=CMD")
+        self.assertEqual(scoring._fmt(" \tfoo"), "' \tfoo")
+        self.assertEqual(scoring._fmt("\n=CMD"), "'\n=CMD")
+
+
+class TestEditKeyInicio(unittest.TestCase):
+    def test_rechaza_espacio_punto_guion_con_buffer_vacio(self):
+        st = {"name_buf": "", "editing": True, "alumno": ""}
+        menu._edit_key(ord(" "), st)
+        self.assertEqual(st["name_buf"], "")
+        menu._edit_key(ord("."), st)
+        self.assertEqual(st["name_buf"], "")
+        menu._edit_key(ord("-"), st)
+        self.assertEqual(st["name_buf"], "")
+        menu._edit_key(ord("a"), st)
+        self.assertEqual(st["name_buf"], "a")
+        # en medio sí se aceptan
+        menu._edit_key(ord("-"), st)
+        self.assertEqual(st["name_buf"], "a-")
+        menu._edit_key(ord("."), st)
+        self.assertEqual(st["name_buf"], "a-.")
+        menu._edit_key(ord(" "), st)
+        self.assertEqual(st["name_buf"], "a-. ")
+        # apóstrofo al inicio sigue rechazado por el allowlist
+        st2 = {"name_buf": "", "editing": True, "alumno": ""}
+        menu._edit_key(ord("'"), st2)
+        self.assertEqual(st2["name_buf"], "")
+
 
 
 if __name__ == "__main__":

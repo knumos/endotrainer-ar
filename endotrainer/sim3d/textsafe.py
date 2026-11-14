@@ -15,11 +15,18 @@ _ALUMNO_APOSTROPHES = frozenset("'’")  # U+0027, U+2019
 _FORMULA_PREFIXES = frozenset("=+-@\t\r")
 
 
+def _is_letter_or_digit(ch):
+    """True si el carácter es letra (L*) o dígito decimal (Nd)."""
+    cat = unicodedata.category(ch)
+    return cat.startswith("L") or cat == "Nd"
+
+
 def _alumno_char_ok(ch, after_accepted=False):
     """True si el carácter está en el allowlist del nombre.
 
     Letras, dígitos, espacio, punto y guion siempre. Apóstrofos (' ’) y marcas
-    combinantes (Mn/Mc) solo después de un carácter ya aceptado, nunca al inicio.
+    combinantes (Mn/Mc) solo después de una letra o dígito ya aceptado, nunca
+    al inicio ni tras solo puntuación (espacio/punto/guion).
     """
     cat = unicodedata.category(ch)
     if cat in ("Cc", "Cf"):
@@ -36,22 +43,35 @@ def clean_alumno(s):
 
     Se eliminan controles y bidis (Cc/Cf) y cualquier otro carácter fuera del allowlist.
     Se conservan acentos y ñ (NFC, para no perder acentos descompuestos).
-    Apóstrofos y marcas combinantes (Mn/Mc) se aceptan solo tras un carácter ya válido.
-    El resultado no empieza por espacio, punto ni guion (así '-ana' / '.ana' no se
-    escriben como fórmula) y no queda con espacio final tras el recorte a 24.
+    Apóstrofos y marcas combinantes (Mn/Mc) se aceptan solo tras una letra o dígito
+    (no cuentan puntuación ni marcas: así "-'ana" y guion+tilde+letra no dejan basura al inicio).
+    El lstrip de espacio/punto/guion se hace antes del filtrado y otra vez al final;
+    tras el recorte a 24 se hace strip para no dejar espacio final.
+    Es idempotente: clean_alumno(clean_alumno(x)) == clean_alumno(x).
     """
-    s = unicodedata.normalize("NFC", s or "")
+    s = unicodedata.normalize("NFC", s or "").lstrip(" .-")
     out = []
+    after_accepted = False
     for ch in s:
-        if _alumno_char_ok(ch, after_accepted=bool(out)):
+        if _alumno_char_ok(ch, after_accepted=after_accepted):
             out.append(ch)
+            if not after_accepted and _is_letter_or_digit(ch):
+                after_accepted = True
     collapsed = " ".join("".join(out).split())
     return collapsed.lstrip(" .-")[:MAX_NAME].strip()
 
 
 def _first_significant_char(s):
-    """Primer carácter que no es espacio ASCII ni formato (Cf); '' si no hay ninguno."""
+    """Primer carácter significativo para decidir si una celda parece fórmula; '' si no hay.
+
+    Salta isspace(), categorías Unicode Z* y Cf. Tab (\\t) y retorno de carro (\\r)
+    se evalúan antes de saltarlos: son prefijos peligrosos y deben disparar la comilla.
+    """
     for ch in s:
-        if ch != " " and unicodedata.category(ch) != "Cf":
+        if ch in "\t\r":
             return ch
+        cat = unicodedata.category(ch)
+        if ch.isspace() or cat.startswith("Z") or cat == "Cf":
+            continue
+        return ch
     return ""
