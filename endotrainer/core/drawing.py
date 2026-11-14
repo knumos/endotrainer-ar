@@ -171,9 +171,11 @@ class Canvas:
         f = self.frame
         for layer, mask, al in ((self.fill_layer, self.fill_mask, self.alpha),
                                 (self.struct_layer, self.struct_mask, self.struct_alpha)):
-            m = mask > 0
-            if m.any():
-                f[m] = cv2.addWeighted(f, 1 - al, layer, al, 0)[m]
+            # 1.3.34 (perf 1.4): mezcla solo en la caja de la mascara (mismos pixeles que mezclar el frame completo)
+            x, y, bw, bh = cv2.boundingRect(mask)
+            if bw and bh:
+                fr, m = f[y:y + bh, x:x + bw], mask[y:y + bh, x:x + bw] > 0
+                fr[m] = cv2.addWeighted(fr, 1 - al, layer[y:y + bh, x:x + bw], al, 0)[m]
         for cb in self.post_fill:
             cb(f)
         for d in self.strokes:
@@ -182,13 +184,38 @@ class Canvas:
             self._draw_texts(f)
         return f
 
+    TEXT_ROI_PAD = 4
+
+    def _text_roi(self):
+        """Caja (x0, y0, x1, y1) en el frame que contiene todos los textos PIL (None si ninguno cae dentro). Si algun
+        origen no es entero (el desplazamiento cambiaria el rasterizado) o falla textbbox: el frame completo."""
+        x0 = y0 = 1 << 30; x1 = y1 = -(1 << 30); p = self.TEXT_ROI_PAD
+        try:
+            d = ImageDraw.Draw(Image.new("L", (1, 1)))
+            for s, org, color, px, bold, anchor in self.texts:
+                if not all(float(v).is_integer() for v in org):
+                    return 0, 0, self.w, self.h
+                b = d.textbbox(org, s, font=_font(px, bold), anchor=anchor, stroke_width=max(1, px // 8))
+                x0, y0, x1, y1 = min(x0, b[0]), min(y0, b[1]), max(x1, b[2]), max(y1, b[3])
+        except Exception:  # noqa
+            return 0, 0, self.w, self.h
+        x0, y0, x1, y1 = max(0, x0 - p), max(0, y0 - p), min(self.w, x1 + p), min(self.h, y1 + p)
+        return (x0, y0, x1, y1) if x1 > x0 and y1 > y0 else None
+
     def _draw_texts(self, f):
         if self.use_pil:
-            img = Image.fromarray(cv2.cvtColor(f, cv2.COLOR_BGR2RGB)); d = ImageDraw.Draw(img)
+            # 1.3.34 (perf 1.4): solo la ROI que cubre los textos (union de sus cajas con trazo + margen) pasa a PIL y
+            # vuelve; antes se convertia el frame completo dos veces. Origen entero desplazado: mismos pixeles.
+            roi = self._text_roi()
+            if roi is None:
+                return
+            x0, y0, x1, y1 = roi
+            sub = f[y0:y1, x0:x1]
+            img = Image.fromarray(cv2.cvtColor(sub, cv2.COLOR_BGR2RGB)); d = ImageDraw.Draw(img)
             for s, org, color, px, bold, anchor in self.texts:
-                d.text(org, s, font=_font(px, bold), fill=PALETTE[color] if isinstance(color, str) else color,
+                d.text((org[0] - x0, org[1] - y0), s, font=_font(px, bold), fill=PALETTE[color] if isinstance(color, str) else color,
                        stroke_width=max(1, px // 8), stroke_fill=(0, 0, 0), anchor=anchor)
-            f[:] = cv2.cvtColor(np.array(img), cv2.COLOR_RGB2BGR)
+            sub[:] = cv2.cvtColor(np.array(img), cv2.COLOR_RGB2BGR)
         else:
             for s, (x, y), color, px, bold, anchor in self.texts:
                 s = ascii_fold(s); sc = px / 30; th = 2 if bold else 1

@@ -10,14 +10,9 @@ import os
 import numpy as np
 
 from . import niveles
+from .textsafe import MAX_NAME, _alumno_char_ok, clean_alumno
 
 WINDOW = "Endotrainer 3D · menú"
-MAX_NAME = 24
-
-
-def clean_alumno(s):
-    """Nombre o iniciales aptos para CSV (sin ';', una línea, máx. 24 caracteres)."""
-    return " ".join((s or "").replace(";", ",").replace("\n", " ").split())[:MAX_NAME]
 
 
 def resolve_alumno(cfg=None, explicit=None):
@@ -198,7 +193,13 @@ def _edit_key(kc, state):
         if buf:
             buf.pop()
     elif 32 <= kc < 127 and len(buf) < MAX_NAME:
-        buf.append(chr(kc))
+        ch = chr(kc)
+        # Cosmético: no mostrar espacio, punto ni guion mientras el buffer está vacío
+        # (clean_alumno los quitaría al confirmar).
+        if not buf and ch in " .-":
+            pass
+        elif _alumno_char_ok(ch, after_accepted=bool(buf)):
+            buf.append(ch)
     state["name_buf"] = "".join(buf)
     return state, None
 

@@ -1,6 +1,8 @@
 """HUD: cabecera (titulo + paso), banner de alerta, estado por mano, dial del bisel, metricas, leyenda y ayuda."""
 import math
 
+HUD_MS_EVERY = 4    # 1.3.34 (perf 1.4): refresco del texto de FPS/ms del HUD, en frames (2D y 3D)
+
 HELP = ("1-6 modo · 0 off · n/b paso · [ ] bisel ±15° · r reset · l horizonte · +/- opacidad · "
         "t tracking · k calibrar · g pinza ratón · j calibrar pinza · v calibrar hilo · o color hilo · c contadores · e sesión+imagen · h ayuda · s captura · q salir")
 

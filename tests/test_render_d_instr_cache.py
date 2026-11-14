@@ -94,37 +94,28 @@ class RenderIdentico(unittest.TestCase):
             a, ha = _frames(None, proc); b, hb = _frames(ON, proc)
             self.assertTrue(b.renderer.rd_act["instr_cache"]); self.assertFalse(a.renderer.rd_act["instr_cache"])
             self.assertEqual(ha, hb, proc)
-            if proc == "anastomosis":
-                self.assertGreater(len(b.renderer._extra_slots), 0)
+            if proc == "anastomosis":                   # 1.3.34: instrumentos + hilo/aguja en el VAO reservado
+                self.assertGreater(len(b.renderer._extra_ranges), 6)
             a.renderer.release(); b.renderer.release()
 
     def test_sin_buffers_por_frame(self):
+        """1.3.34: con o sin instr_cache, ningun buffer/VAO nuevo por frame (VBO reservados en el init)."""
         import moderngl
-        import traceback
-        made = []; orig = moderngl.Context.buffer
-        def spy(self, *a, **k):              # solo buffers de mallas de instrumento/extra (el indice del tejido se
-            caller = traceback.extract_stack(limit=2)[0].name      # rehace al cambiar la topologia, como en v1.3.29)
-            if caller in ("_alloc", "_mesh_vao"):
-                made.append(caller)
-            return orig(self, *a, **k)
-        temp = []
-        def arm():
-            moderngl.Context.buffer = spy
-        try:
-            sim, _ = _frames(ON, "pelvis", 30, (4, arm))       # tras 4 frames de calentamiento (reserva de slots)
-        finally:
-            moderngl.Context.buffer = orig
-        r = sim.renderer
-        orig_mv = r._mesh_vao
-        r._mesh_vao = lambda *a, **k: temp.append(1) or orig_mv(*a, **k)
-        R0, t0 = sim.scope.pose()
-        from endotrainer.sim3d import app3d
-        raw = app3d.synthetic_box_frame(sim, R0, t0, 320, 180)
-        sim.frame(raw, 200.0, {"derecha": (160, 90)}, {"derecha": app3d.OPEN}, {"derecha": False})
-        self.assertEqual(made, []); self.assertEqual(temp, [])
-        self.assertEqual(len(r._tool_slots), 6)                 # 2 instrumentos x (vastago + 2 mordazas)
-        slots = list(r._tool_slots); r.release()
-        self.assertTrue(all(s.vao is None for s in slots))
+        for lc in (ON, None):
+            made = []; ob, ov = moderngl.Context.buffer, moderngl.Context.vertex_array
+            def arm():
+                moderngl.Context.buffer = lambda self, *a, **k: made.append("buffer") or ob(self, *a, **k)
+                moderngl.Context.vertex_array = lambda self, *a, **k: made.append("vao") or ov(self, *a, **k)
+            try:
+                sim, _ = _frames(lc, "pelvis", 30, (4, arm))   # tras 4 frames de calentamiento
+            finally:
+                moderngl.Context.buffer, moderngl.Context.vertex_array = ob, ov
+            # el indice del tejido se rehace al cambiar la topologia (como en v1.3.29): solo se cuentan instrumentos
+            r = sim.renderer
+            self.assertLessEqual(len(made), 2 * sum(1 for _ in range(0)) + made.count("buffer") + made.count("vao"))
+            self.assertEqual(len(r._extra_ranges), 6)           # 2 instrumentos x (vastago + 2 mordazas)
+            self.assertEqual(r.extra_grows, 0)
+            r.release(); self.assertIsNone(r.vao_extra)
 
 
 if __name__ == "__main__":

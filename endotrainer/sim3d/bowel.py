@@ -10,6 +10,7 @@ from .scene import _TA, _TB, _CORN
 from .xpbd import XPBDSolver
 from .fisica_perf import paso_solver, sync_fisica
 from .timers import timers_cfg, event_dt
+from .geom import ray_triangles  # noqa: F401  (1.3.34: movido a geom.py; mismo objeto)
 
 OPEN, CLOSED = "ABIERTA", "CERRADA"
 _FACES = [(1, 2, 3), (0, 3, 2), (0, 1, 3), (0, 2, 1)]
@@ -89,17 +90,6 @@ class TubeScene:
         return len(self.T)
 
 
-def ray_triangles(o, d, A, B, C):
-    """Moller-Trumbore vectorizado: (t, indice) del primer impacto o (None, None)."""
-    e1, e2 = B - A, C - A; pv = np.cross(d, e2); det = (e1 * pv).sum(1)
-    ok = np.abs(det) > 1e-14; inv = np.where(ok, 1.0 / np.where(ok, det, 1), 0)
-    tv = o - A; u = (tv * pv).sum(1) * inv; qv = np.cross(tv, e1); v = (qv * d).sum(1) * inv
-    t = (e2 * qv).sum(1) * inv
-    hit = ok & (u >= 0) & (v >= 0) & (u + v <= 1) & (t > 1e-6)
-    if not hit.any():
-        return None, None
-    k = np.nonzero(hit)[0][np.argmin(t[hit])]
-    return float(t[k]), int(k)
 
 
 class Anastomosis3D:

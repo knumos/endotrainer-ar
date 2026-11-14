@@ -1,7 +1,9 @@
 """Resumen pedagogico de una sesion 3D: metricas planas, puntuacion orientativa 0-100 (APROXIMADA, no validada) y
 consejos en espanol; se anade a sessions/progreso.csv (Excel en espanol: separador ';' y coma decimal, UTF-8 BOM)."""
-import csv, os
+import csv, os, re
 import numpy as np
+
+from .textsafe import _FORMULA_PREFIXES, _first_significant_char, clean_alumno
 
 COLUMNS = ["fecha", "procedimiento", "duracion_s", "puntuacion", "seguridad", "progreso", "alertas_criticas", "energia_cerca_critica",
            "desgarros", "desgarros_junto_critica", "sangrados_sin_coagular", "grasa_retirada_pct", "ganglios_expuestos",
@@ -118,7 +120,7 @@ def summarize(rep, history=None):
             tips.append("Muchos choques en el puerto único: trabaja en planos distintos (óptica arriba, instrumentos abajo).")
     seg = max(0.0, 100.0 - pen); prog = float(np.clip(prog, 0, 100))
     s.update(seguridad=round(seg), progreso=round(prog), puntuacion=round(0.6 * seg + 0.4 * prog))
-    s["alumno"] = (rep.get("alumno") or "").strip()
+    s["alumno"] = clean_alumno(rep.get("alumno") or "")
     _levels(s, proc, cfg, d if "diseccion_3d" in rep else {}, history)
     if not tips:
         tips.append("Sin errores relevantes: repite buscando menor tiempo." if prog >= 80 else "Sesión segura: sigue avanzando en la tarea.")
@@ -209,7 +211,33 @@ def summary_key_action(key, s):
 
 
 def _fmt(v):
-    return str(v).replace(".", ",") if isinstance(v, float) else ("" if v is None else str(v))
+    """Celda de progreso.csv: coma decimal en floats; en texto, se antepone ' si parece fórmula.
+
+    El prefijo se decide con _first_significant_char: salta isspace()/Z*/Cf, pero
+    evalúa tab y CR antes de saltarlos (son prefijos peligrosos).
+    """
+    if isinstance(v, float):
+        return str(v).replace(".", ",")
+    if v is None:
+        return ""
+    s = str(v)
+    if isinstance(v, str) and s and _first_significant_char(s) in _FORMULA_PREFIXES:
+        return "'" + s
+    return s
+
+
+# Número estricto de celda CSV: signo opcional, dígitos, decimal opcional (coma o punto),
+# exponente opcional. Sin strip (un espacio alrededor ya no es número) y sin nan/inf/1_000.
+_NUMERIC_CELL_RE = re.compile(r"^[+-]?\d+(?:[.,]\d+)?(?:[eE][+-]?\d+)?$")
+
+
+def _is_numeric_cell(s):
+    """True si la celda (ya como texto de CSV) es un número, p. ej. -3,5 / -1.25 / 88.
+
+    Usado al migrar filas antiguas: esos valores no deben recibir comilla anti-fórmula.
+    No acepta nan, inf, 1_000 ni celdas con espacios alrededor.
+    """
+    return isinstance(s, str) and _NUMERIC_CELL_RE.fullmatch(s) is not None
 
 
 def _header(path):
@@ -232,7 +260,8 @@ def _upgrade_csv(path, old):
     with private_open(tmp, "w", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f, delimiter=";"); w.writerow(COLUMNS)
         for r in rows:
-            w.writerow(r + [""] * (len(COLUMNS) - len(r)))
+            padded = r + [""] * (len(COLUMNS) - len(r))
+            w.writerow([c if _is_numeric_cell(c) else _fmt(c) for c in padded])
     os.replace(tmp, path)
 
 

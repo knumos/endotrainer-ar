@@ -2,6 +2,8 @@
 Los datos viven en shared/endotrainer_data.json: campo `nivel` de cada procedimiento + bloque `sim3d_gpu.niveles`."""
 from endotrainer import shared
 
+from .textsafe import clean_alumno
+
 
 def _g():
     return shared.data()["sim3d_gpu"]
@@ -99,13 +101,17 @@ def meets_threshold(summary, d=None):
 
 
 def filter_history(history, alumno=None):
-    """Si alumno tiene nombre, solo sus filas; si está vacío, todo el historial (CSV antiguos sin columna)."""
+    """Si alumno tiene nombre, solo sus filas; si está vacío, todo el historial (CSV antiguos sin columna).
+
+    Se compara con clean_alumno a ambos lados para que casen grafías equivalentes
+    (p. ej. '-ana' / 'ana', 'ana rios,' / 'ana rios').
+    """
     if not history:
         return []
-    name = (alumno or "").strip()
+    name = clean_alumno(alumno or "")
     if not name:
         return list(history)
-    return [r for r in history if (r.get("alumno") or "").strip() == name]
+    return [r for r in history if clean_alumno(r.get("alumno") or "") == name]
 
 
 def _consecutive_ok(procedure, history):

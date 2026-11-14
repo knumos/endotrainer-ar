@@ -125,11 +125,11 @@ class MenuGrafico(unittest.TestCase):
     def test_ask_alumno_y_limpia_csv(self):
         # "OG;x" se sanitiza; Enter confirma
         name = menu.ask_alumno("", get_key=[ord(c) for c in "OG;x"] + [13])
-        self.assertEqual(name, "OG,x")
+        self.assertEqual(name, "OGx")  # ';' queda fuera del allowlist (antes se sustituía por ',')
         self.assertNotIn(";", name)
         # Esc conserva el valor inicial
         self.assertEqual(menu.ask_alumno("AB", get_key=[27]), "AB")
-        self.assertEqual(menu.clean_alumno("  ana  \n rios; "), "ana rios,")
+        self.assertEqual(menu.clean_alumno("  ana  \n rios; "), "ana rios")
         self.assertEqual(menu.resolve_alumno({"alumno": "OG"}, None), "OG")
         self.assertEqual(menu.resolve_alumno({"alumno": "OG"}, " AB "), "AB")
 

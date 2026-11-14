@@ -13,7 +13,7 @@ from endotrainer.core.camera import Camera, ScoringClock, synthetic_frame
 from endotrainer.core.storage import private_dir, private_png
 from endotrainer.core.drawing import Canvas
 from endotrainer.core.geometry import bevel_transform, REF_W, REF_H, HALF
-from endotrainer.core.hud import draw_hud
+from endotrainer.core.hud import draw_hud, HUD_MS_EVERY
 from endotrainer.core.grasp import GraspMonitor, CLOSED, OPEN
 from endotrainer.core.session import Session
 from endotrainer.overlays import build_modes
@@ -378,6 +378,7 @@ def run(cfg, camera_index=None, test=False):
     from endotrainer.core.recorder import sessions_dir
     sessions = sessions_dir(cfg)          # misma fuente que la grabacion (sessions_dir/video)
     fps, last = 0.0, time.time()
+    fps_hud, n_fps = 0.0, 0            # 1.3.34 (perf 1.4): el FPS del HUD se refresca cada HUD_MS_EVERY frames
     raw_holder = {}
 
     def on_mouse(ev, x, y, flags, _):
@@ -420,7 +421,10 @@ def run(cfg, camera_index=None, test=False):
                 "derecha": (*T.to_px(0.6 + 0.2 * math.cos(tt * 0.5), 0.3 * math.cos(tt * 0.9)), int(0.12 * T.u))})
         raw_holder["disp"] = display_frame(frame, st)
         r0 = time.perf_counter()
-        out = render(frame, st, fps, cam.status, now, fresh=cam.fresh)
+        if n_fps % HUD_MS_EVERY == 0:
+            fps_hud = fps
+        n_fps += 1
+        out = render(frame, st, fps_hud, cam.status, now, fresh=cam.fresh)
         shown = out
         if rec.active:
             if cam.fresh:
