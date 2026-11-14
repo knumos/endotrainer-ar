@@ -6,6 +6,7 @@ modo. Enter inicia el destacado; P abre «Mi progreso»; 0 o F2 edita el nombre;
 from __future__ import annotations
 
 import os
+import unicodedata
 
 import numpy as np
 
@@ -15,9 +16,27 @@ WINDOW = "Endotrainer 3D · menú"
 MAX_NAME = 24
 
 
+# Espacio, punto y guion ASCII; el resto del allowlist son letras Unicode y dígitos.
+_ALUMNO_EXTRA = frozenset(" .-")
+
+
+def _alumno_char_ok(ch):
+    """True si el carácter está en el allowlist del nombre (letras, dígitos, espacio, punto, guion)."""
+    cat = unicodedata.category(ch)
+    if cat in ("Cc", "Cf"):
+        return False
+    return cat.startswith("L") or cat == "Nd" or ch in _ALUMNO_EXTRA
+
+
 def clean_alumno(s):
-    """Nombre o iniciales aptos para CSV (sin ';', una línea, máx. 24 caracteres)."""
-    return " ".join((s or "").replace(";", ",").replace("\n", " ").split())[:MAX_NAME]
+    """Nombre o iniciales aptos para CSV: letras Unicode, dígitos, espacio, punto y guion; máx. 24.
+
+    Se eliminan controles y bidis (Cc/Cf) y cualquier otro carácter fuera del allowlist.
+    Se conservan acentos y ñ (NFC, para no perder acentos descompuestos).
+    """
+    s = unicodedata.normalize("NFC", s or "")
+    out = "".join(ch for ch in s if _alumno_char_ok(ch))
+    return " ".join(out.split())[:MAX_NAME]
 
 
 def resolve_alumno(cfg=None, explicit=None):
@@ -198,7 +217,9 @@ def _edit_key(kc, state):
         if buf:
             buf.pop()
     elif 32 <= kc < 127 and len(buf) < MAX_NAME:
-        buf.append(chr(kc))
+        ch = chr(kc)
+        if _alumno_char_ok(ch):
+            buf.append(ch)
     state["name_buf"] = "".join(buf)
     return state, None
 

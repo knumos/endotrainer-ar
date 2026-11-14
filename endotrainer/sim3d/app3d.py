@@ -1554,7 +1554,9 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
     else:
         calib = None
     sim = Sim3D(w, h, preset, backend_name, local_cfg, calib, procedure=procedure)
-    sim.alumno = (alumno or "").strip()
+    from .menu import clean_alumno
+    sim.alumno = clean_alumno(alumno)
+
     sim.cam = cam                    # informe: formato, backend y fps reales de captura
     if virtual:
         sim.mode = "virtual"

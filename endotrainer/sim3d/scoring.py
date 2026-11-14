@@ -3,6 +3,8 @@ consejos en espanol; se anade a sessions/progreso.csv (Excel en espanol: separad
 import csv, os
 import numpy as np
 
+from .menu import clean_alumno
+
 COLUMNS = ["fecha", "procedimiento", "duracion_s", "puntuacion", "seguridad", "progreso", "alertas_criticas", "energia_cerca_critica",
            "desgarros", "desgarros_junto_critica", "sangrados_sin_coagular", "grasa_retirada_pct", "ganglios_expuestos",
            "anillo_marcado_pct", "espesor_completo_pct", "margen_min_mm", "avisos_margen", "cierre_defecto_puntos",
@@ -118,7 +120,7 @@ def summarize(rep, history=None):
             tips.append("Muchos choques en el puerto único: trabaja en planos distintos (óptica arriba, instrumentos abajo).")
     seg = max(0.0, 100.0 - pen); prog = float(np.clip(prog, 0, 100))
     s.update(seguridad=round(seg), progreso=round(prog), puntuacion=round(0.6 * seg + 0.4 * prog))
-    s["alumno"] = (rep.get("alumno") or "").strip()
+    s["alumno"] = clean_alumno(rep.get("alumno") or "")
     _levels(s, proc, cfg, d if "diseccion_3d" in rep else {}, history)
     if not tips:
         tips.append("Sin errores relevantes: repite buscando menor tiempo." if prog >= 80 else "Sesión segura: sigue avanzando en la tarea.")
@@ -208,8 +210,20 @@ def summary_key_action(key, s):
     return a
 
 
+# Prefijos que Excel/LibreOffice interpretan como fórmula al abrir un CSV.
+_FORMULA_PREFIXES = frozenset("=+-@\t\r")
+
+
 def _fmt(v):
-    return str(v).replace(".", ",") if isinstance(v, float) else ("" if v is None else str(v))
+    """Celda de progreso.csv: coma decimal en floats; en texto, se antepone ' si parece fórmula."""
+    if isinstance(v, float):
+        return str(v).replace(".", ",")
+    if v is None:
+        return ""
+    s = str(v)
+    if isinstance(v, str) and s and s[0] in _FORMULA_PREFIXES:
+        return "'" + s
+    return s
 
 
 def _header(path):
