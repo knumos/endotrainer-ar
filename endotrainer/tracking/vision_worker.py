@@ -131,8 +131,10 @@ def live_frame_worker(sim, worker, raw, now, fresh, previous=None, meta=None):
                     (12, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 0, 255), 2, cv2.LINE_AA)
         return out, False, None
     m = sim.mouse
+    rec = getattr(sim, "recorder", None)
     job = {"raw": raw, "now": now, "scripted": False, "tips_given": False, "meta": meta,
-           "mouse": {"hand": m.get("hand"), "enabled": m.get("enabled"), "px": m.get("px")}}
+           "mouse": {"hand": m.get("hand"), "enabled": m.get("enabled"), "px": m.get("px")},
+           "record": bool(rec is not None and getattr(rec, "active", False))}   # Sec H1: instantanea para el JSONL
     vis = worker.exchange(job)
     if vis is None:
         return (previous if previous is not None else raw).copy(), False, None

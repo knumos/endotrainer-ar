@@ -185,9 +185,10 @@ def _technical(k, v):
     return True
 
 
-def frame_record(i, t_cap, tracker=None, grasp=None, aruco=None, stages=None, events=None, hu=None):
-    """Registro JSONL de un frame procesado: SOLO campos tecnicos."""
-    r = {"i": i, "t": None if t_cap is None else round(float(t_cap), 4)}
+def frame_snapshot(tracker=None, grasp=None, aruco=None):
+    """Campos de tracking de frame_record (blobs, apertura, mordazas, held, pinza, holding, aruco) tomados AHORA.
+    1.5 (Sec H1): con VisionWorker se toman dentro de vision_stage para que el registro sea del mismo frame que su indice."""
+    r = {}
     if tracker is not None:
         r["blobs"] = {k: [[round(p[0], 1), round(p[1], 1), round(a, 1)] for a, p, _b in (bl or [])]
                       for k, bl in (getattr(tracker, "blobs", {}) or {}).items()}
@@ -199,6 +200,14 @@ def frame_record(i, t_cap, tracker=None, grasp=None, aruco=None, stages=None, ev
         r["holding"] = {k: bool(v) for k, v in getattr(grasp, "holding", {}).items()}
     if aruco is not None:
         r["aruco"] = int(aruco)
+    return r
+
+
+def frame_record(i, t_cap, tracker=None, grasp=None, aruco=None, stages=None, events=None, hu=None, snapshot=None):
+    """Registro JSONL de un frame procesado: SOLO campos tecnicos. snapshot (de frame_snapshot) sustituye a
+    tracker/grasp/aruco vivos (1.5, Sec H1)."""
+    r = {"i": i, "t": None if t_cap is None else round(float(t_cap), 4)}
+    r.update(frame_snapshot(tracker, grasp, aruco) if snapshot is None else snapshot)
     if stages:
         r["ms"] = {k: round(float(v), 2) for k, v in stages.items()}
     if events:

@@ -541,6 +541,7 @@ class Sim3D:
         self.stage_ms = {}; self._mark = None          # tiempos por etapa (ms) del frame 3D, para el informe
         import threading
         self.vision_lock = threading.RLock(); self._vmark = None; self._closing = {}   # 1.5: VisionWorker
+        self.lock_skips = {}; self._notice = None; self._vis_record = None; self._vnames = []   # 1.5: Sec H1/H2
         self.show_gl = False                            # tecla g: panel de pasadas GL (opcion D, F0)
         # oclusion de la pinza REAL (feat/oclusion-pinza): config.yaml oclusion_pinza; tecla x la alterna en vivo
         from .oclusion import occ_cfg
@@ -850,6 +851,11 @@ class Sim3D:
             vis["entry_px"] = self.shaft.update(raw, real)
             vis["real_hands"] = set(real)             # 1.3.36: pinzas reales de este frame (oclusor)
         self._vstage("eje_vastago")
+        if job.get("record"):              # Sec H1: campos de frame_record de ESTE frame (no del tracker vivo de N+1)
+            from endotrainer.core.recorder import frame_snapshot
+            vis["record"] = frame_snapshot(self.tracker, self.grasp, None if self.mode == "virtual" else getattr(self.reg, "n_seen", None))
+            vis["record_ms"] = {k: self.stage_ms[k][-1] for k in self._vnames if len(self.stage_ms.get(k, ()))}
+        self._vnames = []
         return vis
 
     def _vstage(self, name):
@@ -857,7 +863,29 @@ class Sim3D:
         now = time.perf_counter()
         if self._vmark is not None:
             self.stage_ms.setdefault(name, deque(maxlen=600)).append((now - self._vmark) * 1000)
+            self._vnames.append(name)
         self._vmark = now
+
+    # ---------------------------------------------- 1.5 (Sec H2): el hilo principal nunca se bloquea con vision_lock
+    def try_vision_lock(self, what, timeout=None):
+        """acquire(timeout) de vision_lock. Si un job de vision lo retiene mas de VISION_LOCK_TIMEOUT_S, devuelve False,
+        cuenta el salto en lock_skips[what] y deja un aviso breve en el HUD (el llamador omite ese paso)."""
+        if self.vision_lock.acquire(timeout=VISION_LOCK_TIMEOUT_S if timeout is None else timeout):
+            return True
+        self.lock_skips[what] = self.lock_skips.get(what, 0) + 1
+        self._notice = (f"VISION OCUPADA: {what} omitido", time.perf_counter() + 2.0)
+        print(f"[aviso] vision_lock ocupado: {what} omitido")
+        return False
+
+    def draw_notice(self, img):
+        """Aviso breve (2 s) de un paso omitido por vision_lock ocupado. Devuelve img (copia solo si hay aviso)."""
+        n = self._notice
+        if n is None or time.perf_counter() > n[1]:
+            self._notice = None
+            return img
+        img = img.copy()
+        cv2.putText(img, n[0], (12, 56), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 0, 255), 2, cv2.LINE_AA)
+        return img
 
     def frame_from_vision(self, vis, tips_px=None, jaws=None, cautery=None, tips_3d=None, t0=None):
         """Fisica + render + HUD del frame cuya vision es vis (hilo principal: GL y Taichi viven aqui)."""
@@ -873,6 +901,7 @@ class Sim3D:
         if vis["collar"] is not None:
             self._collar = vis["collar"]
         self._closing = vis.get("closing") or {}
+        self._vis_record = (vis["record"], vis.get("record_ms") or {}) if "record" in vis else None   # Sec H1
         self._entry_px = vis["entry_px"]
         if not tips_px:
             for k in vis["tracked"]:
@@ -964,12 +993,17 @@ class Sim3D:
         self._stage("render")
         for k_, v_ in self.renderer.last_timings.items():   # solo con --gl-timers (vacio si off)
             self.stage_ms.setdefault(k_, deque(maxlen=600)).append(v_)
-        with self.vision_lock:                 # 1.5: el HUD lee tracker/grasp/registrador (los escribe vision_stage)
-            self._hud(out, tools)
-            if self.show_gl:
-                self.gl_panel(out)
-            if self.debug and self.tracker is not None:
-                self.debug_overlay(out, raw)
+        if self.try_vision_lock("HUD"):        # 1.5: el HUD lee tracker/grasp/registrador (los escribe vision_stage)
+            try:
+                self._hud(out, tools)
+                if self.show_gl:
+                    self.gl_panel(out)
+                if self.debug and self.tracker is not None:
+                    self.debug_overlay(out, raw)
+            finally:
+                self.vision_lock.release()
+        else:                                  # Sec H2: job de vision atascado -> sin HUD este frame, nunca bloquear
+            cv2.putText(out, "HUD OMITIDO: VISION OCUPADA", (12, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 0, 255), 2, cv2.LINE_AA)
         self._stage("hud")
         self.frame_ms.append((time.perf_counter() - t0) * 1000)
         return out
@@ -1428,6 +1462,7 @@ class Sim3D:
             out["calidad_tracking"] = q
         if getattr(self, "vision_worker", None) is not None:      # 1.5: hilo de vision (enviados/devueltos/ms)
             out["vision_worker"] = self.vision_worker.info()
+            out["vision_worker"]["lock_omitidos"] = dict(self.lock_skips)      # Sec H2
         return out
 
 
@@ -1803,6 +1838,7 @@ def depth_point(o, d, dist, surf, snap_m=0.004):
 
 
 # ---------------------------------------------------------------------- bucle en vivo
+VISION_LOCK_TIMEOUT_S = 0.25   # 1.5 (Sec H2): espera maxima del hilo principal por vision_lock (HUD, grabacion, r, j)
 def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_name=None, calib_path=None, virtual=False, procedure="pelvis", alumno=""):
     from endotrainer.core.camera import Camera, ScoringClock
     cc = local_cfg.get("camera", {})
@@ -1885,18 +1921,63 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
     worker = VisionWorker(sim.vision_stage).start() if vision_worker_on(local_cfg) else None
     sim.vision_worker = worker
     print(f"    Visión: {'hilo dedicado (VisionWorker)' if worker else 'secuencial'} (tracking.vision_worker)")
+    ok = False; res = (None, None)
     try:
         _run_live_loop(sim, cam, clock, rec, worker, rd_csv, rd_fh if rd_csv is not None else None, m, frame_record, private_png)
-    finally:
-        if worker is not None and not worker.stop(2.0):
-            print("[aviso] el hilo de vision no termino en 2 s (daemon: no bloquea la salida)")
-    out = sim._last_out
-    cam.on_frame = None; rec.stop()
-    if rd_csv is not None:
-        rd_csv.close(); print("CSV de pasadas:", rd_csv.path)
-    summ = save_report(sim); cam.release()
-    sim.close()                           # al repetir/siguiente (main3d) se crea otro Sim3D: libera el contexto GL anterior
+        ok = True
+    finally:                    # Sec H3: el cierre completo corre SIEMPRE (tambien con VisionWorkerError u otra excepcion)
+        try:
+            res = _live_teardown(sim, cam, rec, worker, rd_csv, raise_errors=ok)
+        finally:
+            sim.close()         # libera el contexto GL (al repetir/siguiente main3d crea otro Sim3D)
+    out, summ = res
     return _summary_card(out, summ, procedure)
+
+
+def _live_teardown(sim, cam, rec, worker, rd_csv, raise_errors=True):
+    """Sec H3: para el hilo, cierra grabacion, CSV de pasadas, informe final y camara, en ese orden (el de v1.3.33).
+    Cada paso corre aunque falle otro. raise_errors=True (salida normal): re-lanza el primer error al final;
+    False (ya hay una excepcion en curso): solo avisa, para no taparla. Devuelve (ultimo out, resumen)."""
+    errs = []
+
+    def step(name, fn):
+        try:
+            return fn()
+        except Exception as e:  # noqa
+            print(f"[aviso] cierre ({name}) fallo: {e!r}"); errs.append(e)
+
+    done = True
+    if worker is not None:
+        done = bool(step("hilo de vision", lambda: worker.stop(2.0)))
+        if not done:
+            print("[aviso] el hilo de vision no termino en 2 s (daemon: no bloquea la salida)")
+    out = getattr(sim, "_last_out", None)
+
+    def stop_rec():
+        cam.on_frame = None; rec.stop()
+    step("grabacion", stop_rec)
+    if rd_csv is not None:
+        def close_csv():
+            rd_csv.close(); print("CSV de pasadas:", rd_csv.path)
+        step("csv", close_csv)
+    summ = step("informe", lambda: _final_report(sim, done))
+    step("camara", cam.release)
+    if errs and raise_errors:
+        raise errs[0]
+    return out, summ
+
+
+def _final_report(sim, worker_done):
+    """Sec H3: informe final solo si el hilo de vision termino; si no, bajo vision_lock con timeout; si tampoco se
+    consigue el lock (job atascado escribiendo el tracker), informe marcado incompleto sin leer el estado de vision."""
+    if worker_done:
+        return save_report(sim)
+    if sim.try_vision_lock("informe final", timeout=2.0):
+        try:
+            return save_report(sim)
+        finally:
+            sim.vision_lock.release()
+    return save_report(sim, incomplete="hilo de vision atascado: estado de tracking no leido")
 
 
 def _run_live_loop(sim, cam, clock, rec, worker, rd_csv, rd_fh, m, frame_record, private_png):
@@ -1917,18 +1998,12 @@ def _run_live_loop(sim, cam, clock, rec, worker, rd_csv, rd_fh, m, frame_record,
         sim._last_out = out
         if rec.active:
             if scored:
-                evs = getattr(sim.tissue, "events", None) or []
-                ev_n = 0 if len(evs) < ev_n else ev_n
-                fi, ft = meta if meta is not None else (None, None)
-                with sim.vision_lock:
-                    rec.log_frame(frame_record(fi, rec.rel_time(ft), sim.tracker, sim.grasp,
-                                               None if sim.mode == "virtual" else getattr(sim.reg, "n_seen", None),
-                                               {k_: v_[-1] for k_, v_ in sim.stage_ms.items() if len(v_)}, evs[ev_n:]))
-                ev_n = len(evs)
+                ev_n = _log_rec_frame(sim, rec, meta, ev_n, worker is not None, frame_record)
                 rec.submit_overlay(out)
             shown = rec.draw_rec(out.copy())
         else:
             shown = out
+        shown = sim.draw_notice(shown)          # Sec H2: aviso de paso omitido (sin aviso: el mismo objeto)
         q2 = time.perf_counter()
         cv2.imshow(WINDOW, shown); k = cv2.waitKeyEx(1)
         sim.loop_ms["camara_lectura"].append((q1 - q0) * 1000); sim.loop_ms["frame_3d"].append((q2 - q1) * 1000)
@@ -1965,17 +2040,59 @@ def _run_live_loop(sim, cam, clock, rec, worker, rd_csv, rd_fh, m, frame_record,
         elif kc in (ord('n'), ord('p')): sim.step_hint(+1)       # n oficial; p alias (versiones <= 1.3.32)
         elif kc == ord('b'): sim.step_hint(-1)
         elif kc == ord('r'):
-            with sim.vision_lock:          # 1.5: el hilo de vision no escribe tracker/grasp/tq mientras se reinicia
-                if getattr(sim.tissue, "t", 0) > 10: save_report(sim)      # cada intento queda en progreso.csv
-                sim.tissue.reset(); ev_n = 0; sim.t_start = None; sim.hint_i = 0; sim._t_frame_last = None
-                sim.port_hits = 0; sim.port_conflict_s = 0.0; sim._port_in = False; sim._port_last_hit = -1e9; sim.port_min_mm = None
-                sim.frame_ms.clear(); sim.render_ms.clear(); sim._track_frames = 0; sim._track_hits = {}; sim.stage_ms.clear(); sim._mouse_frames = 0; sim._jaw_diag = {}; sim.tq.reset()
-                if sim.grasp is not None: sim.grasp.reset()
+            if _key_reset(sim): ev_n = 0
         elif kc == ord('s'):
             p = os.path.join("screenshots", datetime.now().strftime("py3d_%Y%m%d_%H%M%S_%f.png")); private_png(p, out); print("Captura:", p)
         elif kc == ord('j'):
-            with sim.vision_lock:
-                save_report(sim)
+            _key_report(sim)
+
+
+def _log_rec_frame(sim, rec, meta, ev_n, threaded, frame_record):
+    """Una linea JSONL del frame puntuado. Sec H1: con hilo, tracker/grasp/aruco y ms de vision salen de la
+    instantanea tomada en vision_stage para ESE frame (sim._vis_record), no del estado vivo (ya del frame siguiente).
+    Sec H2: si vision_lock no se consigue a tiempo, se omite la linea (los eventos pasan a la siguiente)."""
+    evs = getattr(sim.tissue, "events", None) or []
+    ev_n = 0 if len(evs) < ev_n else ev_n
+    fi, ft = meta if meta is not None else (None, None)
+    snap = sim._vis_record if threaded else None
+    if not sim.try_vision_lock("registro de grabacion"):
+        return ev_n
+    try:
+        stages = {k_: v_[-1] for k_, v_ in sim.stage_ms.items() if len(v_)}
+        if snap is not None:
+            stages.update(snap[1])
+        rec.log_frame(frame_record(fi, rec.rel_time(ft), sim.tracker, sim.grasp,
+                                   None if sim.mode == "virtual" else getattr(sim.reg, "n_seen", None),
+                                   stages, evs[ev_n:], snapshot=None if snap is None else snap[0]))
+    finally:
+        sim.vision_lock.release()
+    return len(evs)
+
+
+def _key_reset(sim):
+    """Tecla r (nuevo intento). Bajo vision_lock con timeout (Sec H2): el hilo de vision no escribe tracker/grasp/tq
+    mientras se reinicia; si esta atascado, se omite con aviso en el HUD. Devuelve True si se reinicio."""
+    if not sim.try_vision_lock("tecla r"):
+        return False
+    try:
+        if getattr(sim.tissue, "t", 0) > 10: save_report(sim)      # cada intento queda en progreso.csv
+        sim.tissue.reset(); sim.t_start = None; sim.hint_i = 0; sim._t_frame_last = None
+        sim.port_hits = 0; sim.port_conflict_s = 0.0; sim._port_in = False; sim._port_last_hit = -1e9; sim.port_min_mm = None
+        sim.frame_ms.clear(); sim.render_ms.clear(); sim._track_frames = 0; sim._track_hits = {}; sim.stage_ms.clear(); sim._mouse_frames = 0; sim._jaw_diag = {}; sim.tq.reset()
+        if sim.grasp is not None: sim.grasp.reset()
+    finally:
+        sim.vision_lock.release()
+    return True
+
+
+def _key_report(sim):
+    """Tecla j (informe). Bajo vision_lock con timeout (Sec H2)."""
+    if not sim.try_vision_lock("tecla j"):
+        return None
+    try:
+        return save_report(sim)
+    finally:
+        sim.vision_lock.release()
 
 
 def _summary_card(out, summ, procedure):
@@ -2000,12 +2117,22 @@ def _summary_card(out, summ, procedure):
     return action
 
 
-def save_report(sim, out_dir=None):
+def save_report(sim, out_dir=None, incomplete=None):
     """JSON completo + fila en <sessions_dir>/progreso.csv. Devuelve el resumen pedagogico (o None si falla).
-    Sin out_dir usa la misma carpeta que la grabacion (sim.sessions_dir, de recorder.sessions_dir(config))."""
+    Sin out_dir usa la misma carpeta que la grabacion (sim.sessions_dir, de recorder.sessions_dir(config)).
+    incomplete="motivo" (Sec H3): JSON minimo marcado incompleto, sin leer tracker/grasp/registrador ni fila en progreso.csv."""
     from endotrainer.core.storage import private_dir, private_open
     out_dir = out_dir or getattr(sim, "sessions_dir", None) or "sessions"
     private_dir(out_dir)
+    if incomplete:
+        rep = {"version": __version__, "fecha": datetime.now().strftime("%Y-%m-%d %H:%M"), "incompleto": True,
+               "motivo": str(incomplete), "procedimiento": getattr(sim, "procedure", None),
+               "_nota": "Informe incompleto: no se leyo el estado de tracking (hilo de vision sin terminar)."}
+        p = os.path.join(out_dir, datetime.now().strftime("sesion3d_%Y%m%d_%H%M%S_%f_incompleto.json"))
+        with private_open(p) as f:
+            json.dump(rep, f, indent=1, ensure_ascii=False, default=float)
+        print("Informe INCOMPLETO:", p)
+        return None
     rep = sim.report()
     if getattr(sim, "recorder", None) is not None and sim.recorder.enabled:
         rep["grabacion"] = sim.recorder.report()
