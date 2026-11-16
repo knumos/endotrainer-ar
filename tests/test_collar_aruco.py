@@ -134,7 +134,7 @@ class CollarReliability(unittest.TestCase):
     def test_defaults_off(self):
         config = yaml.safe_load((Path(__file__).resolve().parents[1] / "config.yaml.example").read_text(encoding="utf-8"))
         self.assertFalse(config["tracking"]["collar"]["enabled"])
-        self.assertFalse(config["tracking"]["depth"]["enabled"])
+        self.assertTrue(config["tracking"]["depth"]["enabled"])     # rama oclusion: profundidad ON por defecto
 
 
 try:
