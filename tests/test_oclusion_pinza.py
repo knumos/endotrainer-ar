@@ -69,20 +69,38 @@ class JawCalibration(unittest.TestCase):
         r = g.calibrate({"derecha": 0.2, "izquierda": 0.01}, {"derecha": 0.05, "izquierda": 0.2})
         self.assertIn("izquierda", r); self.assertNotIn("derecha", r)
 
+    def test_live_defaults(self):
+        from endotrainer.sim3d.app3d import live_jaw_defaults
+        t, g, n = live_jaw_defaults({}, None)
+        self.assertTrue(t["jaw_robust"]); self.assertTrue(t["jaw_scale_norm"]); self.assertIsNone(g); self.assertEqual(len(n), 2)
+        t, g, n = live_jaw_defaults({"jaw_robust": False, "jaw_scale_norm": False}, {"close_threshold": 0.03, "open_threshold": 0.05})
+        self.assertFalse(t["jaw_robust"]); self.assertEqual(g["close_threshold"], 0.03); self.assertEqual(n, [])
+        t, g, n = live_jaw_defaults({}, {"close_threshold": 0.03, "open_threshold": 0.05, "banner_s": 2})
+        self.assertEqual(g, {"banner_s": 2}); self.assertTrue(any("tecla c" in x for x in n))   # px viejos con scale_norm
+
     @unittest.skipUnless(HAVE_TAICHI and HAVE_GL, "taichi/moderngl no instalados")
-    def test_key_c_flow(self):
+    def test_key_c_flow_and_hud(self):
         from endotrainer.sim3d import app3d
         from endotrainer.tracking.color_marker import DEFAULT_MARKERS
         sim = app3d.Sim3D(320, 180, "test", "cpu", verbose=False, procedure="hemicolectomia_izq")
         try:
+            self.assertTrue(sim.depth_cfg["enabled"])                      # profundidad ON por defecto
             sim.setup_tracking({k: dict(v) for k, v in DEFAULT_MARKERS.items()}, {}, None)
-            self.assertIn("cierra", sim.jaw_calibration_step())
+            self.assertFalse(sim.jaw_calibrated())
+            self.assertEqual(sim.jaw_calibration_step(), "1/2")
             sim._openings = {"derecha": 0.01, "izquierda": 0.3}
-            self.assertIn("abre", sim.jaw_calibration_step())
+            L = " ".join(sim.jaw_cal_lines())
+            self.assertIn("(1/2)", L); self.assertIn("CIERRA", L); self.assertIn("cancelar", L); self.assertIn("DER", L)
+            self.assertEqual(sim.jaw_calibration_step(), "2/2")
+            self.assertIn("ABRE", " ".join(sim.jaw_cal_lines())); self.assertIn("(2/2)", " ".join(sim.jaw_cal_lines()))
             sim._openings = {"derecha": 0.2, "izquierda": 0.02}
             msg = sim.jaw_calibration_step()
-            self.assertIn("derecha", sim.grasp.thr); self.assertIn("AVISO", msg); self.assertIn("izquierda", msg)
-            self.assertIsNone(sim.jaw_cal)
+            self.assertIn("derecha", sim.grasp.thr); self.assertIn("INVERTIDA", msg); self.assertIn("cara VISIBLE", msg)
+            self.assertIn("DER OK", msg); self.assertIsNone(sim.jaw_cal); self.assertTrue(sim.jaw_calibrated())
+            self.assertEqual(sim.jaw_cal_result["invertidas"], ["izquierda"])
+            sim.jaw_calibration_step(); self.assertIn("CANCELADA", sim.jaw_calibration_cancel()); self.assertIsNone(sim.jaw_cal)
+            sim.jaw_calibration_step(); sim._openings = {"derecha": None, "izquierda": None}
+            self.assertIn("No veo", sim.jaw_calibration_step()); self.assertEqual(sim.jaw_cal, "closed")
         finally:
             sim.renderer.release()
 

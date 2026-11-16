@@ -78,9 +78,10 @@ class DepthGraspRegression(unittest.TestCase):
             now += 1 / 30; sim.frame(img, now)
         return sim
 
-    def test_default_config_depth_off(self):
+    def test_default_config_depth_on(self):
+        # feat/oclusion-pinza: profundidad ON por defecto (antes off desde 1.3.20); el agarre sigue funcionando
         sim = self._run(None)
-        self.assertFalse(sim.depth_cfg["enabled"])
+        self.assertTrue(sim.depth_cfg["enabled"])
         self.assertGreaterEqual(sim.tissue.grasps, 1)
 
     def test_depth_on_closing_still_grasps(self):
