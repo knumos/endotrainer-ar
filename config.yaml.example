@@ -73,6 +73,10 @@ tracking:
   markers:              # HSV OpenCV (H 0-179). Calibra en vivo con k + clic sobre el marcador
     izquierda: {lower: [80, 120, 80], upper: [100, 255, 255], label: "Izq.", color: mano_izq}   # cian
     derecha: {lower: [45, 120, 80], upper: [75, 255, 255], label: "Der.", color: mano_der}     # verde
+oclusion_pinza:          # 3D (rama feat/oclusion-pinza, APROXIMADO): la pinza REAL se ve delante del tejido virtual
+  enabled: true          # tecla x lo alterna en vivo; false = compuesto de 1.3.35 (pinza virtual siempre delante)
+  # radio_mm: 2.5        # radio del vastago real; dilatacion: 1.5 (margen por error de pose); borde: 0.35 (suavizado)
+  # mordaza_abierta_mm: 6 · mordaza_cerrada_mm: 3.5 · punta_extra_mm: 5 · sin_eje_mm: 25 · banda_mm: 2 · max_dentro_mm: 25
 aruco:                  # 3D, hoja del suelo (IDs 0-3)
   min_markers: 3        # 1.3.22: con menos marcadores vistos se conserva la ultima pose buena (2 = como 1.3.21)
 mouse:

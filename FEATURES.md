@@ -38,3 +38,14 @@
 - TAMIS: pared rectal (2,5 mm) + grasa perirrectal; lesion; marcado del margen de 1 cm, anillo de espesor completo (16 sectores), margen profundo, "pieza liberada".
 - Uniportal: sleeve bronquial (Ø 15 mm, pared 1,5 mm), 6 puntos desde la union membranosa-cartilaginosa, choque de ejes en el puerto.
 - Colon: anastomosis termino-terminal de colon. Nudo de cirujano en todas las anastomosis.
+
+
+## Rama feat/oclusion-pinza (sobre 1.3.35, sin publicar)
+- **Pinza real delante del tejido (oclusión):** antes la cámara era solo el fondo y el tejido virtual tapaba siempre a la
+  pinza real. Ahora, por cada pinza real seguida, un oclusor invisible (vástago hacia la entrada real + cápsula de
+  mordazas, dilatado) se dibuja en un FBO propio; en el postproceso, donde el oclusor está delante de la escena se ven
+  los píxeles de la cámara (la pinza real), con borde y contacto suaves. Con tracking.depth y la punta estimada DENTRO del
+  tejido, el tejido la tapa. La pinza virtual de esas manos no se dibuja (su sombra sí). Tecla **x** / `oclusion_pinza`.
+  Sin pinza seguida (pose perdida, ratón, guion): compuesto de 1.3.35. Informe: `tracking.oclusion_pinza`.
+- **Mordazas:** calibración cerrada/abierta en el 3D (tecla **c**, dos pasos); aviso si la apertura "cerrada" sale mayor
+  que la "abierta" (cintas mal colocadas o pasos invertidos); umbrales `grasp` al revés en config.yaml se ordenan con aviso.

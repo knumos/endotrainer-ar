@@ -14,6 +14,13 @@ class GraspMonitor:
     def __init__(self, cfg):
         self.cfg = dict(cfg)
         self.thr = {}          # mano -> (cierre, apertura) tras calibrar
+        self.avisos = []
+        c_, o_ = float(self.cfg["close_threshold"]), float(self.cfg["open_threshold"])
+        if c_ >= o_:           # umbrales al reves (copiados invertidos a config.yaml): la pinza leeria ABIERTA/CERRADA al reves
+            self.cfg["close_threshold"], self.cfg["open_threshold"] = min(c_, o_), max(c_, o_)
+            if c_ == o_:
+                self.cfg["open_threshold"] = c_ * 1.5 + 1e-6
+            self.avisos.append(f"grasp: close_threshold ({c_}) >= open_threshold ({o_}); se usan ordenados")
         self.debounce = max(0.0, float(self.cfg.get("close_debounce_s", DEBOUNCE_S)))
         self.hold_s = min(OCCLUSION_HOLD_S, max(0.0, float(self.cfg.get("occlusion_hold_s", OCCLUSION_HOLD_S))))
         self.reset()
@@ -27,6 +34,12 @@ class GraspMonitor:
 
     def thresholds(self, hand):
         return self.thr.get(hand, (self.cfg["close_threshold"], self.cfg["open_threshold"]))
+
+    def inverted_hands(self, closed, opened):
+        """Manos cuya apertura con la pinza CERRADA supera a la ABIERTA en >= calib_min_span (calibracion invertida:
+        cintas mal colocadas o pasos al reves). calibrate() las descarta; esto solo lo detecta para avisar."""
+        span = float(self.cfg.get("calib_min_span", 0.0))
+        return sorted(h for h, c in closed.items() if c is not None and opened.get(h) is not None and c - opened[h] >= span)
 
     def calibrate(self, closed, opened):
         """closed/opened: {mano: apertura}. Devuelve {mano: (cierre, apertura)} o lanza ValueError."""

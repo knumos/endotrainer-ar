@@ -537,6 +537,12 @@ class Sim3D:
         self.tq = TrackingQuality()   # 1.3.26: calidad del tracking (solo informe)
         self.stage_ms = {}; self._mark = None          # tiempos por etapa (ms) del frame 3D, para el informe
         self.show_gl = False                            # tecla g: panel de pasadas GL (opcion D, F0)
+        # oclusion de la pinza REAL (feat/oclusion-pinza): config.yaml oclusion_pinza; tecla x la alterna en vivo
+        from .oclusion import occ_cfg
+        self.renderer.occ_cfg = occ_cfg((local_cfg or {}).get("oclusion_pinza"))
+        self._real_hands = set(); self._occ_pos = {}
+        self.occ_stats = {"frames": 0, "frames_con_oclusor": 0, "por_mano": {}, "sin_eje": {}, "dentro_tejido": {}, "alternada": 0}
+        self.jaw_cal = None; self.jaw_cal_closed = {}; self.jaw_cal_msg = None; self._openings = {}
 
     def setup_tracking(self, markers, tracking_cfg=None, grasp_cfg=None):
         from endotrainer.tracking.color_marker import ColorMarkerTracker, tracker_kwargs
@@ -554,6 +560,8 @@ class Sim3D:
                                           one_euro=t.get("one_euro"), **tracker_kwargs(t))
         # base compartida -> umbrales adimensionales si jaw_scale_norm -> config local de la maquina (mismo merge que la app 2D)
         self.grasp = GraspMonitor({**norm_grasp_cfg(shared.data()["grasp"], t), **(grasp_cfg or {})})
+        for w_ in getattr(self.grasp, "avisos", []):
+            print("[aviso pinza]", w_)
         self._last_px = {}
 
     # ---------------------------------------------------------------- pose
@@ -795,6 +803,7 @@ class Sim3D:
                 self._track_hits[k] = self._track_hits.get(k, 0) + (v is not None)
             self._color_sanity()
             openings = {k: (None if tips.get(k) is None else self.tracker.opening_units(self.tracker.opening.get(k), hu)) for k in tips}
+            self._openings = dict(openings)            # tecla c (calibracion de mordazas en 3D)
             held = self.tracker.held_hands() if hasattr(self.tracker, "held_hands") else None
             stale = self.tracker.stale_hands() if hasattr(self.tracker, "stale_hands") else None
             self.grasp.update(openings, tips, [], None, now, held=held, stale=stale)
@@ -819,8 +828,10 @@ class Sim3D:
         if self.tracker is not None and not scripted:
             real = {k: v for k, v in tips_px.items() if not (k == m["hand"] and mouse_overlay_active(m))}
             self._entry_px = self.shaft.update(raw, real)
+            self._real_hands = set(real)               # pinzas REALES de este frame (oclusor); raton y guion: no
         else:
-            self._entry_px = {}
+            self._entry_px = {}; self._real_hands = set()
+        self._occ_pos = {}
         self._stage("eje_vastago")
         tools = {}
         for hand, px in tips_px.items():
@@ -838,7 +849,12 @@ class Sim3D:
                 p = self.tissue.surface_point(o, d)
                 mouse_hand = hand == m["hand"] and mouse_overlay_active(m)
                 if self.depth_cfg["enabled"] and not scripted and not mouse_hand:
-                    p = depth_point(o, d, self._tip_depth(hand), p, self.depth_cfg["snap_mm"] / 1000.0)
+                    z_ = self._tip_depth(hand); surf_ = p
+                    p = depth_point(o, d, z_, surf_, self.depth_cfg["snap_mm"] / 1000.0)
+                    q_ = occ_inside_point(o, d, z_, surf_, self.depth_cfg["snap_mm"] / 1000.0,
+                                          self.renderer.occ_cfg["max_dentro_mm"] / 1000.0)
+                    if q_ is not None:                 # punta estimada DENTRO del tejido: solo para el oclusor
+                        self._occ_pos[hand] = q_
             if p is None:
                 continue
             if hand == m["hand"] and m["px"] is not None:
@@ -861,10 +877,23 @@ class Sim3D:
         self._stage("tejido_paso")
         r0 = time.perf_counter()
         draw_tools = []
+        occ_en = bool(self.renderer.occ_cfg.get("enabled", True)); self.occ_stats["frames"] += 1; n_occ = 0
         for hand, tl in tools.items():
             pos = tl["pos"] + (np.array([0, 0, self.c["grasp"]["lift_m"]]) if hand in self.tissue.grab else 0)
             ax, L = self._tool_geom(hand, pos, R, tv)
-            draw_tools.append({"pos": pos, "axis": ax, "len": L, "jaw": tl["jaw"], "cautery": tl["cautery"]})
+            dt_ = {"pos": pos, "axis": ax, "len": L, "jaw": tl["jaw"], "cautery": tl["cautery"]}
+            if occ_en and hand in self._real_hands:   # pinza real seguida: oclusor (pose perdida = sin oclusor, como 1.3.35)
+                dt_["occ"] = True; dt_["occ_eje"] = self.axis_src.get(hand) == "imagen"; n_occ += 1
+                st_ = self.occ_stats
+                st_["por_mano"][hand] = st_["por_mano"].get(hand, 0) + 1
+                if not dt_["occ_eje"]:
+                    st_["sin_eje"][hand] = st_["sin_eje"].get(hand, 0) + 1
+                if hand in self._occ_pos and hand not in self.tissue.grab:
+                    dt_["occ_pos"] = self._occ_pos[hand]
+                    st_["dentro_tejido"][hand] = st_["dentro_tejido"].get(hand, 0) + 1
+            draw_tools.append(dt_)
+        if n_occ:
+            self.occ_stats["frames_con_oclusor"] += 1
         out = self.renderer.render(raw, self.K, R, tv, now, draw_tools, self.opacity)
         if self.mirror:   # espejo: practicar el lado contralateral (la anatomia del JSON es la pared DERECHA)
             out = np.ascontiguousarray(out[:, ::-1])
@@ -1044,6 +1073,11 @@ class Sim3D:
             lines.append(f"{'PELIGRO' if worst[0] == 2 else 'Cerca'}: {worst[1]} a {worst[2] * 1000:.1f} mm")
         if getattr(self, "size_warning", None):
             lines.append("AVISO: " + self.size_warning)
+        if getattr(self, "jaw_cal_msg", None):
+            if self.jaw_cal is None and time.perf_counter() > getattr(self, "_jaw_msg_until", 0.0):
+                self.jaw_cal_msg = None
+            else:
+                lines.append(self.jaw_cal_msg)
         if self.mode != "virtual" and getattr(self.reg, "warning", None):
             lines.append("AVISO: " + self.reg.warning)
         mh = self.mode_hud()
@@ -1070,7 +1104,8 @@ class Sim3D:
                 lines.append("Ratón (cursor on): izq. cerrar · der. energía · rueda tracción · espacio pedal")
             lines += ["n/b paso · h ayuda · d diagnóstico · q salir y resumen",
                       "u cursor · v AR/virtual · [ ] óptica · , . horizonte · +/- avance",
-                      "o opacidad · m espejo · r reiniciar · j informe · s captura"]
+                      "o opacidad · m espejo · r reiniciar · j informe · s captura",
+                      "x pinza real delante (oclusión) · c calibrar mordazas (cerrada, abierta)"]
         elif not self.debug:
             lines.append("h = ayuda")
         hint = f"Paso {self.hint_i + 1}/{len(self.hints)}: {self.hints[self.hint_i]}   (n = siguiente · b = anterior)" if self.hints else None
@@ -1159,6 +1194,46 @@ class Sim3D:
                 **({"aviso_gpu": self.gl_aviso} if getattr(self, "gl_aviso", None) else {}),     # Optimus: GL fuera de la NVIDIA
                 "_nota": "Métricas de entrenamiento APROXIMADAS; no validadas clínicamente."}
 
+    def occ_report(self):
+        """Oclusion de la pinza real (feat/oclusion-pinza): config efectiva y frames con oclusor por mano."""
+        st = self.occ_stats; n = max(1, st["frames"])
+        return {"activado": bool(self.renderer.occ_cfg.get("enabled", True)), "cfg": dict(self.renderer.occ_cfg),
+                "frames": st["frames"], "frames_con_oclusor_pct": round(100.0 * st["frames_con_oclusor"] / n, 1),
+                "por_mano": dict(st["por_mano"]), "sin_eje_imagen": dict(st["sin_eje"]),
+                "punta_dentro_tejido": dict(st["dentro_tejido"]), "alternada_tecla_x": st["alternada"],
+                "nota": "APROXIMADO: geometria estimada (punta por color, eje por imagen, profundidad por superficie)"}
+
+    def toggle_occlusion(self):
+        c = self.renderer.occ_cfg; c["enabled"] = not c.get("enabled", True); self.occ_stats["alternada"] += 1
+        print("[oclusion]", "pinza REAL delante del tejido (x = apagar)" if c["enabled"] else "apagada: compuesto de 1.3.35 (pinza virtual)")
+        return c["enabled"]
+
+    def jaw_calibration_step(self):
+        """Tecla c (3D): 1) pinzas CERRADAS -> c, 2) pinzas ABIERTAS del todo -> c. Umbrales por mano para ESTA sesion
+        (antes solo existia en la app 2D, tecla j). Si la apertura 'cerrada' sale MAYOR que la 'abierta' no se aplica y
+        se avisa: cintas mal colocadas (p.ej. en la cara externa del vastago) o pasos invertidos."""
+        if self.grasp is None:
+            self.jaw_cal_msg = "PINZA: sin tracking de color"; return self.jaw_cal_msg
+        if self.jaw_cal is None:
+            self.jaw_cal, self.jaw_cal_msg = "closed", "PINZA: cierra ambas pinzas y pulsa c"
+        elif self.jaw_cal == "closed":
+            self.jaw_cal_closed = dict(self._openings)
+            self.jaw_cal, self.jaw_cal_msg = "open", "PINZA: abre ambas pinzas del todo y pulsa c"
+        else:
+            self.jaw_cal = None
+            inv = self.grasp.inverted_hands(self.jaw_cal_closed, dict(self._openings))
+            try:
+                r = self.grasp.calibrate(self.jaw_cal_closed, dict(self._openings))
+                self.jaw_cal_msg = "Pinza calibrada: " + ", ".join(f"{k} {a:.3f}/{b:.3f}" for k, (a, b) in r.items())
+                print("[pinza]", r, "(copialo a config.yaml -> grasp)")
+            except ValueError as e:
+                self.jaw_cal_msg = str(e)
+            if inv:
+                self.jaw_cal_msg += " · AVISO: " + ", ".join(inv) + " abre MAS cerrada que abierta: revisa las cintas"
+            print("[pinza]", self.jaw_cal_msg)
+            self._jaw_msg_until = time.perf_counter() + 8.0     # el resultado se ve 8 s en el HUD
+        return self.jaw_cal_msg
+
     def tracking_report(self):
         """Diagnostico del montaje (1.3.20): camara real vs configurada, hoja ArUco, pinzas (GraspMonitor), HSV,
         profundidad y collar. Permite revisar a distancia una sesion con problemas de seguimiento."""
@@ -1177,6 +1252,7 @@ class Sim3D:
                               "frames_pose_retenida": getattr(reg, "held_frames", 0)},
                "eje_vastago": self.shaft.report(),
                "profundidad": dict(self.depth_cfg),
+               "oclusion_pinza": self.occ_report(),
                "collar": {"activado": self.collar is not None, "estado": {k: dict(v) for k, v in self.collar_status.items()}},
                "raton": {"activado": bool(self.mouse.get("enabled", True)), "mano": self.mouse.get("hand"),
                          "frames_controlando": self._mouse_frames},
@@ -1195,7 +1271,8 @@ class Sim3D:
             out["pinzas"] = {**self.grasp.report(), "umbrales": {k: [round(a, 4), round(b, 4)] for k, (a, b) in
                                                                    ((h, self.grasp.thresholds(h)) for h in (self.tracker.markers if self.tracker else {}))},
                              "mordazas_diag": self.jaw_report(),
-                             "mordazas_cfg": dict(getattr(self.tracker, "jaw", None) or {})}
+                             "mordazas_cfg": dict(getattr(self.tracker, "jaw", None) or {}),
+                             "avisos_umbrales": list(getattr(self.grasp, "avisos", []))}
         if self.tracker is not None:
             q = self.tq.report(self.stage_report())
             rob = getattr(self.tracker, "robust", None) or {}
@@ -1529,6 +1606,19 @@ def depth_from_area(area_px, f_px, marker_mm):
     return f_px * (marker_mm / 1000.0) / diam
 
 
+def occ_inside_point(o, d, dist, surf, snap_m=0.004, max_m=0.025):
+    """Solo para el oclusor: si la profundidad monocular pone la punta DETRAS de la superficie (mas alla de snap_m),
+    el punto real estimado (como mucho max_m bajo la superficie, por el error de la estimacion); si no, None.
+    depth_point la sigue pegando a la superficie para la fisica (sin cambios)."""
+    if dist is None or surf is None:
+        return None
+    o = np.asarray(o, float); d = np.asarray(d, float)
+    ds = float(np.dot(np.asarray(surf, float) - o, d))
+    if dist < ds + snap_m:
+        return None
+    return o + min(dist, ds + max_m) * d
+
+
 def depth_point(o, d, dist, surf, snap_m=0.004):
     """Punta en o + dist*d; si queda detras del tejido o a < snap_m de la superficie -> superficie (contacto).
     Sin distancia fiable -> superficie (comportamiento de 1.3.13)."""
@@ -1658,6 +1748,8 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
         elif kc == ord('-'): sim.scope.advance = max(-0.03, sim.scope.advance - 0.004)
         elif kc == ord('o'): sim.opacity = 0.75 if sim.opacity > 0.9 else 0.97
         elif kc == ord('m'): sim.mirror = not sim.mirror
+        elif kc == ord('x'): sim.toggle_occlusion()
+        elif kc == ord('c'): sim.jaw_calibration_step()
         elif kc in (ord('k'), ord('K')) and hasattr(sim.tissue, "tie_knot"):
             sim.tissue.tie_knot(sim.tissue.t, [2, 1, 1] if kc == ord('k') else [1, 1, 1])
         elif kc == ord('t'): m["hand"] = "derecha" if m["hand"] == "izquierda" else "izquierda"   # porta <-> pinza del hilo
