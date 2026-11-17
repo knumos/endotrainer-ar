@@ -40,12 +40,14 @@
 - Colon: anastomosis termino-terminal de colon. Nudo de cirujano en todas las anastomosis.
 
 
-## Rama feat/oclusion-pinza (sobre 1.3.35, sin publicar)
+## 1.3.36 (oclusión de la pinza real, sobre 1.3.35)
 - **Pinza real delante del tejido (oclusión):** antes la cámara era solo el fondo y el tejido virtual tapaba siempre a la
   pinza real. Ahora, por cada pinza real seguida, un oclusor invisible (vástago hacia la entrada real + cápsula de
   mordazas, dilatado) se dibuja en un FBO propio; en el postproceso, donde el oclusor está delante de la escena se ven
   los píxeles de la cámara (la pinza real), con borde y contacto suaves. Con tracking.depth y la punta estimada DENTRO del
   tejido, el tejido la tapa. La pinza virtual de esas manos no se dibuja (su sombra sí). Tecla **x** / `oclusion_pinza`.
   Sin pinza seguida (pose perdida, ratón, guion): compuesto de 1.3.35. Informe: `tracking.oclusion_pinza`.
-- **Mordazas:** calibración cerrada/abierta en el 3D (tecla **c**, dos pasos); aviso si la apertura "cerrada" sale mayor
+- **Mordazas:** calibración cerrada/abierta en el 3D (tecla **C**, dos pasos guiados en el HUD); aviso si la apertura "cerrada" sale mayor
   que la "abierta" (cintas mal colocadas o pasos invertidos); umbrales `grasp` al revés en config.yaml se ordenan con aviso.
+  `jaw_robust` y `jaw_scale_norm` ON por defecto en la sesión 3D en vivo.
+- **Profundidad ON por defecto** (migración a `config_version` 3).
