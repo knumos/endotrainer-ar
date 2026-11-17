@@ -9,7 +9,10 @@ import shutil
 import yaml
 
 EXAMPLE = "config.yaml.example"
-CONFIG_VERSION = 2
+CONFIG_VERSION = 3
+# 3 (rama feat/oclusion-pinza): tracking.depth pasa a ON por defecto. En configs < 3, "depth.enabled: false" era el valor
+# de FABRICA de la plantilla 1.3.20 (no una eleccion): se quita y queda el nuevo defecto (on). Para apagarla de verdad:
+# config_version: 3 + tracking.depth.enabled: false.
 
 
 def example_for(path):
@@ -34,7 +37,8 @@ def ensure_config(path="config.yaml"):
 
 
 def migrate(cfg):
-    """(cfg, avisos). Esquema < 2: se quitan tracking.depth.enabled y tracking.collar.enabled (=> off)."""
+    """(cfg, avisos). Esquema < 2: se quitan tracking.depth.enabled y tracking.collar.enabled (=> defecto: depth on,
+    collar off). Esquema 2: se quita depth.enabled: false (valor de fabrica) => on."""
     cfg = dict(cfg or {}); notes = []
     try:
         ver = int(cfg.get("config_version", 1))
@@ -43,6 +47,13 @@ def migrate(cfg):
     if ver >= CONFIG_VERSION:
         return cfg, notes
     t = cfg.get("tracking")
+    if ver >= 2:                               # esquema 2 -> 3: profundidad on por defecto (el false era de fabrica)
+        if isinstance(t, dict) and isinstance(t.get("depth"), dict) and "enabled" in t["depth"] and not t["depth"]["enabled"]:
+            cfg["tracking"] = t = dict(t)
+            t["depth"] = {k: v for k, v in t["depth"].items() if k != "enabled"}
+            notes.append("tracking.depth.enabled: false (valor de fabrica de config_version 2) -> ON (nuevo defecto); "
+                         f"para apagarla pon 'config_version: {CONFIG_VERSION}' y tracking.depth.enabled: false")
+        return cfg, notes
     if isinstance(t, dict):
         t = cfg["tracking"] = dict(t)
         for key in ("depth", "collar"):

@@ -22,7 +22,7 @@ class LocalConfig(unittest.TestCase):
             p = os.path.join(d, "config.yaml")
             self.assertTrue(ensure_config(p))
             cfg = load_config(p, verbose=False)
-            self.assertEqual(cfg["config_version"], 2); self.assertFalse(cfg["tracking"]["depth"]["enabled"])
+            self.assertEqual(cfg["config_version"], 3); self.assertTrue(cfg["tracking"]["depth"]["enabled"])
             Path(p).write_text("camera: {index: 2}\n", encoding="utf-8")
             self.assertFalse(ensure_config(p))
             self.assertEqual(yaml.safe_load(Path(p).read_text(encoding="utf-8")), {"camera": {"index": 2}})
@@ -40,6 +40,15 @@ class LocalConfig(unittest.TestCase):
     def test_new_config_respected(self):
         cfg, notes = migrate({"config_version": 2, "tracking": {"depth": {"enabled": True}}})
         self.assertTrue(cfg["tracking"]["depth"]["enabled"]); self.assertEqual(notes, [])
+        cfg, notes = migrate({"config_version": 3, "tracking": {"depth": {"enabled": False}}})
+        self.assertFalse(cfg["tracking"]["depth"]["enabled"]); self.assertEqual(notes, [])
+
+    def test_v2_factory_depth_off_becomes_default_on(self):
+        old = {"config_version": 2, "tracking": {"depth": {"enabled": False, "marker_mm": 9}, "collar": {"enabled": False}}}
+        cfg, notes = migrate(old)
+        self.assertNotIn("enabled", cfg["tracking"]["depth"]); self.assertEqual(cfg["tracking"]["depth"]["marker_mm"], 9)
+        self.assertEqual(cfg["tracking"]["collar"], {"enabled": False}); self.assertEqual(len(notes), 1)
+        self.assertFalse(old["tracking"]["depth"]["enabled"])
 
 
 if __name__ == "__main__":

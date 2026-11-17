@@ -353,6 +353,11 @@ class LapRenderer:
         self.vao_smoke = ctx.vertex_array(self.p_pts, [(self.b_smoke, "3f 1f", "pos", "age")])
         self.tool_vaos = []
         self._init_extra()
+        # oclusion de la pinza REAL (rama feat/oclusion-pinza): recursos perezosos, solo si alguna herramienta llega con
+        # occ=True (pinza real seguida). Sin ellas: ni un objeto GL nuevo ni cambio de shaders (imagen identica a 1.3.35).
+        from .oclusion import occ_cfg
+        self.occ_cfg = occ_cfg(cfg.get("oclusion_pinza"))
+        self.occ = None; self._occ_res = []; self.occ_last = {"oclusores": 0, "ocultas": 0}
 
     # ------------------------------------------------------------------ 1.3.34 (perf 1.1): mallas dinamicas
     # Instrumentos (vastago + mordazas) y extras (hilo, aguja) comparten UN juego de VBO y UN VAO reservados al crear
@@ -372,6 +377,63 @@ class LapRenderer:
         self.vao_extra_sm = None               # F4 (sombra_mapa): mismo pos/idx con el programa de profundidad
         self._extra_cap = (cv, ci); self._extra_ckey = self._extra_ikey = None
         self._extra_ranges = []; self._extra_key = None; self._extra_live = None; self.extra_grows = 0; self._frame_n = 0
+
+    def _init_occ(self):
+        """FBO del oclusor (alfa R8 + profundidad) a la resolucion de salida, programa y VBO/VAO crecientes."""
+        from .oclusion import VS_OCC, FS_OCC, post_with_occlusion
+        ctx, mgl = self.ctx, self.mgl
+        self.occ_a = ctx.texture((self.w, self.h), 1); self.occ_a.filter = (mgl.LINEAR, mgl.LINEAR)
+        self.occ_d = ctx.depth_texture((self.w, self.h))
+        self.occ_d.compare_func = ""           # se lee como sampler2D (valor), no como comparacion
+        self.occ_fbo = ctx.framebuffer([self.occ_a], self.occ_d)
+        self.p_occ = ctx.program(vertex_shader=VS_OCC, fragment_shader=FS_OCC)
+        self.p_post_occ = ctx.program(vertex_shader=VS_POST, fragment_shader=post_with_occlusion(FS_POST))
+        self.vao_post_occ = ctx.vertex_array(self.p_post_occ, [(self.b_quad, "2f", "p")])
+        self._occ_cap = (0, 0); self.b_occ_pos = self.b_occ_nrm = self.b_occ_idx = self.vao_occ = None
+        self._occ_res = [self.occ_a, self.occ_d, self.occ_fbo, self.p_occ, self.p_post_occ, self.vao_post_occ]
+        self.occ = True
+
+    def _occ_pass(self, tools, mvp, eye):
+        """Dibuja los oclusores de las pinzas reales en occ_fbo. Devuelve True si hay algo que mezclar en el post."""
+        from .oclusion import occluder_specs
+        specs = occluder_specs(tools, self.occ_cfg)
+        if not specs:
+            return False
+        if self.occ is None:
+            self._init_occ()
+        ctx, mgl = self.ctx, self.mgl
+        meshes = tubes_fast(specs)
+        V = np.concatenate([m[0] for m in meshes]); N = np.concatenate([m[1] for m in meshes])
+        base = np.cumsum([0] + [len(m[0]) for m in meshes[:-1]])
+        F = np.concatenate([np.asarray(m[2], np.int32).ravel() + np.int32(b) for m, b in zip(meshes, base)])
+        if len(V) > self._occ_cap[0] or len(F) > self._occ_cap[1]:
+            for b_ in (self.vao_occ, self.b_occ_pos, self.b_occ_nrm, self.b_occ_idx):
+                if b_ is not None:
+                    b_.release()
+            cv, ci = int(len(V) * 1.5) + 64, int(len(F) * 1.5) + 192
+            self.b_occ_pos = ctx.buffer(reserve=cv * 12, dynamic=True); self.b_occ_nrm = ctx.buffer(reserve=cv * 12, dynamic=True)
+            self.b_occ_idx = ctx.buffer(reserve=ci * 4, dynamic=True)
+            self.vao_occ = ctx.vertex_array(self.p_occ, [(self.b_occ_pos, "3f", "pos"), (self.b_occ_nrm, "3f", "nrm")],
+                                            self.b_occ_idx, skip_errors=True)
+            self._occ_cap = (cv, ci)
+        self.b_occ_pos.write(np.ascontiguousarray(V, np.float32).tobytes())
+        self.b_occ_nrm.write(np.ascontiguousarray(N, np.float32).tobytes())
+        self.b_occ_idx.write(np.ascontiguousarray(F, np.int32).tobytes())
+        self.occ_fbo.use(); ctx.viewport = (0, 0, self.w, self.h)
+        ctx.clear(0, 0, 0, 0, depth=1.0)
+        ctx.enable(mgl.DEPTH_TEST); ctx.disable(mgl.BLEND); ctx.depth_func = "<"
+        _u(self.p_occ, "mvp", mvp); _u(self.p_occ, "eye", eye); _u(self.p_occ, "borde", float(self.occ_cfg["borde"]))
+        self.vao_occ.render(vertices=len(F))
+        return True
+
+    def _release_occ(self):
+        for o in self._occ_res + [self.__dict__.get(k) for k in ("vao_occ", "b_occ_pos", "b_occ_nrm", "b_occ_idx")]:
+            if o is not None:
+                try:
+                    o.release()
+                except Exception:  # noqa
+                    pass
+        self._occ_res = []; self.occ = None; self.vao_occ = self.b_occ_pos = self.b_occ_nrm = self.b_occ_idx = None
 
     def _extra_upload(self, meshes):
         """Sube todas las mallas dinamicas (lista de (V, N, C, F)) concatenadas; devuelve [(primer_indice, n_indices)].
@@ -700,6 +762,12 @@ class LapRenderer:
         V = np.eye(4); V[:3, :3] = R; V[:3, 3] = np.ravel(tvec)
         mvp = (P @ V).astype("f4").T.copy()
         eye = (-R.T @ np.ravel(tvec)).astype("f4")
+        occ_on = bool(self.occ_cfg.get("enabled", True)) and any(tl.get("occ") for tl in tools)
+        if occ_on:                             # pinza REAL: oclusor (FBO propio) antes de la escena
+            with tm.pase("oclusion"):
+                occ_on = self._occ_pass(tools, mvp, eye)
+        hidden = {i for i, tl in enumerate(tools) if tl.get("occ")} if occ_on else set()
+        self.occ_last = {"oclusores": sum(1 for tl in tools if tl.get("occ")) if occ_on else 0, "ocultas": len(hidden)}
         self.fbo.use(); ctx.viewport = (0, 0, self.w, self.h)
         with tm.pase("bg"):
             ctx.clear(0, 0, 0, 1, depth=1.0)
@@ -786,7 +854,16 @@ class LapRenderer:
         with tm.cpu("cpu_mallas_instr"):
             rg = self._extra_upload(list(tool_meshes) + list(extra))
         n_ext = sum(c for _, c in rg[ntool:])
-        if not front and not tm.enabled:
+        if hidden:                             # oclusion: la pinza virtual de las manos reales no se dibuja (3 mallas
+            owner = [i for i, tl in enumerate(tools) for _ in range(3)]          # por herramienta: vastago + 2 mordazas)
+            with tm.pase("instrumentos"):
+                for j, (f0, c) in enumerate(rg[:ntool]):
+                    if j >= len(owner) or owner[j] not in hidden:
+                        self._extra_draw(f0, c, front)
+            if extra and n_ext:
+                with tm.pase("extras"):
+                    self._extra_draw(rg[ntool][0], n_ext, False)
+        elif not front and not tm.enabled:
             with tm.pase("instrumentos"):
                 self._extra_draw(0, sum(c for _, c in rg), False)
         else:
@@ -820,12 +897,16 @@ class LapRenderer:
         # post
         self.out.use(); ctx.disable(self.mgl.DEPTH_TEST)
         self.col_tex.use(0); self.dep_tex.use(1)
-        pp = self.p_post
+        pp = self.p_post_occ if occ_on else self.p_post
+        if occ_on:
+            self.cam_tex.use(2); self.occ_a.use(3); self.occ_d.use(4); self.dep_tex.use(5)
+            _u(pp, "cam", 2); _u(pp, "occ_a", 3); _u(pp, "occ_d", 4); _u(pp, "dep_sh", 5); _u(pp, "dim", float(dim))
+            _u(pp, "banda", float(self.occ_cfg["banda_mm"]) / 1000.0)
         _u(pp, "col", 0); _u(pp, "dep", 1); _u(pp, "res", (float(self.w), float(self.h))); _u(pp, "k1", self.rc["fisheye_k"])
         _u(pp, "vig", self.rc["vignette"]); _u(pp, "focus", self.rc["dof_focus_m"]); _u(pp, "dof", self.rc["dof_strength"])
         _u(pp, "znear", near); _u(pp, "zfar", far); _u(pp, "circle", self.rc.get("circle", 1.12) * self.w / self.h)
         with tm.pase("post"):
-            self.vao_post.render(self.mgl.TRIANGLE_STRIP)
+            (self.vao_post_occ if occ_on else self.vao_post).render(self.mgl.TRIANGLE_STRIP)
         if self._lectura_rapida:               # F0-d: RGBA (camino rapido de glReadPixels) en un buffer fijo + volteo y
             with tm.cpu("cpu_readback"):       # RGB->BGR con OpenCV (SIMD): mismos bytes que el camino de 1.3.29
                 self.out.read_into(self._rb_buf, components=4)
@@ -879,7 +960,7 @@ class LapRenderer:
                 except Exception:
                     pass
             setattr(self, nm, None)
-        self._release_sangrado(); self._release_detalle(); self._release_ao(); self._release_smap()
+        self._release_sangrado(); self._release_detalle(); self._release_ao(); self._release_smap(); self._release_occ()
         objects = [self.vao_t, self.b_idx, self.b_pos, self.b_nrm, self.b_col, self.b_bld,
                    self.vao_smoke, self.b_smoke, self.vao_bg, self.vao_post, self.b_quad,
                    self.fbo, self.out, self.out_rb, self.cam_tex, self.col_tex, self.dep_tex,

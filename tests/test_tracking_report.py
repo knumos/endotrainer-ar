@@ -26,7 +26,7 @@ class TrackingReport(unittest.TestCase):
         self.assertEqual(tr["deteccion_color_pct"]["izquierda"], 100.0)
         self.assertEqual(tr["deteccion_color_pct"]["derecha"], 0.0)
         self.assertIn("agarres_por_mano", tr["pinzas"]); self.assertIn("izquierda", tr["pinzas"]["umbrales"])
-        self.assertFalse(tr["profundidad"]["enabled"]); self.assertFalse(tr["collar"]["activado"])
+        self.assertTrue(tr["profundidad"]["enabled"]); self.assertFalse(tr["collar"]["activado"])   # profundidad ON por defecto (rama oclusion)
         for k in ("reproyeccion_px", "giro_deg", "aviso", "poses_rechazadas"):
             self.assertIn(k, tr["hoja_aruco"])
         summarize(rep)    # el resumen pedagogico no se rompe con la seccion nueva
