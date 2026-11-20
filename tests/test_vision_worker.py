@@ -84,7 +84,9 @@ class TestHilo(unittest.TestCase):
         self.assertLess(time.perf_counter() - t0, 1.5)
 
     def test_flag(self):
-        self.assertTrue(vision_worker_on({}))
+        self.assertFalse(vision_worker_on({}))                  # 1.3.38: OFF si falta la clave
+        self.assertFalse(vision_worker_on({"tracking": {}}))
+        self.assertTrue(vision_worker_on({"tracking": {"vision_worker": "on"}}))
         self.assertTrue(vision_worker_on({"tracking": {"vision_worker": True}}))
         self.assertFalse(vision_worker_on({"tracking": {"vision_worker": False}}))
         self.assertFalse(vision_worker_on({"tracking": {"vision_worker": "OFF"}}))

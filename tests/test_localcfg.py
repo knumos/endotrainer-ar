@@ -22,7 +22,7 @@ class LocalConfig(unittest.TestCase):
             p = os.path.join(d, "config.yaml")
             self.assertTrue(ensure_config(p))
             cfg = load_config(p, verbose=False)
-            self.assertEqual(cfg["config_version"], 3); self.assertTrue(cfg["tracking"]["depth"]["enabled"])
+            self.assertEqual(cfg["config_version"], 4); self.assertTrue(cfg["tracking"]["depth"]["enabled"])
             Path(p).write_text("camera: {index: 2}\n", encoding="utf-8")
             self.assertFalse(ensure_config(p))
             self.assertEqual(yaml.safe_load(Path(p).read_text(encoding="utf-8")), {"camera": {"index": 2}})

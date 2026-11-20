@@ -881,14 +881,21 @@ class Sim3D:
         self._vmark = now
 
     # ---------------------------------------------- 1.5 (Sec H2): el hilo principal nunca se bloquea con vision_lock
-    def try_vision_lock(self, what, timeout=None):
+    def try_vision_lock(self, what, timeout=None, pendiente=False):
         """acquire(timeout) de vision_lock. Si un job de vision lo retiene mas de VISION_LOCK_TIMEOUT_S, devuelve False,
-        cuenta el salto en lock_skips[what] y deja un aviso breve en el HUD (el llamador omite ese paso)."""
+        cuenta el salto en lock_skips[what] y deja un aviso breve en el HUD (el llamador omite ese paso).
+        pendiente=True (teclas r/j): el paso NO se pierde, se aplica en el siguiente frame -> el aviso dice «pendiente».
+        La linea de consola se limita (1.3.38): la primera vez siempre y despues como maximo una por segundo."""
         if self.vision_lock.acquire(timeout=VISION_LOCK_TIMEOUT_S if timeout is None else timeout):
             return True
         self.lock_skips[what] = self.lock_skips.get(what, 0) + 1
-        self._notice = (f"VISION OCUPADA: {what} omitido", time.perf_counter() + 2.0)
-        print(f"[aviso] vision_lock ocupado: {what} omitido")
+        estado = "pendiente" if pendiente else "omitido"
+        now = time.perf_counter()
+        self._notice = (f"VISION OCUPADA: {what} {estado}", now + 2.0)
+        last = getattr(self, "_lock_print_t", None)
+        if last is None or now - last >= 1.0:
+            self._lock_print_t = now
+            print(f"[aviso] vision_lock ocupado: {what} {estado}")
         return False
 
     def draw_notice(self, img):
@@ -1327,6 +1334,16 @@ class Sim3D:
                 "nota": "APROXIMADO: geometria estimada (punta por color, eje por imagen, profundidad por superficie)"}
 
     def toggle_occlusion(self):
+        """Tecla x. Bajo vision_lock con timeout (Sec 1.3.38): occ_stats/occ_cfg los lee el hilo de vision. Con el lock
+        ocupado no cambia nada (aviso en el HUD) y devuelve el estado actual."""
+        if not self.try_vision_lock("tecla x"):
+            return bool(self.renderer.occ_cfg.get("enabled", True))
+        try:
+            return self._toggle_occlusion()
+        finally:
+            self.vision_lock.release()
+
+    def _toggle_occlusion(self):
         c = self.renderer.occ_cfg; c["enabled"] = not c.get("enabled", True); self.occ_stats["alternada"] += 1
         print("[oclusion]", "pinza REAL delante del tejido (x = apagar)" if c["enabled"] else "apagada: compuesto de 1.3.35 (pinza virtual)")
         return c["enabled"]
@@ -1374,6 +1391,18 @@ class Sim3D:
         return self.jaw_cal_msg
 
     def jaw_calibration_step(self):
+        """Tecla c (3D). Bajo vision_lock con timeout (Sec 1.3.38): el hilo de vision escribe _openings/grasp. Con el lock
+        ocupado no avanza el paso: mensaje en el HUD («vuelve a presionar C») y se devuelve ese mensaje."""
+        if not self.try_vision_lock("tecla c"):
+            self.jaw_cal_msg = "Visión ocupada: vuelve a presionar C"
+            self._jaw_msg_until = time.perf_counter() + 3.0
+            return self.jaw_cal_msg
+        try:
+            return self._jaw_calibration_step()
+        finally:
+            self.vision_lock.release()
+
+    def _jaw_calibration_step(self):
         """Tecla c (3D), 2 pasos con instrucciones en el HUD: 1/2 pinzas CERRADAS -> c, 2/2 ABIERTAS del todo -> c.
         Umbrales por mano para ESTA sesion (y se imprimen para config.yaml). Una mano que no se ve no avanza el paso si
         ninguna se ve; si falta solo una, sigue con la otra y avisa. Cerrada > abierta = invertida: no se aplica."""
@@ -1809,17 +1838,22 @@ def depth_from_area(area_px, f_px, marker_mm):
 # adimensional por defecto. Sesion del 16 nov 2026 (apendicectomia, 3 informes): con dos cintas visibles la apertura
 # p10 era 0,06-0,08 (> umbral de apertura 0,06) -> casi nunca se leia CERRADA con 2 cintas (cerrada con cintas
 # separadas = ABIERTA), y 130-170 frames de "retencion agotada" forzaban CERRADA con una sola cinta (abierta = CERRADA).
-LIVE_JAW_DEFAULTS = {"jaw_robust": True, "jaw_scale_norm": True}
+# 1.3.38 (Phys, defaults conservadores): vuelven a OFF (en 1.3.36/1.3.37 eran ON en vivo). Para encenderlos:
+# config_version: 4 + tracking: {jaw_robust: true, jaw_scale_norm: true} (con scale_norm recalibra las mordazas con c).
+LIVE_JAW_DEFAULTS = {"jaw_robust": False, "jaw_scale_norm": False}
 
 
 def live_jaw_defaults(t, grasp=None):
-    """(tracking, grasp, notas) para la sesion en vivo: jaw_robust y jaw_scale_norm ON salvo que config.yaml los fije.
+    """(tracking, grasp, notas) para la sesion en vivo: jaw_robust y jaw_scale_norm segun LIVE_JAW_DEFAULTS (OFF desde
+    1.3.38) salvo que config.yaml los fije.
     Con scale_norm, umbrales grasp en unidades viejas (< 0,5: fraccion de media altura) no valen: se ignoran con aviso
     (hay que calibrar con c)."""
     t = dict(t or {}); notas = []
     for k, v in LIVE_JAW_DEFAULTS.items():
         if k not in t:
-            t[k] = v; notas.append(f"tracking.{k}: {str(v).lower()} (nuevo defecto 3D)")
+            t[k] = v
+            if v:
+                notas.append(f"tracking.{k}: true (defecto 3D)")
     g = dict(grasp or {})
     if t.get("jaw_scale_norm") and any(k in g and float(g[k]) < 0.5 for k in ("close_threshold", "open_threshold")):
         notas.append(f"grasp close/open_threshold {g.get('close_threshold')}/{g.get('open_threshold')} son de la apertura en px "
@@ -1867,7 +1901,7 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
     else:
         calib = None
     sim = Sim3D(w, h, preset, backend_name, local_cfg, calib, procedure=procedure)
-    from .menu import clean_alumno
+    from .textsafe import clean_alumno
     sim.alumno = clean_alumno(alumno)
 
     sim.cam = cam                    # informe: formato, backend y fps reales de captura
@@ -2089,7 +2123,11 @@ def _log_rec_frame(sim, rec, meta, ev_n, threaded, frame_record):
 def _reset_locked(sim):
     """Reinicio de un intento (tecla r). El llamador TIENE vision_lock. Cubre el review 1.3.36 (item 7): todo el estado de
     sesion (oclusion, tiempos de bucle, poses, areas, profundidad congelada, ultimas puntas, sangrado en GPU, metricas)."""
-    if getattr(sim.tissue, "t", 0) > 10: save_report(sim)      # cada intento queda en progreso.csv
+    if getattr(sim.tissue, "t", 0) > 10:                        # cada intento queda en progreso.csv
+        try:
+            save_report(sim)
+        except Exception as e:  # noqa: 1.3.38 (Sec): un fallo del informe (disco lleno, CSV abierto) no impide el reinicio
+            print(f"[aviso] el informe del intento anterior no se guardo ({e!r}); el reinicio se aplica igual")
     sim.vision_epoch += 1          # Phys: los jobs de vision enviados antes de r (en vuelo o ya devueltos) se descartan
     sim.tissue.reset(); sim.t_start = None; sim.hint_i = 0; sim._t_frame_last = None
     sim.port_hits = 0; sim.port_conflict_s = 0.0; sim._port_in = False; sim._port_last_hit = -1e9; sim.port_min_mm = None
@@ -2113,7 +2151,7 @@ def _key_reset(sim):
     """Tecla r (nuevo intento). Bajo vision_lock con timeout (Sec H2): el hilo de vision no escribe tracker/grasp/tq
     mientras se reinicia. Phys: si el lock no se consigue en VISION_LOCK_TIMEOUT_S el reinicio NO se pierde:
     sim._reset_pendiente = True y se aplica en el siguiente frame (_apply_pending_keys). True si se reinicio ahora."""
-    if not sim.try_vision_lock("tecla r"):
+    if not sim.try_vision_lock("tecla r", pendiente=True):
         sim._reset_pendiente = True
         return False
     try:
@@ -2143,7 +2181,7 @@ def _apply_pending_keys(sim):
 
 def _key_report(sim):
     """Tecla j (informe). Bajo vision_lock con timeout (Sec H2); si no se consigue, queda pendiente (Phys)."""
-    if not sim.try_vision_lock("tecla j"):
+    if not sim.try_vision_lock("tecla j", pendiente=True):
         sim._reporte_pendiente = True
         return None
     try:

@@ -26,11 +26,11 @@ eventos y puntuacion identicos bit a bit al camino original en la caja (CPU x64)
                      np.cross + bincount en el host (render_gl.vertex_normals). Gather por vertice (CSR vertice->caras
                      reconstruido solo al cambiar la topologia): sin atomicos, determinista, mismo orden de suma que
                      bincount y acumulacion f64 donde el arch la soporta (CPU/CUDA; f32 en Vulkan/Metal). Igual a
-                     v1.3.33 dentro de tolerancia (ver tests/test_normales_kernel.py). ON por defecto en 1.3.37 (kill switch:
-                     normales_kernel: off).
+                     v1.3.33 dentro de tolerancia (ver tests/test_normales_kernel.py). OFF por defecto en 1.3.38 (fue ON en 1.3.37):
+                     para encenderlo, normales_kernel: on).
 """
 FISICA_PERF_DEFAULT = {"hud_panel": "on", "kernel_subpaso": "off", "puntas_args": "on", "dist_vec": "on",
-                       "solape_gpu": "off", "ray_mt": "off", "normales_kernel": "on"}
+                       "solape_gpu": "off", "ray_mt": "off", "normales_kernel": "off"}
 
 
 def fisica_perf_cfg(raw):

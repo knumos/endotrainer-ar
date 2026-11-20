@@ -72,10 +72,14 @@ class JawCalibration(unittest.TestCase):
     def test_live_defaults(self):
         from endotrainer.sim3d.app3d import live_jaw_defaults
         t, g, n = live_jaw_defaults({}, None)
-        self.assertTrue(t["jaw_robust"]); self.assertTrue(t["jaw_scale_norm"]); self.assertIsNone(g); self.assertEqual(len(n), 2)
+        self.assertFalse(t["jaw_robust"]); self.assertFalse(t["jaw_scale_norm"]); self.assertIsNone(g); self.assertEqual(n, [])   # 1.3.38: OFF
+        t, g, n = live_jaw_defaults({"jaw_robust": True, "jaw_scale_norm": True}, None)
+        self.assertTrue(t["jaw_robust"] and t["jaw_scale_norm"])
         t, g, n = live_jaw_defaults({"jaw_robust": False, "jaw_scale_norm": False}, {"close_threshold": 0.03, "open_threshold": 0.05})
         self.assertFalse(t["jaw_robust"]); self.assertEqual(g["close_threshold"], 0.03); self.assertEqual(n, [])
         t, g, n = live_jaw_defaults({}, {"close_threshold": 0.03, "open_threshold": 0.05, "banner_s": 2})
+        self.assertEqual(g["close_threshold"], 0.03)             # sin scale_norm (defecto 1.3.38) los umbrales se respetan
+        t, g, n = live_jaw_defaults({"jaw_scale_norm": True}, {"close_threshold": 0.03, "open_threshold": 0.05, "banner_s": 2})
         self.assertEqual(g, {"banner_s": 2}); self.assertTrue(any("tecla c" in x for x in n))   # px viejos con scale_norm
 
     @unittest.skipUnless(HAVE_TAICHI and HAVE_GL, "taichi/moderngl no instalados")
