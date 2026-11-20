@@ -40,6 +40,9 @@
 - Colon: anastomosis termino-terminal de colon. Nudo de cirujano en todas las anastomosis.
 
 
+## 1.3.40 (sobre 1.3.39)
+- Migración de `config.yaml` endurecida: copia `.bak` solo tras verificar el temporal (exclusiva, reutilizada si es idéntica, máximo 3), `fsync`, sin `.tmp` huérfanos, enlaces simbólicos y archivos no UTF-8 no se reescriben (aviso), BOM conservado, aviso de parámetros que quedan en la copia.
+
 ## 1.3.39 (sobre 1.3.38)
 - Migración a `config_version: 4` persistida en `config.yaml` (copia con fecha, solo las líneas afectadas, comentarios intactos; si no se puede editar con seguridad solo avisa) y `vision_worker` incluido.
 - `informes_fallidos` y `descartados_reset_pendiente` en el informe; `j` y las teclas pendientes toleran un fallo de `save_report`; aviso de `vision_lock` limitado por paso.
