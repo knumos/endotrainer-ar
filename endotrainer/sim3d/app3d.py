@@ -545,6 +545,7 @@ class Sim3D:
         self.stage_ms = {}; self._mark = None          # tiempos por etapa (ms) del frame 3D, para el informe
         import threading
         self.vision_lock = threading.RLock(); self._vmark = None; self._closing = {}   # 1.5: VisionWorker
+        self.vision_reset_pend_drops = 0; self.informes_fallidos = 0     # 1.3.39 (Sec/Phys): contadores del informe
         self.vision_epoch = 0; self.vision_epoch_drops = 0; self.vision_epoch_drops_main = 0   # Phys: epoca de reinicio (tecla r)
         self._reset_pendiente = False; self._reporte_pendiente = False                            # Phys: r/j que no obtuvieron el lock
         self.lock_skips = {}; self._notice = None; self._vis_record = None; self._vnames = []   # 1.5: Sec H1/H2
@@ -885,16 +886,20 @@ class Sim3D:
         """acquire(timeout) de vision_lock. Si un job de vision lo retiene mas de VISION_LOCK_TIMEOUT_S, devuelve False,
         cuenta el salto en lock_skips[what] y deja un aviso breve en el HUD (el llamador omite ese paso).
         pendiente=True (teclas r/j): el paso NO se pierde, se aplica en el siguiente frame -> el aviso dice «pendiente».
-        La linea de consola se limita (1.3.38): la primera vez siempre y despues como maximo una por segundo."""
+        La linea de consola se limita: la primera vez de cada paso siempre y despues como maximo una por segundo POR PASO
+        (1.3.39: antes un solo reloj para todos; el skip de otro paso en el mismo segundo no se veia)."""
         if self.vision_lock.acquire(timeout=VISION_LOCK_TIMEOUT_S if timeout is None else timeout):
             return True
         self.lock_skips[what] = self.lock_skips.get(what, 0) + 1
         estado = "pendiente" if pendiente else "omitido"
         now = time.perf_counter()
         self._notice = (f"VISION OCUPADA: {what} {estado}", now + 2.0)
-        last = getattr(self, "_lock_print_t", None)
+        pt = getattr(self, "_lock_print_t", None)
+        if not isinstance(pt, dict):
+            pt = self._lock_print_t = {}
+        last = pt.get(what)
         if last is None or now - last >= 1.0:
-            self._lock_print_t = now
+            pt[what] = now
             print(f"[aviso] vision_lock ocupado: {what} {estado}")
         return False
 
@@ -1318,6 +1323,7 @@ class Sim3D:
                 "procedimiento": self.procedure,
                 "duracion_s": round(float(getattr(self.tissue, "t", 0.0)), 1),
                 "titulo": self.title,
+                "informes_fallidos": getattr(self, "informes_fallidos", 0),    # 1.3.39: save_report que fallo (r/j) en esta sesion
                 **({"puerto": {"choques": self.port_hits, "conflicto_s": round(self.port_conflict_s, 2)}} if self.port else {}),
                 report_key(self.procedure): self.tissue.report(), "tracking": self.tracking_report(),
                 **({"render_d": self.renderer.render_d_report()} if getattr(self.renderer, "rd_on", False) else {}),
@@ -1507,6 +1513,7 @@ class Sim3D:
             out["vision_worker"] = self.vision_worker.info()
             out["vision_worker"]["lock_omitidos"] = dict(self.lock_skips)      # Sec H2
             out["vision_worker"]["descartados_epoca"] = self.vision_epoch_drops + self.vision_epoch_drops_main   # Phys
+            out["vision_worker"]["descartados_reset_pendiente"] = getattr(self, "vision_reset_pend_drops", 0)   # 1.3.39: r pendiente
             out["vision_worker"]["epoca"] = self.vision_epoch
         return out
 
@@ -2120,14 +2127,22 @@ def _log_rec_frame(sim, rec, meta, ev_n, threaded, frame_record):
     return len(evs)
 
 
+def _save_report_safe(sim, que="el informe", despues="la sesion sigue"):
+    """save_report(sim) sin que un fallo (disco lleno, CSV abierto) termine la sesion (Sec 1.3.38/1.3.39): se registra,
+    suma sim.informes_fallidos (se publica en el informe de sesion) y devuelve None."""
+    try:
+        return save_report(sim)
+    except Exception as e:  # noqa
+        sim.informes_fallidos = getattr(sim, "informes_fallidos", 0) + 1
+        print(f"[aviso] {que} no se guardo ({e!r}); {despues}")
+        return None
+
+
 def _reset_locked(sim):
     """Reinicio de un intento (tecla r). El llamador TIENE vision_lock. Cubre el review 1.3.36 (item 7): todo el estado de
     sesion (oclusion, tiempos de bucle, poses, areas, profundidad congelada, ultimas puntas, sangrado en GPU, metricas)."""
     if getattr(sim.tissue, "t", 0) > 10:                        # cada intento queda en progreso.csv
-        try:
-            save_report(sim)
-        except Exception as e:  # noqa: 1.3.38 (Sec): un fallo del informe (disco lleno, CSV abierto) no impide el reinicio
-            print(f"[aviso] el informe del intento anterior no se guardo ({e!r}); el reinicio se aplica igual")
+        _save_report_safe(sim, "el informe del intento anterior", "el reinicio se aplica igual")
     sim.vision_epoch += 1          # Phys: los jobs de vision enviados antes de r (en vuelo o ya devueltos) se descartan
     sim.tissue.reset(); sim.t_start = None; sim.hint_i = 0; sim._t_frame_last = None
     sim.port_hits = 0; sim.port_conflict_s = 0.0; sim._port_in = False; sim._port_last_hit = -1e9; sim.port_min_mm = None
@@ -2171,7 +2186,7 @@ def _apply_pending_keys(sim):
     reset = False
     try:
         if sim._reporte_pendiente:
-            sim._reporte_pendiente = False; save_report(sim)
+            sim._reporte_pendiente = False; _save_report_safe(sim, "el informe de la tecla j")
         if sim._reset_pendiente:
             sim._reset_pendiente = False; _reset_locked(sim); reset = True
     finally:
@@ -2186,7 +2201,7 @@ def _key_report(sim):
         return None
     try:
         sim._reporte_pendiente = False
-        return save_report(sim)
+        return _save_report_safe(sim, "el informe de la tecla j")
     finally:
         sim.vision_lock.release()
 
