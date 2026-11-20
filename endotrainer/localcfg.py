@@ -158,12 +158,13 @@ def _edit_tracking_keys(text, keys):
     return "".join(lines)
 
 
+ALREADY = "ya migrado por otro arranque"
 BAK_KEEP = 3          # 1.3.40 (Sec H-1): copias config.yaml.bak-* que se conservan (las mas nuevas)
 _BAK_RX = re.compile(r"\.bak-(\d{8}-\d{6})(?:-(\d+))?$")
 
 
 def _read_config_bytes(path):
-    """(texto, bom, error). UTF-8 con o sin BOM (Bloc de notas de Windows lo pone). Si no es UTF-8 (p. ej. latin-1),
+    """(texto, bom, error, bytes_originales). UTF-8 con o sin BOM (Bloc de notas de Windows lo pone). Si no es UTF-8 (p. ej. latin-1),
     error = 'no es UTF-8 ...' y el texto se decodifica como cp1252/latin-1 solo para LEER (nunca se reescribe)."""
     with open(path, "rb") as f:
         raw = f.read()
@@ -258,8 +259,9 @@ def _make_bak(path, raw):
 
 
 def _rotate_baks(path, keep_path, keep=BAK_KEEP):
-    """Sec H-1: deja solo las `keep` copias mas nuevas (nunca borra la que se acaba de usar)."""
-    baks = _baks(path); keep_set = set(baks[:keep]) | {keep_path}
+    """Sec H-1: deja las `keep` copias mas nuevas. Nunca borra la que se acaba de usar ni (1.3.41, Sec) la MAS ANTIGUA,
+    que es la anterior a la migracion (el orden es por nombre: la fecha va en el nombre)."""
+    baks = _baks(path); keep_set = set(baks[:keep]) | {keep_path} | set(baks[-1:])
     for fp in baks:
         if fp not in keep_set:
             try:
@@ -280,8 +282,10 @@ def persist_v4(path, raw_cfg, verbose=True):
       se comprueba que equivale a la migracion en memoria -> copia config.yaml.bak-AAAAMMDD-HHMMSS (exclusiva, o se reutiliza
       una identica) -> os.replace -> fsync del directorio (POSIX). Si os.replace falla se borra la copia creada; con
       Ctrl+C o cualquier excepcion nunca queda un .tmp huerfano (finally). Se conservan las BAK_KEEP copias mas nuevas.
+    1.3.41: la version se vuelve a comprobar en el texto releido (arranques simultaneos: si otro ya lo migro, devuelve
+    (True, ALREADY, None) sin copia); la copia mas antigua (pre-migracion) nunca se rota.
     Devuelve (escrito: bool, mensaje | None, ruta_copia | None)."""
-    tmp = None; bak = None; bak_new = False; replaced = False
+    tmp = None; tmp_path = None; bak = None; bak_new = False; replaced = False
     try:
         if _version(raw_cfg) != 3:
             return False, None, None
@@ -292,6 +296,20 @@ def persist_v4(path, raw_cfg, verbose=True):
         text, bom, err, raw = _read_config_bytes(path)
         if err:
             return False, err, None
+        # 1.3.41 (Sec): la version se decide con lo que hay AHORA en disco, no con lo leido al arrancar: con arranques
+        # simultaneos otro proceso puede haberlo migrado ya (no se copia un archivo ya migrado ni se rota la copia v3).
+        try:
+            now_cfg = yaml.safe_load(text) or {}
+        except yaml.YAMLError as e:
+            return False, f"config.yaml cambio y ya no se puede leer ({type(e).__name__})", None
+        v_now = _version(now_cfg)
+        if v_now >= CONFIG_VERSION:
+            return True, ALREADY, None
+        if v_now != 3:
+            return False, f"config.yaml cambio a config_version {v_now} mientras arrancaba: no se reescribe", None
+        raw_cfg = now_cfg
+        t = raw_cfg.get("tracking") if isinstance(raw_cfg, dict) else None
+        keys = [k for k in V4_OFF_KEYS if isinstance(t, dict) and k in t and _truthy(t[k])]
         new = _edit_tracking_keys(text, keys)
         if new is None:
             return False, "formato no editable de forma segura (estilo flow, clave repetida o valor multilinea)", None
@@ -300,6 +318,7 @@ def persist_v4(path, raw_cfg, verbose=True):
         data = (codecs.BOM_UTF8 if bom else b"") + new.encode("utf-8")
         d = os.path.dirname(os.path.abspath(path))
         fd, tmp = tempfile.mkstemp(prefix=".config-", suffix=".tmp", dir=d)
+        tmp_path = tmp
         with os.fdopen(fd, "wb") as f:
             f.write(data); f.flush(); os.fsync(f.fileno())
         try:
@@ -312,13 +331,19 @@ def persist_v4(path, raw_cfg, verbose=True):
         if back != data or got != exp or migrate(got)[1]:
             return False, "la edicion no equivale a la migracion en memoria (no se escribio)", None
         bak, bak_new = _make_bak(path, raw)
-        os.replace(tmp, path); replaced = True; tmp = None
+        os.replace(tmp, path)
+        replaced = True                                  # 1.3.41 (Sec): sentencia propia justo tras el replace
+        tmp = None
         _fsync_dir(d)
         _rotate_baks(path, bak)
         return True, None, bak
     except Exception as e:  # noqa: nunca romper el arranque por esto
         return False, f"{type(e).__name__}: {e}", None
     finally:
+        # (antes de borrar el temporal) Ctrl+C entre os.replace y `replaced = True`: si el temporal ya no existe, el replace SI ocurrio y la copia
+        # recien creada es la unica del archivo anterior: no se borra.
+        if not replaced and tmp_path is not None and not os.path.exists(tmp_path):
+            replaced = True
         if tmp is not None and os.path.exists(tmp):
             try:
                 os.remove(tmp)
@@ -356,7 +381,10 @@ def load_config(path="config.yaml", create=True, verbose=True):
         keys = [k for k in V4_OFF_KEYS if isinstance((raw_cfg or {}).get("tracking"), dict) and _truthy(raw_cfg["tracking"].get(k))]
         if done:
             cfg["config_version"] = CONFIG_VERSION       # Phys 1.3.40: el dict refleja lo que ya dice el disco
-            if verbose:
+            if why == ALREADY:
+                if verbose:
+                    print(f"[config] {path} ya estaba en config_version {CONFIG_VERSION} (lo migro otro arranque); sin copia nueva")
+            elif verbose:
                 print(f"[config] {path} actualizado a config_version {CONFIG_VERSION}"
                       + (f" ({', '.join('tracking.' + k for k in keys)} -> off)" if keys else "") + f"; copia: {bak}")
                 pk = _param_keys(raw_cfg, keys)
