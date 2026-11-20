@@ -41,7 +41,7 @@ class _Holder:
 
 def _ns_sim(**kw):
     base = dict(vision_lock=threading.RLock(), lock_skips={}, _notice=None, stage_ms={}, mode="virtual",
-                tracker=None, grasp=None, reg=None, _vis_record=None)
+                tracker=None, grasp=None, reg=None, _vis_record=None, vision_epoch=0, _areas={}, _depth_frozen={}, _last_px={}, renderer=None)
     base.update(kw); s = types.SimpleNamespace(**base)
     s.try_vision_lock = types.MethodType(app3d.Sim3D.try_vision_lock, s)
     s.draw_notice = types.MethodType(app3d.Sim3D.draw_notice, s)
