@@ -33,6 +33,9 @@ optic:                  # optica de 30 grados (paso y desplazamiento por defecto
   horizon_lock: false   # l: contra-rota el video para mantener el horizonte
 tracking:
   enabled: true         # tecla 't'
+  # 1.3.37 (1.5): vision (ArUco + color + collar + grasp + eje) en un hilo dedicado
+  # mientras el hilo principal hace fisica/render/HUD del frame anterior (+1 frame de latencia). off = secuencial.
+  vision_worker: on
   min_area: 80
   smoothing: 0.5        # 0 = sin suavizado, 0.9 = muy suave (mas retardo)
   hold_frames: 5        # frames que se mantiene la ultima posicion si se pierde el marcador
@@ -153,5 +156,7 @@ session:
 # posiciones. La calidad adaptativa mide del lanzamiento al fin de esa espera. Experimental hasta medirlo con CUDA.
 # ray_mt (1.3.34, off, EXPERIMENTAL): punto de la superficie bajo la pinza por interseccion exacta rayo-triangulo.
 # NO da el mismo punto que el mapa de alturas (agarre/profundidad cambian): off hasta validarlo.
+# normales_kernel (1.2, on): normales del tejido en un kernel Taichi del
+# solver en vez de numpy en el host. Identicas bit a bit en CPU x64; en GPU dentro de 1e-5. off = camino de v1.3.33.
 # sim3d_gpu:
-#   fisica_perf: {hud_panel: on, kernel_subpaso: off, puntas_args: on, dist_vec: on, solape_gpu: off, ray_mt: off}
+#   fisica_perf: {hud_panel: on, kernel_subpaso: off, puntas_args: on, dist_vec: on, solape_gpu: off, ray_mt: off, normales_kernel: on}

@@ -45,6 +45,15 @@ test("desgarro al superar el umbral: retira tetraedros, sangrado, evento con est
   assert.ok(typeof e.estructura_cercana === "string" && typeof e.cerca_estructura_critica === "boolean");
   assert.ok(!b.grabbed.izquierda);
 });
+test("desgarro desde una esquina: el evento retira tetraedros y no deja NaN (humo del item 4 de la revision 1.3.36)", () => {
+  const b = make(); let t = 0;
+  let k = 0; for (let n = 1; n < b.N; n++) if (b.rest[3 * n] + b.rest[3 * n + 1] < b.rest[3 * k] + b.rest[3 * k + 1]) k = n;   // esquina
+  const gx = b.rest[3 * k], gy = b.rest[3 * k + 1];
+  for (let i = 0; i < 4; i++) b.step({ izquierda: [gx, gy] }, { izquierda: S.CLOSED }, (t += 0.04));
+  assert.ok(b.grabbed.izquierda, "agarre");
+  for (let i = 0; i < 200 && !b.tears.length; i++) b.step({ izquierda: [gx - 0.01 * i, gy - 0.01 * i] }, { izquierda: S.CLOSED }, (t += 0.04));
+  assert.equal(b.tears.length, 1); assert.ok(b.tears[0].tetraedros > 0, "tetraedros retirados: " + b.tears[0].tetraedros); assert.ok(finite(b));
+});
 test("limpieza con pinza abierta expone el ganglio obturador 2 y despeja zona objetivo", () => {
   const b = make(); script(b); const r = b.report();
   assert.ok(r.exposicion_por_ganglio["Ganglio obturador 2"] >= cfg.node_exposed_fraction, JSON.stringify(r.exposicion_por_ganglio));

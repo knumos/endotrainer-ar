@@ -3,6 +3,7 @@ window.EndoView3D = function (DATA, sim) {
   "use strict";
   const THREE = window.THREE, S = window.EndoSim3D, cfg = DATA.sim3d, PAL = DATA.colors_rgb;
   const col = (k) => new THREE.Color(...(PAL[k] || [200, 200, 200]).map((v) => v / 255));
+  const colHecho = col("hecho"), colObj = col("objetivo");   // 1.3.37: una vez, no un new Color por ganglio y frame
   const canvas = document.createElement("canvas"); canvas.width = 1280; canvas.height = 720;
   let renderer = null, err = null;
   try { renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: false, preserveDrawingBuffer: true, powerPreference: "high-performance" }); renderer.setClearColor(0x000000, 0); }
@@ -50,7 +51,7 @@ window.EndoView3D = function (DATA, sim) {
     geo.attributes.position.needsUpdate = true; geo.attributes.color.needsUpdate = true;
     if (topo !== sim.topoVersion) { const surf = sim.surface(); idxBuf.set(surf); idxBuf.fill(0, surf.length); idxAttr.needsUpdate = true; geo.setDrawRange(0, surf.length); topo = sim.topoVersion; }
     geo.computeVertexNormals();
-    sim.nodes.forEach((nd, i) => { const p = sim.nodePos(i), e = sim.exposure(i); nodeMeshes[i].position.copy(P(...p)); nodeMeshes[i].material.color = e >= cfg.node_exposed_fraction ? col("hecho") : col("objetivo"); });
+    sim.nodes.forEach((nd, i) => { const p = sim.nodePos(i), e = sim.exposure(i); nodeMeshes[i].position.copy(P(...p)); nodeMeshes[i].material.color.copy(e >= cfg.node_exposed_fraction ? colHecho : colObj); });
     while (bleeds.length < sim.bleeds.length) { const m = new THREE.Mesh(bleedGeo, bleedMat); m.renderOrder = 3; scene.add(m); bleeds.push(m); }
     while (bleeds.length > sim.bleeds.length) scene.remove(bleeds.pop());
     for (let i = 0; i < sim.bleeds.length; i++) { const m = bleeds[i], b = sim.bleeds[i], s = cfg.bleed_radius * Math.min(1, 0.3 + (now - b.t) / cfg.bleed_grow_s); m.position.copy(P(b.x, b.y, 0.02)); m.scale.set(s, s, 1); }

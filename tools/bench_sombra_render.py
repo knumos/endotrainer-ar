@@ -44,9 +44,10 @@ def main():
                      "delta_ms": round(med["on"] - med["off"], 3), "p25_delta": round(float(np.percentile(t["on"], 25) - np.percentile(t["off"], 25)), 3),
                      "project_tools_ms": round(float(np.median(tp)), 4), "gl": r_off.info, "n": a.n, "wh": [a.w, a.h]}
         print(proc, out[proc], flush=True)
-        r_on.release()
+        r_on.release(); r_off.release()
     if a.salida:
-        json.dump(out, open(a.salida, "w"), indent=1)
+        with open(a.salida, "w", encoding="utf-8") as f_out:
+            json.dump(out, f_out, indent=1)
 
 
 if __name__ == "__main__":

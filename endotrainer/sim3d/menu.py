@@ -246,9 +246,20 @@ def _put(img, text, x, y, size, bgr, fonts, bold=False):
         return
     from PIL import Image, ImageDraw
     f = fonts[size] if size in fonts else fonts[min(fonts, key=lambda s: abs(s - size))]
-    im = Image.fromarray(img[:, :, ::-1])
-    ImageDraw.Draw(im).text((int(x), int(y)), text, font=f, fill=(bgr[2], bgr[1], bgr[0]))
-    img[:] = np.asarray(im)[:, :, ::-1]
+    if not text:
+        return
+    # solo la ROI del texto (antes: copia del lienzo completo BGR<->RGB por cada cadena, ~85 por frame)
+    x, y = int(x), int(y)
+    H, W = img.shape[:2]
+    bx0, by0, bx1, by1 = f.getbbox(text)
+    x0, y0 = max(0, x + int(bx0) - 2), max(0, y + int(by0) - 2)
+    x1, y1 = min(W, x + int(bx1) + 3), min(H, y + int(by1) + 3)
+    if x1 <= x0 or y1 <= y0:
+        return
+    sub = img[y0:y1, x0:x1]
+    im = Image.fromarray(np.ascontiguousarray(sub[:, :, ::-1]))
+    ImageDraw.Draw(im).text((x - x0, y - y0), text, font=f, fill=(bgr[2], bgr[1], bgr[0]))
+    sub[:] = np.asarray(im)[:, :, ::-1]
 
 
 def _ascii(s):
@@ -445,8 +456,12 @@ def _ask_frame(state, size):
     return img
 
 
-def run(cfg=None, history_path=os.path.join("sessions", "progreso.csv"), alumno="", display=True):
-    """Abre el menú gráfico. Devuelve {action: start|quit, procedure, alumno}."""
+def run(cfg=None, history_path=None, alumno="", display=True):
+    """Abre el menú gráfico. Devuelve {action: start|quit, procedure, alumno}.
+    history_path=None -> <sessions_dir de config.yaml>/progreso.csv (misma fuente que app3d.save_report)."""
+    if history_path is None:
+        from endotrainer.core.recorder import sessions_dir
+        history_path = os.path.join(sessions_dir(cfg), "progreso.csv")
     history = niveles.read_history(history_path)
     alumno = resolve_alumno(cfg, alumno)
     groups, rec = cards(history, alumno)

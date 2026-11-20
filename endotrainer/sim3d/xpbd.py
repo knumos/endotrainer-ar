@@ -251,3 +251,62 @@ class XPBDSolver:
 
     def positions(self):
         return self.x.to_numpy()
+
+    # ------------------------------------------- 1.2 (normales_kernel): normales por vertice en la GPU
+    # Misma definicion que render_gl.vertex_normals (v1.3.33): suma de los productos cruz (no normalizados) de las caras
+    # que tocan el vertice y normalizacion con max(|n|, 1e-12). Gather por vertice con CSR vertice->caras: cada hilo
+    # escribe SOLO su vertice (sin atomicos ni carreras) y suma sus caras en el orden de aparicion en F (el mismo orden
+    # que np.bincount). Lee self.x directamente: no hay to_numpy de posiciones extra para esto.
+    def _nrm_alloc(self):
+        if self.__dict__.get("_nrm_ok"):
+            return
+        arch = str(ti.lang.impl.current_cfg().arch).split(".")[-1].lower()
+        self._nrm_f64 = arch.startswith(("x64", "arm64", "cuda"))      # Vulkan/Metal: f64 no garantizado -> f32
+        self._nrm_dt = ti.f64 if self._nrm_f64 else ti.f32
+        cap = 4 * max(1, self.m)                    # caras de borde <= 4 por tet (cota dura)
+        self.nF = ti.Vector.field(3, ti.i32, cap); self.nInc = ti.field(ti.i32, 3 * cap)
+        self.nStart = ti.field(ti.i32, self.n + 1); self.nrm = ti.Vector.field(3, ti.f32, self.n)
+        self._nrm_cap = cap; self._nrm_Fref = None; self._nrm_Fkey = None; self._nrm_ok = True
+
+    def _nrm_topology(self, F):
+        """CSR vertice -> caras (host, solo si cambia el CONTENIDO de F). Sec H4: valida 0 <= F < n antes de convertir
+        a int32 (el kernel no comprueba limites: un indice fuera de rango leeria/escribiria fuera de self.x)."""
+        F = np.asarray(F)
+        if F.size and (F.ndim != 2 or F.shape[1] != 3):
+            raise ValueError(f"normales_kernel: F con forma {F.shape}, se espera (m, 3)")
+        if F.size and not np.issubdtype(F.dtype, np.integer):
+            raise ValueError(f"normales_kernel: F de tipo {F.dtype}, se esperan indices enteros")
+        if F.size and (int(F.min()) < 0 or int(F.max()) >= self.n):
+            raise ValueError(f"normales_kernel: indices de F fuera de [0, {self.n}) (min {int(F.min())}, max {int(F.max())})")
+        F = np.ascontiguousarray(F, np.int32).reshape(-1, 3)
+        if len(F) > self._nrm_cap:
+            raise ValueError(f"normales_kernel: {len(F)} caras > cota {self._nrm_cap}")
+        idx = F.ravel(); order = np.argsort(idx, kind="stable").astype(np.int32)   # estable = orden de bincount
+        start = np.zeros(self.n + 1, np.int32); np.cumsum(np.bincount(idx, minlength=self.n), out=start[1:])
+        fb = np.zeros((self._nrm_cap, 3), np.int32); fb[:len(F)] = F
+        ib = np.zeros(3 * self._nrm_cap, np.int32); ib[:len(order)] = order // 3
+        self.nF.from_numpy(fb); self.nInc.from_numpy(ib); self.nStart.from_numpy(start)
+
+    @ti.kernel
+    def _normals_k(self):
+        for i in range(self.n):
+            acc = ti.Vector.zero(self._nrm_dt, 3)
+            for k in range(self.nStart[i], self.nStart[i + 1]):
+                f = self.nF[self.nInc[k]]
+                a = self.x[f[0]]
+                e1 = self.x[f[1]] - a; e2 = self.x[f[2]] - a
+                cr = ti.Vector([e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]])
+                acc += ti.cast(cr, self._nrm_dt)
+            v = ti.cast(acc, ti.f32)
+            L = ti.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
+            self.nrm[i] = v / ti.max(L, 1e-12)
+
+    def vertex_normals(self, F):
+        """(n,3) float32: normales de las posiciones ACTUALES del solver (self.x) para la superficie F."""
+        self._nrm_alloc()
+        k = self._nrm_Fkey; Fa = np.asarray(F)
+        if k is None or k.shape != Fa.shape or not np.array_equal(k, Fa):   # Sec H4: cache por CONTENIDO, no identidad
+            self._nrm_topology(Fa); self._nrm_Fkey = Fa.copy()
+        self._nrm_Fref = F
+        self._normals_k()
+        return self.nrm.to_numpy()

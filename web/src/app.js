@@ -638,8 +638,10 @@ window.EndoApp = function () {
   }
   function resetCounters() {
     if (sim3) sim3.reset();
-    suture.reset(); grasp.reset(); st.alerts.reset(); st.path = {};
-    st.steps[1] = 0; st.msg = ""; st.session = { t0: null, last: null, modeTime: {} };
+    suture.reset(); grasp.reset(); st.alerts.reset(); st.path = {}; st.prevTips = {};
+    for (const k of Object.keys(st.steps)) st.steps[k] = 0; st.steps[1] = 0;
+    st.msg = ""; st.session = { t0: null, last: null, modeTime: {} };
+    perf3.sim.length = 0; perf3.render.length = 0; perf3.frame.length = 0; tissueFrameMs.length = 0;
     for (const k of HANDS) tracker.trails[k] = [];
     resetFat();
   }

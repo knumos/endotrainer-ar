@@ -460,6 +460,10 @@ def adapt_floor(nominal, min_substeps, frac=ADAPT_MIN_FRAC):
     return max(int(min_substeps), int(math.ceil(float(frac) * int(nominal))))
 
 
+def new_occ_stats():
+    return {"frames": 0, "frames_con_oclusor": 0, "por_mano": {}, "sin_eje": {}, "dentro_tejido": {}, "alternada": 0}
+
+
 class Sim3D:
     def __init__(self, w=1280, h=720, preset="auto", backend_name=None, local_cfg=None, calib=None, verbose=True, procedure="pelvis"):
         self.c = proc_cfg(procedure); local_cfg = local_cfg or {}
@@ -539,12 +543,17 @@ class Sim3D:
         from endotrainer.tracking.quality import TrackingQuality
         self.tq = TrackingQuality()   # 1.3.26: calidad del tracking (solo informe)
         self.stage_ms = {}; self._mark = None          # tiempos por etapa (ms) del frame 3D, para el informe
+        import threading
+        self.vision_lock = threading.RLock(); self._vmark = None; self._closing = {}   # 1.5: VisionWorker
+        self.vision_epoch = 0; self.vision_epoch_drops = 0; self.vision_epoch_drops_main = 0   # Phys: epoca de reinicio (tecla r)
+        self._reset_pendiente = False; self._reporte_pendiente = False                            # Phys: r/j que no obtuvieron el lock
+        self.lock_skips = {}; self._notice = None; self._vis_record = None; self._vnames = []   # 1.5: Sec H1/H2
         self.show_gl = False                            # tecla g: panel de pasadas GL (opcion D, F0)
         # oclusion de la pinza REAL (feat/oclusion-pinza): config.yaml oclusion_pinza; tecla x la alterna en vivo
         from .oclusion import occ_cfg
         self.renderer.occ_cfg = occ_cfg((local_cfg or {}).get("oclusion_pinza"))
         self._real_hands = set(); self._occ_pos = {}
-        self.occ_stats = {"frames": 0, "frames_con_oclusor": 0, "por_mano": {}, "sin_eje": {}, "dentro_tejido": {}, "alternada": 0}
+        self.occ_stats = new_occ_stats()
         self.jaw_cal = None; self.jaw_cal_closed = {}; self.jaw_cal_msg = None; self._openings = {}
         self.jaw_cal_from_cfg = False; self._jaw_msg_until = 0.0; self.jaw_cal_result = None
 
@@ -708,8 +717,11 @@ class Sim3D:
         """Profundidad monocular APROXIMADA de la punta (m) o None (= superficie). Usa el area de las dos marcas /2
         (tracking.depth.marker_mm = diametro de UNA marca) y se congela mientras la pinza cierra o esta cerrada:
         al cerrar, la profundidad es la del ultimo frame abierto (antes el blob fusionado acercaba la punta 2-4 cm)."""
-        g = self.grasp
-        closing = g is not None and (g.state.get(hand) == CLOSED or hand in getattr(g, "_pending", {}))
+        g = self.grasp; snap = getattr(self, "_closing", None) or {}
+        if hand in snap:                       # 1.5: estado copiado por vision_stage para ESTE frame (sin leer el grasp vivo)
+            closing = bool(snap[hand])
+        else:
+            closing = g is not None and (g.state.get(hand) == CLOSED or hand in getattr(g, "_pending", {}))
         if closing and hand in self._depth_frozen:
             return self._depth_frozen[hand]
         a = self._areas.get(hand)
@@ -773,35 +785,60 @@ class Sim3D:
     def frame(self, raw, now, tips_px=None, jaws=None, cautery=None, tips_3d=None):
         """tips_px/jaws/cautery: guion opcional; tips_3d fija profundidad en demos.
         Sin guion se usan tracker + ratón, sin cambios en el control clínico.
-        """
+        1.5: secuencial = vision_stage + frame_from_vision en el mismo hilo (mismo resultado que v1.3.33). En vivo con
+        tracking.vision_worker on, run_live llama a vision_stage desde el hilo VisionWorker y frame_from_vision aqui."""
         t0 = time.perf_counter()
-        if self.t_start is None:
-            self.t_start = now
-        self.frame_size = (int(raw.shape[1]), int(raw.shape[0]))     # resolucion REAL de la camara (informe)
-        if self.frame_size != (self.w, self.h):
+        vis = self.vision_stage({"raw": raw, "now": now, "scripted": bool(tips_px or tips_3d), "tips_given": bool(tips_px), "t0": t0})
+        return self.frame_from_vision(vis, tips_px, jaws, cautery, tips_3d, t0=t0)
+
+    def vision_stage(self, job):
+        """1.5: TODO lo que lee la imagen de la camara (reescalado, pose ArUco de la hoja, tracker de color, collar,
+        GraspMonitor, calidad del tracking, eje del vastago). Puede correr en el hilo VisionWorker: toma vision_lock
+        (el estado del tracker/registrador/grasp solo se modifica aqui y el hilo principal lo lee con el mismo lock).
+        job = {raw, now, scripted, [mouse], [t0]} -> dict con TODO lo que necesita frame_from_vision (resultado nuevo
+        por frame: el hilo principal no comparte buffers mutables con el hilo de vision)."""
+        with self.vision_lock:
+            ep = job.get("epoch")
+            if ep is not None and ep != self.vision_epoch:
+                # Phys: el job se envio ANTES de pulsar r. Procesarlo escribiria tracker/grasp con una imagen anterior al
+                # reinicio (agarre fantasma). No se toca ningun estado vivo; el resultado se descarta.
+                self.vision_epoch_drops += 1
+                return {"descartado_epoca": True, "epoch": ep, "meta": job.get("meta"), "seq": job.get("seq")}
+            vis = self._vision(job)
+            vis["epoch"] = ep
+            return vis
+
+    def _vision(self, job):
+        raw, now, scripted = job["raw"], job["now"], job.get("scripted", False)
+        tips_given = job.get("tips_given", scripted)
+        m = job.get("mouse") or self.mouse
+        t0 = job.get("t0") or time.perf_counter()
+        frame_size = (int(raw.shape[1]), int(raw.shape[0]))
+        self.frame_size = frame_size                                   # resolucion REAL de la camara (informe)
+        if frame_size != (self.w, self.h):
             # la camara no entrega la resolucion de config.yaml: K, tracker y ArUco esperan w x h -> se reescala
             # (antes solo el fondo se reescalaba y el overlay quedaba desplazado/escalado respecto a las pinzas)
-            self.size_warning = (f"Cámara {self.frame_size[0]}x{self.frame_size[1]} ≠ config {self.w}x{self.h}: "
-                                 f"pon camera.width/height = {self.frame_size[0]}/{self.frame_size[1]} en config.yaml")
+            self.size_warning = (f"Cámara {frame_size[0]}x{frame_size[1]} ≠ config {self.w}x{self.h}: "
+                                 f"pon camera.width/height = {frame_size[0]}/{frame_size[1]} en config.yaml")
             if not getattr(self, "_size_warned", False):
                 self._size_warned = True; print("[aviso]", self.size_warning)
             raw = cv2.resize(raw, (self.w, self.h), interpolation=cv2.INTER_AREA)
         else:
             self.size_warning = None
-        self._mark = t0; self._stage("reescalado")
+        self._vmark = t0; self._vstage("reescalado")
         R, tv = self.pose(raw)
-        self._stage("aruco_hoja")
-        scripted = bool(tips_px or tips_3d)
-        tips_px = dict(tips_px or {}); jaws = dict(jaws or {}); cautery = dict(cautery or {})
-        if self.tracker is not None and not tips_px:
+        self._vstage("aruco_hoja")
+        vis = {"raw": raw, "now": now, "R": R, "tv": tv, "tips_px": {}, "jaws": {}, "tracked": [], "areas": None,
+               "collar": None, "closing": {}, "entry_px": {}, "meta": job.get("meta"), "seq": job.get("seq")}
+        if self.tracker is not None and not tips_given:
             hu = self.h / 2
             dets = self.tracker.update(raw, shared.data()["grasp"]["max_jaw_distance"] * hu, shared.data()["grasp"]["second_blob_min_ratio"])
             tips = self.tracker.tips(dets)
-            self._stage("color_hsv")
+            self._vstage("color_hsv")
             # area de las DOS marcas (abierta) o del blob fusionado (cerrada): no salta al cerrar; None = posicion retenida
-            self._areas = {k: getattr(self.tracker, "area_total", {}).get(k) for k in tips}
-            self._collar = self._collar_reliable(self.collar_seen(raw), tips)
-            self._stage("collar")
+            vis["areas"] = {k: getattr(self.tracker, "area_total", {}).get(k) for k in tips}
+            vis["collar"] = self._collar_reliable(self.collar_seen(raw), tips)
+            self._vstage("collar")
             self._track_frames += 1
             for k, v in tips.items():
                 self._track_hits[k] = self._track_hits.get(k, 0) + (v is not None)
@@ -813,13 +850,77 @@ class Sim3D:
             self.grasp.update(openings, tips, [], None, now, held=held, stale=stale)
             self._jaw_stats(openings)
             self.tq.update(self.tracker, self.grasp, now, None if self.mode == "virtual" else getattr(self.reg, "n_seen", None))
+            g = self.grasp
             for k, p in tips.items():
-                if p is None and self.grasp.holding.get(k) and k in self._last_px:
+                if p is None and g.holding.get(k) and k in self._last_px:
                     p = self._last_px[k]               # oclusion breve con pinza cerrada: ultima posicion conocida
                 if p is not None:
                     self._last_px[k] = p
-                    tips_px[k] = p; jaws[k] = self.grasp.state.get(k)
-                    cautery[k] = now < self.pedal_until and k == self.mouse["hand"]
+                    vis["tips_px"][k] = p; vis["jaws"][k] = g.state.get(k); vis["tracked"].append(k)
+                # estado de cierre de ESTE frame para la profundidad monocular (_tip_depth), copiado aqui
+                vis["closing"][k] = g.state.get(k) == CLOSED or k in getattr(g, "_pending", {})
+        if self.tracker is not None and not scripted:
+            # eje del vastago: solo pinzas reales (la mano del raton, si el cursor esta activo, no cuenta)
+            real = {k: v for k, v in vis["tips_px"].items() if not (k == m["hand"] and mouse_overlay_active(m))}
+            vis["entry_px"] = self.shaft.update(raw, real)
+            vis["real_hands"] = set(real)             # 1.3.36: pinzas reales de este frame (oclusor)
+        self._vstage("eje_vastago")
+        if job.get("record"):              # Sec H1: campos de frame_record de ESTE frame (no del tracker vivo de N+1)
+            from endotrainer.core.recorder import frame_snapshot
+            vis["record"] = frame_snapshot(self.tracker, self.grasp, None if self.mode == "virtual" else getattr(self.reg, "n_seen", None))
+            vis["record_ms"] = {k: self.stage_ms[k][-1] for k in self._vnames if len(self.stage_ms.get(k, ()))}
+        self._vnames = []
+        return vis
+
+    def _vstage(self, name):
+        """Como _stage, con su propia marca (el hilo de vision no pisa la del hilo principal)."""
+        now = time.perf_counter()
+        if self._vmark is not None:
+            self.stage_ms.setdefault(name, deque(maxlen=600)).append((now - self._vmark) * 1000)
+            self._vnames.append(name)
+        self._vmark = now
+
+    # ---------------------------------------------- 1.5 (Sec H2): el hilo principal nunca se bloquea con vision_lock
+    def try_vision_lock(self, what, timeout=None):
+        """acquire(timeout) de vision_lock. Si un job de vision lo retiene mas de VISION_LOCK_TIMEOUT_S, devuelve False,
+        cuenta el salto en lock_skips[what] y deja un aviso breve en el HUD (el llamador omite ese paso)."""
+        if self.vision_lock.acquire(timeout=VISION_LOCK_TIMEOUT_S if timeout is None else timeout):
+            return True
+        self.lock_skips[what] = self.lock_skips.get(what, 0) + 1
+        self._notice = (f"VISION OCUPADA: {what} omitido", time.perf_counter() + 2.0)
+        print(f"[aviso] vision_lock ocupado: {what} omitido")
+        return False
+
+    def draw_notice(self, img):
+        """Aviso breve (2 s) de un paso omitido por vision_lock ocupado. Devuelve img (copia solo si hay aviso)."""
+        n = self._notice
+        if n is None or time.perf_counter() > n[1]:
+            self._notice = None
+            return img
+        img = img.copy()
+        cv2.putText(img, n[0], (12, 56), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 0, 255), 2, cv2.LINE_AA)
+        return img
+
+    def frame_from_vision(self, vis, tips_px=None, jaws=None, cautery=None, tips_3d=None, t0=None):
+        """Fisica + render + HUD del frame cuya vision es vis (hilo principal: GL y Taichi viven aqui)."""
+        t0 = time.perf_counter() if t0 is None else t0
+        raw, now, R, tv = vis["raw"], vis["now"], vis["R"], vis["tv"]
+        if self.t_start is None:
+            self.t_start = now
+        self._mark = time.perf_counter()
+        scripted = bool(tips_px or tips_3d)
+        tips_px = dict(tips_px or {}); jaws = dict(jaws or {}); cautery = dict(cautery or {})
+        if vis["areas"] is not None:
+            self._areas = vis["areas"]
+        if vis["collar"] is not None:
+            self._collar = vis["collar"]
+        self._closing = vis.get("closing") or {}
+        self._vis_record = (vis["record"], vis.get("record_ms") or {}) if "record" in vis else None   # Sec H1
+        self._entry_px = vis["entry_px"]
+        if not tips_px:
+            for k in vis["tracked"]:
+                tips_px[k] = vis["tips_px"][k]; jaws[k] = vis["jaws"][k]
+                cautery[k] = now < self.pedal_until and k == self.mouse["hand"]
         m = self.mouse
         if mouse_overlay_active(m):
             self._mouse_frames += 1
@@ -830,13 +931,10 @@ class Sim3D:
         for k in [k for k in self._depth_frozen if k not in tips_px]:
             self._depth_frozen.pop(k)                  # mano perdida: no reutilizar una profundidad vieja
         if self.tracker is not None and not scripted:
-            real = {k: v for k, v in tips_px.items() if not (k == m["hand"] and mouse_overlay_active(m))}
-            self._entry_px = self.shaft.update(raw, real)
-            self._real_hands = set(real)               # pinzas REALES de este frame (oclusor); raton y guion: no
+            self._real_hands = set(vis.get("real_hands") or ())   # pinzas REALES de este frame (oclusor); raton y guion: no
         else:
-            self._entry_px = {}; self._real_hands = set()
+            self._real_hands = set()
         self._occ_pos = {}
-        self._stage("eje_vastago")
         tools = {}
         for hand, px in tips_px.items():
             o, d = pixel_ray(px, self.K, R, tv)
@@ -874,7 +972,8 @@ class Sim3D:
         tdt = event_dt(self.timers, dt, now, self._t_frame_last); self._t_frame_last = now   # solo temporizadores
         if self.port:
             self._port_collide(tools, tdt, now)
-        self.tissue.step(dt, step_tools, now - self.t_start)
+        t_sim = now - self.t_start           # reloj de la sesion: el mismo para fisica (b['t0'], b['coag']) y render del sangrado
+        self.tissue.step(dt, step_tools, t_sim)
         solape = self.c["fisica_perf"]["solape_gpu"] == "on"
         if not solape:
             self._adapt()
@@ -898,7 +997,7 @@ class Sim3D:
             draw_tools.append(dt_)
         if n_occ:
             self.occ_stats["frames_con_oclusor"] += 1
-        out = self.renderer.render(raw, self.K, R, tv, now, draw_tools, self.opacity)
+        out = self.renderer.render(raw, self.K, R, tv, t_sim, draw_tools, self.opacity)
         if self.mirror:   # espejo: practicar el lado contralateral (la anatomia del JSON es la pared DERECHA)
             out = np.ascontiguousarray(out[:, ::-1])
         self.render_ms.append((time.perf_counter() - r0) * 1000)
@@ -908,11 +1007,17 @@ class Sim3D:
         self._stage("render")
         for k_, v_ in self.renderer.last_timings.items():   # solo con --gl-timers (vacio si off)
             self.stage_ms.setdefault(k_, deque(maxlen=600)).append(v_)
-        self._hud(out, tools)
-        if self.show_gl:
-            self.gl_panel(out)
-        if self.debug and self.tracker is not None:
-            self.debug_overlay(out, raw)
+        if self.try_vision_lock("HUD"):        # 1.5: el HUD lee tracker/grasp/registrador (los escribe vision_stage)
+            try:
+                self._hud(out, tools)
+                if self.show_gl:
+                    self.gl_panel(out)
+                if self.debug and self.tracker is not None:
+                    self.debug_overlay(out, raw)
+            finally:
+                self.vision_lock.release()
+        else:                                  # Sec H2: job de vision atascado -> sin HUD este frame, nunca bloquear
+            cv2.putText(out, "HUD OMITIDO: VISION OCUPADA", (12, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 0, 255), 2, cv2.LINE_AA)
         self._stage("hud")
         self.frame_ms.append((time.perf_counter() - t0) * 1000)
         return out
@@ -1192,6 +1297,12 @@ class Sim3D:
         if self.hints:
             self.hint_i = int(np.clip(self.hint_i + d, 0, len(self.hints) - 1))
 
+    def close(self):
+        """Libera el renderer (texturas, FBOs y contexto GL propio). Idempotente. No usar el renderer despues."""
+        r = getattr(self, "renderer", None)
+        if r is not None and hasattr(r, "release"):
+            r.release()
+
     def report(self):
         fm = np.array(self.frame_ms[-600:] or [0]); rm = np.array(self.render_ms[-600:] or [0])
         return {"version": __version__, "fecha": datetime.now().strftime("%Y-%m-%d %H:%M"), "backend": self.active, "backend_descartados": dict(backend.ERRORS),
@@ -1363,6 +1474,11 @@ class Sim3D:
                 q["jaw_robust_conteos"] = {k: dict(v) for k, v in getattr(self.tracker, "robust_counts", {}).items()}
             q["area_cerrada_px"] = {k: round(v, 1) for k, v in (getattr(self.tracker, "closed_area", None) or {}).items()}
             out["calidad_tracking"] = q
+        if getattr(self, "vision_worker", None) is not None:      # 1.5: hilo de vision (enviados/devueltos/ms)
+            out["vision_worker"] = self.vision_worker.info()
+            out["vision_worker"]["lock_omitidos"] = dict(self.lock_skips)      # Sec H2
+            out["vision_worker"]["descartados_epoca"] = self.vision_epoch_drops + self.vision_epoch_drops_main   # Phys
+            out["vision_worker"]["epoca"] = self.vision_epoch
         return out
 
 
@@ -1622,6 +1738,7 @@ def bench(preset="auto", backend_name=None, frames=180, w=1280, h=720, procedure
     if "render_d" in r:                     # opcion D: tier, flags y (con gl_timers) ms por pasada
         out["render_d"] = r["render_d"]
         out["gl_ms"] = {k: v for k, v in sim.stage_report().items() if k.startswith(("gl_", "cpu_"))}
+    sim.close()                             # sin fuga de contextos GL entre las ~26 llamadas de selftest/measure_*
     return out
 
 
@@ -1737,8 +1854,9 @@ def depth_point(o, d, dist, surf, snap_m=0.004):
 
 
 # ---------------------------------------------------------------------- bucle en vivo
+VISION_LOCK_TIMEOUT_S = 0.25   # 1.5 (Sec H2): espera maxima del hilo principal por vision_lock (HUD, grabacion, r, j)
 def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_name=None, calib_path=None, virtual=False, procedure="pelvis", alumno=""):
-    from endotrainer.core.camera import Camera, ScoringClock, live_frame
+    from endotrainer.core.camera import Camera, ScoringClock
     cc = local_cfg.get("camera", {})
     w, h = cc.get("width", 1280), cc.get("height", 720)
     cam = Camera(cc.get("index", 0) if camera_index is None else camera_index, w, h, cc.get("fps", 30), cc.get("backend", "auto"), test,
@@ -1807,40 +1925,109 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
     from endotrainer.core.recorder import SessionRecorder, frame_record, sessions_dir
     sdir = sessions_dir(local_cfg)      # una sola fuente: informes, progreso.csv y grabaciones (sdir/video)
     private_dir(sdir); private_dir("screenshots")
-    clock = ScoringClock(); last_out = None
+    clock = ScoringClock()
     import atexit
     rec = SessionRecorder(local_cfg.get("session"), sdir)   # OFF por defecto
     if rec.start(cam.fps_reported or cc.get("fps", 30)):
         cam.on_frame = rec.submit_raw; atexit.register(rec.stop)
-    sim.recorder = rec; sim.sessions_dir = sdir; ev_n = 0
+    sim.recorder = rec; sim.sessions_dir = sdir
     sim.loop_ms = {"camara_lectura": deque(maxlen=600), "frame_3d": deque(maxlen=600), "pantalla": deque(maxlen=600)}
+    # 1.5: vision (ArUco + color + collar + grasp + eje) en el hilo dedicado; tracking.vision_worker: off = secuencial
+    from endotrainer.tracking.vision_worker import VisionWorker, vision_worker_on
+    worker = VisionWorker(sim.vision_stage).start() if vision_worker_on(local_cfg) else None
+    sim.vision_worker = worker
+    print(f"    Visión: {'hilo dedicado (VisionWorker)' if worker else 'secuencial'} (tracking.vision_worker)")
+    ok = False; res = (None, None)
+    try:
+        _run_live_loop(sim, cam, clock, rec, worker, rd_csv, rd_fh if rd_csv is not None else None, m, frame_record, private_png)
+        ok = True
+    finally:                    # Sec H3: el cierre completo corre SIEMPRE (tambien con VisionWorkerError u otra excepcion)
+        try:
+            res = _live_teardown(sim, cam, rec, worker, rd_csv, raise_errors=ok)
+        finally:
+            sim.close()         # libera el contexto GL (al repetir/siguiente main3d crea otro Sim3D)
+    out, summ = res
+    return _summary_card(out, summ, procedure)
+
+
+def _live_teardown(sim, cam, rec, worker, rd_csv, raise_errors=True):
+    """Sec H3: para el hilo, cierra grabacion, CSV de pasadas, informe final y camara, en ese orden (el de v1.3.33).
+    Cada paso corre aunque falle otro. raise_errors=True (salida normal): re-lanza el primer error al final;
+    False (ya hay una excepcion en curso): solo avisa, para no taparla. Devuelve (ultimo out, resumen)."""
+    errs = []
+
+    def step(name, fn):
+        try:
+            return fn()
+        except Exception as e:  # noqa
+            print(f"[aviso] cierre ({name}) fallo: {e!r}"); errs.append(e)
+
+    done = True
+    if worker is not None:
+        done = bool(step("hilo de vision", lambda: worker.stop(2.0)))
+        if not done:
+            print("[aviso] el hilo de vision no termino en 2 s (daemon: no bloquea la salida)")
+    out = getattr(sim, "_last_out", None)
+
+    def stop_rec():
+        cam.on_frame = None; rec.stop()
+    step("grabacion", stop_rec)
+    if rd_csv is not None:
+        def close_csv():
+            rd_csv.close(); print("CSV de pasadas:", rd_csv.path)
+        step("csv", close_csv)
+    summ = step("informe", lambda: _final_report(sim, done))
+    step("camara", cam.release)
+    if errs and raise_errors:
+        raise errs[0]
+    return out, summ
+
+
+def _final_report(sim, worker_done):
+    """Sec H3: informe final solo si el hilo de vision termino; si no, bajo vision_lock con timeout; si tampoco se
+    consigue el lock (job atascado escribiendo el tracker), informe marcado incompleto sin leer el estado de vision."""
+    if worker_done:
+        return save_report(sim)
+    if sim.try_vision_lock("informe final", timeout=2.0):
+        try:
+            return save_report(sim)
+        finally:
+            sim.vision_lock.release()
+    return save_report(sim, incomplete="hilo de vision atascado: estado de tracking no leido")
+
+
+def _run_live_loop(sim, cam, clock, rec, worker, rd_csv, rd_fh, m, frame_record, private_png):
+    from endotrainer.core.camera import live_frame
+    from endotrainer.tracking.vision_worker import live_frame_worker
+    last_out = None; ev_n = 0; out = None; sim._last_out = None
     while True:
         q0 = time.perf_counter()
         raw = cam.read()
         q1 = time.perf_counter()
         now = clock.advance(time.monotonic(), cam.fresh)
-        out = live_frame(sim, raw, now, cam.fresh, last_out)
-        if cam.fresh:
+        if _apply_pending_keys(sim): ev_n = 0          # Phys: r/j que no consiguieron el lock en su momento
+        if worker is None:
+            out = live_frame(sim, raw, now, cam.fresh, last_out); scored = cam.fresh; meta = (cam.frame_index, cam.frame_t)
+        else:                       # se puntua el frame anterior (su raw/now/meta viajan con el resultado)
+            out, scored, meta = live_frame_worker(sim, worker, raw, now, cam.fresh, last_out, (cam.frame_index, cam.frame_t))
+        if scored:
             last_out = out
+        sim._last_out = out
         if rec.active:
-            if cam.fresh:
-                evs = getattr(sim.tissue, "events", None) or []
-                ev_n = 0 if len(evs) < ev_n else ev_n
-                rec.log_frame(frame_record(cam.frame_index, rec.rel_time(cam.frame_t), sim.tracker, sim.grasp,
-                                           None if sim.mode == "virtual" else getattr(sim.reg, "n_seen", None),
-                                           {k_: v_[-1] for k_, v_ in sim.stage_ms.items() if len(v_)}, evs[ev_n:]))
-                ev_n = len(evs)
+            if scored:
+                ev_n = _log_rec_frame(sim, rec, meta, ev_n, worker is not None, frame_record)
                 rec.submit_overlay(out)
             shown = rec.draw_rec(out.copy())
         else:
             shown = out
+        shown = sim.draw_notice(shown)          # Sec H2: aviso de paso omitido (sin aviso: el mismo objeto)
         q2 = time.perf_counter()
         cv2.imshow(WINDOW, shown); k = cv2.waitKeyEx(1)
         sim.loop_ms["camara_lectura"].append((q1 - q0) * 1000); sim.loop_ms["frame_3d"].append((q2 - q1) * 1000)
         sim.loop_ms["pantalla"].append((time.perf_counter() - q2) * 1000)
-        if rd_csv is not None and cam.fresh:
+        if rd_csv is not None and scored:
             r_ = sim.renderer
-            rd_csv.row({"frame": cam.frame_index, "t": round(now, 4), "preset": sim.preset, "gl_renderer": r_.info,
+            rd_csv.row({"frame": (meta or (cam.frame_index,))[0], "t": round(now, 4), "preset": sim.preset, "gl_renderer": r_.info,
                         "tier": r_.tier, "flags_hash": rd_fh, **r_.last_timings,
                         "render_ms": sim.render_ms[-1] if sim.render_ms else None,
                         "frame_ms": sim.frame_ms[-1] if sim.frame_ms else None,
@@ -1870,19 +2057,103 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
         elif kc in (ord('n'), ord('p')): sim.step_hint(+1)       # n oficial; p alias (versiones <= 1.3.32)
         elif kc == ord('b'): sim.step_hint(-1)
         elif kc == ord('r'):
-            if getattr(sim.tissue, "t", 0) > 10: save_report(sim)      # cada intento queda en progreso.csv
-            sim.tissue.reset(); ev_n = 0; sim.t_start = None; sim.hint_i = 0; sim._t_frame_last = None
-            sim.port_hits = 0; sim.port_conflict_s = 0.0; sim._port_in = False; sim._port_last_hit = -1e9; sim.port_min_mm = None
-            sim.frame_ms.clear(); sim.render_ms.clear(); sim._track_frames = 0; sim._track_hits = {}; sim.stage_ms.clear(); sim._mouse_frames = 0; sim._jaw_diag = {}; sim.tq.reset()
-            if sim.grasp is not None: sim.grasp.reset()
+            if _key_reset(sim): ev_n = 0
         elif kc == ord('s'):
             p = os.path.join("screenshots", datetime.now().strftime("py3d_%Y%m%d_%H%M%S_%f.png")); private_png(p, out); print("Captura:", p)
         elif kc == ord('j'):
-            save_report(sim)
-    cam.on_frame = None; rec.stop()
-    if rd_csv is not None:
-        rd_csv.close(); print("CSV de pasadas:", rd_csv.path)
-    summ = save_report(sim); cam.release()
+            _key_report(sim)
+
+
+def _log_rec_frame(sim, rec, meta, ev_n, threaded, frame_record):
+    """Una linea JSONL del frame puntuado. Sec H1: con hilo, tracker/grasp/aruco y ms de vision salen de la
+    instantanea tomada en vision_stage para ESE frame (sim._vis_record), no del estado vivo (ya del frame siguiente).
+    Sec H2: si vision_lock no se consigue a tiempo, se omite la linea (los eventos pasan a la siguiente)."""
+    evs = getattr(sim.tissue, "events", None) or []
+    ev_n = 0 if len(evs) < ev_n else ev_n
+    fi, ft = meta if meta is not None else (None, None)
+    snap = sim._vis_record if threaded else None
+    if not sim.try_vision_lock("registro de grabacion"):
+        return ev_n
+    try:
+        stages = {k_: v_[-1] for k_, v_ in sim.stage_ms.items() if len(v_)}
+        if snap is not None:
+            stages.update(snap[1])
+        rec.log_frame(frame_record(fi, rec.rel_time(ft), sim.tracker, sim.grasp,
+                                   None if sim.mode == "virtual" else getattr(sim.reg, "n_seen", None),
+                                   stages, evs[ev_n:], snapshot=None if snap is None else snap[0]))
+    finally:
+        sim.vision_lock.release()
+    return len(evs)
+
+
+def _reset_locked(sim):
+    """Reinicio de un intento (tecla r). El llamador TIENE vision_lock. Cubre el review 1.3.36 (item 7): todo el estado de
+    sesion (oclusion, tiempos de bucle, poses, areas, profundidad congelada, ultimas puntas, sangrado en GPU, metricas)."""
+    if getattr(sim.tissue, "t", 0) > 10: save_report(sim)      # cada intento queda en progreso.csv
+    sim.vision_epoch += 1          # Phys: los jobs de vision enviados antes de r (en vuelo o ya devueltos) se descartan
+    sim.tissue.reset(); sim.t_start = None; sim.hint_i = 0; sim._t_frame_last = None
+    sim.port_hits = 0; sim.port_conflict_s = 0.0; sim._port_in = False; sim._port_last_hit = -1e9; sim.port_min_mm = None
+    sim.scope_clean = True
+    sim.frame_ms.clear(); sim.render_ms.clear(); sim._track_frames = 0; sim._track_hits = {}; sim.stage_ms.clear(); sim._mouse_frames = 0; sim._jaw_diag = {}; sim.tq.reset()
+    for q_ in (getattr(sim, "loop_ms", None) or {}).values():
+        q_.clear()
+    sim.occ_stats = new_occ_stats()
+    sim.pose_frames = {"ar": 0, "virtual": 0, "sin_hoja": 0}; sim.mode_changes = 0; sim._mode_prev = None
+    sim._areas.clear(); sim._depth_frozen.clear(); sim._last_px.clear()
+    sim._real_hands = set(); sim._occ_pos = {}; sim._vis_record = None
+    sv = getattr(sim.renderer, "sangrado", None)
+    if sv is not None:             # charcos, gotas y mancha del sangrado visual (la textura GPU se limpia en el siguiente frame)
+        sv.reset()
+    if sim.grasp is not None: sim.grasp.reset()
+    if sim.tracker is not None and hasattr(sim.tracker, "reset_metrics"):
+        sim.tracker.reset_metrics()
+
+
+def _key_reset(sim):
+    """Tecla r (nuevo intento). Bajo vision_lock con timeout (Sec H2): el hilo de vision no escribe tracker/grasp/tq
+    mientras se reinicia. Phys: si el lock no se consigue en VISION_LOCK_TIMEOUT_S el reinicio NO se pierde:
+    sim._reset_pendiente = True y se aplica en el siguiente frame (_apply_pending_keys). True si se reinicio ahora."""
+    if not sim.try_vision_lock("tecla r"):
+        sim._reset_pendiente = True
+        return False
+    try:
+        _reset_locked(sim); sim._reset_pendiente = False
+    finally:
+        sim.vision_lock.release()
+    return True
+
+
+def _apply_pending_keys(sim):
+    """Phys: aplica r/j que no consiguieron vision_lock (sin esperar: acquire no bloqueante, un intento por frame).
+    Informe antes que reinicio. Devuelve True si se aplico un reinicio (el bucle pone ev_n = 0)."""
+    if not (sim._reset_pendiente or sim._reporte_pendiente):
+        return False
+    if not sim.vision_lock.acquire(timeout=0.0):
+        return False
+    reset = False
+    try:
+        if sim._reporte_pendiente:
+            sim._reporte_pendiente = False; save_report(sim)
+        if sim._reset_pendiente:
+            sim._reset_pendiente = False; _reset_locked(sim); reset = True
+    finally:
+        sim.vision_lock.release()
+    return reset
+
+
+def _key_report(sim):
+    """Tecla j (informe). Bajo vision_lock con timeout (Sec H2); si no se consigue, queda pendiente (Phys)."""
+    if not sim.try_vision_lock("tecla j"):
+        sim._reporte_pendiente = True
+        return None
+    try:
+        sim._reporte_pendiente = False
+        return save_report(sim)
+    finally:
+        sim.vision_lock.release()
+
+
+def _summary_card(out, summ, procedure):
     action = {"action": "close", "procedure": procedure}
     if summ:
         from .scoring import render_summary, summary_key_action
@@ -1904,12 +2175,22 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
     return action
 
 
-def save_report(sim, out_dir=None):
+def save_report(sim, out_dir=None, incomplete=None):
     """JSON completo + fila en <sessions_dir>/progreso.csv. Devuelve el resumen pedagogico (o None si falla).
-    Sin out_dir usa la misma carpeta que la grabacion (sim.sessions_dir, de recorder.sessions_dir(config))."""
+    Sin out_dir usa la misma carpeta que la grabacion (sim.sessions_dir, de recorder.sessions_dir(config)).
+    incomplete="motivo" (Sec H3): JSON minimo marcado incompleto, sin leer tracker/grasp/registrador ni fila en progreso.csv."""
     from endotrainer.core.storage import private_dir, private_open
     out_dir = out_dir or getattr(sim, "sessions_dir", None) or "sessions"
     private_dir(out_dir)
+    if incomplete:
+        rep = {"version": __version__, "fecha": datetime.now().strftime("%Y-%m-%d %H:%M"), "incompleto": True,
+               "motivo": str(incomplete), "procedimiento": getattr(sim, "procedure", None),
+               "_nota": "Informe incompleto: no se leyo el estado de tracking (hilo de vision sin terminar)."}
+        p = os.path.join(out_dir, datetime.now().strftime("sesion3d_%Y%m%d_%H%M%S_%f_incompleto.json"))
+        with private_open(p) as f:
+            json.dump(rep, f, indent=1, ensure_ascii=False, default=float)
+        print("Informe INCOMPLETO:", p)
+        return None
     rep = sim.report()
     if getattr(sim, "recorder", None) is not None and sim.recorder.enabled:
         rep["grabacion"] = sim.recorder.report()

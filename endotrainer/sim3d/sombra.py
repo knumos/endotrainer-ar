@@ -21,7 +21,6 @@ import numpy as np
 SOMBRA_DEFAULT = {"activa": True, "intensidad": 0.45, "radio_mm": 7.0, "aviso_mm": 3.0, "contacto_mm": 0.5,
                   "altura_max_mm": 30.0, "vastago_mm": 80.0, "vastago_intensidad": 0.6}
 MAX_TOOLS = 2
-_VIDX = {}                 # id(tejido) -> (clave de topologia, indices de vertices de superficie)
 
 
 def sombra_cfg(cfg):
@@ -73,9 +72,13 @@ def surface_height_under(tissue, p):
     if not len(F):
         return None
     key = (id(F), len(F), getattr(tissue, "topo", None))
-    c = _VIDX.get(id(tissue))
+    c = getattr(tissue, "_sombra_vidx", None)     # 1.3.37: cache en la propia instancia (antes dict global por id(): fuga y colision)
     if c is None or c[0] != key:       # indices de superficie cacheados por topologia (np.unique costaba ~0,4 ms/frame)
-        c = _VIDX[id(tissue)] = (key, np.unique(np.asarray(F).ravel()))
+        c = (key, np.unique(np.asarray(F).ravel()))
+        try:
+            tissue._sombra_vidx = c
+        except AttributeError:
+            pass
     v = x[c[1]]
     near = v[(np.abs(v[:, 0] - p[0]) < 0.003) & (np.abs(v[:, 1] - p[1]) < 0.003)]
     near = near[near[:, 2] <= p[2] + 0.002]          # superficie por debajo (o casi) de la punta, no un techo encima

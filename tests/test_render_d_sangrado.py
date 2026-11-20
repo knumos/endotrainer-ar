@@ -275,9 +275,9 @@ def _guion(app3d, sim, n=30, sangra=True, coag_at=None):
     for i in range(n):
         if sangra and i == 2 and hasattr(t, "bleeds"):
             x = t.positions(); vi = int(np.argmax(x[:, 2]))
-            t.bleeds.append({"p": x[vi].copy(), "t0": 10.0 + i / 15, "coag": None, "critica": True})
+            t.bleeds.append({"p": x[vi].copy(), "t0": i / 15, "coag": None, "critica": True})   # reloj de la sesion (1.3.37): t_start = 10.0 en el primer frame
         if coag_at is not None and i == coag_at and getattr(t, "bleeds", None):
-            t.bleeds[-1]["coag"] = 10.0 + i / 15
+            t.bleeds[-1]["coag"] = i / 15
         sim.frame(raw.copy(), 10.0 + i / 15, {"derecha": (150 + 2 * i, 90), "izquierda": (120, 70 + i)},
                   {"derecha": app3d.OPEN if i % 8 < 4 else app3d.CLOSED, "izquierda": app3d.CLOSED},
                   {"derecha": i % 5 == 0, "izquierda": False})

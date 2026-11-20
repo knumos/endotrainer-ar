@@ -4,6 +4,8 @@ textura procedural, vasos/nervio/ureter como tubos, ganglios, sangre, humo de en
 Postproceso: profundidad de campo, distorsion tipo ojo de pez, vineteado circular y tonemapping."""
 import numpy as np
 
+from .geom_util import side_vector
+
 VS_BG = """#version 330
 in vec2 p; out vec2 uv; void main(){ uv = vec2(p.x*0.5+0.5, 0.5-p.y*0.5); gl_Position = vec4(p, 0.9999, 1.0); }"""
 FS_BG = """#version 330
@@ -623,9 +625,24 @@ class LapRenderer:
             self.vao_t = ctx.vertex_array(pm, attrs, self.b_idx, skip_errors=True)
             self._topo = t.topo
         with tm.cpu("cpu_normales"):
-            self.b_pos.write(x.tobytes()); self.b_nrm.write(vertex_normals(x, F).tobytes())
+            self.b_pos.write(x.tobytes()); self.b_nrm.write(self._normales(x, F).tobytes())
         with tm.cpu("cpu_sangre"):
             self.b_bld.write(t.bleed_weights(x, now).astype(np.float32).tobytes())
+
+    def _normales(self, x, F):
+        """1.2 (fisica_perf.normales_kernel): normales del tejido en el kernel Taichi del solver si el tejido las
+        expone (Tissue3D y Anastomosis3D: positions() == solver.x); si no, o si el kernel falla, CPU de v1.3.33."""
+        nk = self.__dict__.get("_nk")
+        if nk is None:
+            from .fisica_perf import fp_on
+            sv = getattr(self.t, "solver", None)
+            nk = self._nk = bool(fp_on(getattr(self.t, "cfg", None), "normales_kernel") and hasattr(sv, "vertex_normals"))
+        if nk and len(F):
+            try:
+                return self.t.solver.vertex_normals(F)
+            except Exception as e:  # noqa: nunca romper el render por esta optimizacion
+                print("[aviso] normales_kernel desactivado (se usa CPU):", repr(e)); self._nk = False
+        return vertex_normals(x, F)
 
     def _release_ao(self):
         for r in getattr(self, "_ao_res", []):
@@ -699,7 +716,7 @@ class LapRenderer:
             L = float(np.clip(tl.get("len", 0.12), 0.12, 0.40))   # 1.3.22: hasta el borde si el eje viene de la imagen
             V, N, F = tube_mesh([p + axis * 0.009, p + axis * L], 0.0025, 12, 2)
             out.append((V, N, np.tile(col, (len(V), 1)), F))
-            side = np.cross(axis, [0, 0, 1.0]); side /= max(np.linalg.norm(side), 1e-9)
+            side = side_vector(axis)
             op = 0.004 if jaw == "ABIERTA" else 0.0006
             for sg in (-1, 1):
                 V, N, F = tube_mesh([p + axis * 0.009 + side * sg * 0.0007, p + side * sg * op], 0.0009, 10, 2)
@@ -722,7 +739,7 @@ class LapRenderer:
             axis = axis / np.linalg.norm(axis)
             L = float(np.clip(tl.get("len", 0.12), 0.12, 0.40))
             specs.append(([p + axis * 0.009, p + axis * L], 0.0025, 12, 2)); cols.append((0.55, 0.56, 0.58))
-            side = np.cross(axis, [0, 0, 1.0]); side /= max(np.linalg.norm(side), 1e-9)
+            side = side_vector(axis)
             op = 0.004 if jaw == "ABIERTA" else 0.0006
             for sg in (-1, 1):
                 specs.append(([p + axis * 0.009 + side * sg * 0.0007, p + side * sg * op], 0.0009, 10, 2))

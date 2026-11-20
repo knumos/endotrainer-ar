@@ -21,9 +21,16 @@ eventos y puntuacion identicos bit a bit al camino original en la caja (CPU x64)
                      (Moller-Trumbore + prefiltro AABB) en vez del heightfield 72x72 + marcha de 0,5 mm. NO da el
                      mismo punto (es la superficie real, ~0,25 mm en malla media y hasta ~2 cm en 'baja'): cambia el
                      agarre/profundidad, por eso queda off hasta validarlo con EndoPhys.
+  normales_kernel 1.2 (build aislado de evaluacion iso-1.5-1.2): normales por vertice del tejido calculadas en un
+                     kernel Taichi (XPBDSolver.vertex_normals) sobre el campo de posiciones del solver, en vez de
+                     np.cross + bincount en el host (render_gl.vertex_normals). Gather por vertice (CSR vertice->caras
+                     reconstruido solo al cambiar la topologia): sin atomicos, determinista, mismo orden de suma que
+                     bincount y acumulacion f64 donde el arch la soporta (CPU/CUDA; f32 en Vulkan/Metal). Igual a
+                     v1.3.33 dentro de tolerancia (ver tests/test_normales_kernel.py). ON por defecto en 1.3.37 (kill switch:
+                     normales_kernel: off).
 """
 FISICA_PERF_DEFAULT = {"hud_panel": "on", "kernel_subpaso": "off", "puntas_args": "on", "dist_vec": "on",
-                       "solape_gpu": "off", "ray_mt": "off"}
+                       "solape_gpu": "off", "ray_mt": "off", "normales_kernel": "on"}
 
 
 def fisica_perf_cfg(raw):
