@@ -107,14 +107,15 @@ class TestSec(Base):
         open(self.p + ".bak-notas.txt", "w").close()                 # no es una copia nuestra: no se toca
         self._wb(V3.encode()); cfg, out = self._load()
         baks = self._baks(); self.assertIn(self.p + ".bak-notas.txt", baks); baks.remove(self.p + ".bak-notas.txt")
-        self.assertEqual(len(baks), L.BAK_KEEP)
+        self.assertEqual(len(baks), L.BAK_KEEP + 1)                  # 1.3.41: las 3 mas nuevas + la mas antigua (pre-migracion)
         nueva = [b for b in baks if not b.endswith("-000000")]; self.assertEqual(len(nueva), 1)
         self.assertEqual(self._rb(nueva[0]), V3.encode())
-        self.assertIn(f"{self.p}.bak-20260105-000000", baks); self.assertNotIn(f"{self.p}.bak-20260101-000000", baks)
+        self.assertIn(f"{self.p}.bak-20260105-000000", baks); self.assertIn(f"{self.p}.bak-20260101-000000", baks)
+        self.assertNotIn(f"{self.p}.bak-20260102-000000", baks)
 
     def test_h1_copia_solo_despues_de_verificar_el_temporal(self):
         self._wb(V3.encode())
-        with mock.patch.object(L.yaml, "safe_load", side_effect=[yaml.safe_load(V3), {"x": 1}]):
+        with mock.patch.object(L.yaml, "safe_load", side_effect=[yaml.safe_load(V3), yaml.safe_load(V3), {"x": 1}]):
             cfg, out = self._load()
         self.assertEqual(self._rb(), V3.encode()); self.assertEqual(self._baks(), []); self.assertEqual(self._tmps(), [])
         self.assertIn("no equivale", out)
@@ -189,8 +190,8 @@ class TestSec(Base):
 
     def test_version(self):
         import json, endotrainer
-        self.assertEqual(endotrainer.__version__, "1.3.40")
-        self.assertEqual(json.load(open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8"))["version"], "1.3.40")
+        self.assertEqual(endotrainer.__version__, "1.3.41")
+        self.assertEqual(json.load(open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8"))["version"], "1.3.41")
 
 
 if __name__ == "__main__":

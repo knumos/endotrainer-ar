@@ -162,6 +162,11 @@ Verde = trayectoria / zona segura · Amarillo = objetivos (puntos, estaciones, m
 La anatomia es **esquematica y aproximada** (posiciones, trayectos y grosores elegidos para la practica en box-trainer, no anatomia real ni a escala). Revisar (1.3.0): estaciones JES y JSCCR, variabilidad de la cólica derecha, holgura tráquea/recurrente, trayecto del conducto torácico, nivel de ligadura de la VMI, nervios hipogástricos. Revisar: relaciones de ureter / vasos iliacos / nervio obturador en el modo pelvico y el 6; posiciones de AP, bronquio, recurrente y frenico en VATS; arco no-go de pared anterior en TAMIS; textos de los pasos.
 
 ## Changelog
+### 1.3.41 (notas de EndoSec sobre la migración de config.yaml)
+- **Arranques simultáneos:** antes de reescribir, la versión se comprueba con lo que hay en ese momento en el archivo (no con lo leído al arrancar). Si otro arranque ya lo migró, no se hace otra copia ni se rota nada (aviso «lo migró otro arranque»); si cambió a otra versión, no se toca.
+- **Copias:** además de las 3 más nuevas se conserva siempre la más antigua (la de antes de la migración).
+- **Ctrl+C justo después de reemplazar el archivo:** la copia recién creada ya no se borra (era la única del archivo anterior).
+- Defaults sin cambios: `vision_worker`, `normales_kernel`, `jaw_robust` y `jaw_scale_norm` OFF; profundidad ON.
 ### 1.3.40 (reescritura de config.yaml más segura; revisión de EndoSec y EndoPhys)
 - **Orden seguro al migrar `config.yaml` a `config_version: 4`:** se escribe un temporal en la misma carpeta, se sincroniza a disco (`fsync`), se vuelve a leer y se comprueba; solo entonces se crea la copia `config.yaml.bak-AAAAMMDD-HHMMSS` (en modo exclusivo: nunca pisa ni sigue un archivo o enlace que ya exista) y se reemplaza el archivo; en Linux/macOS también se sincroniza la carpeta. Si el reemplazo falla, la copia recién creada se borra; con Ctrl+C o cualquier error nunca queda un `.tmp` suelto.
 - **Copias:** si ya hay una copia idéntica al archivo actual se reutiliza (no se crean `-2`, `-3`…); se conservan solo las 3 copias más nuevas (otros archivos de la carpeta no se tocan).
