@@ -874,7 +874,8 @@ class Sim3D:
         tdt = event_dt(self.timers, dt, now, self._t_frame_last); self._t_frame_last = now   # solo temporizadores
         if self.port:
             self._port_collide(tools, tdt, now)
-        self.tissue.step(dt, step_tools, now - self.t_start)
+        t_sim = now - self.t_start           # reloj de la sesion: el mismo para fisica (b['t0'], b['coag']) y render del sangrado
+        self.tissue.step(dt, step_tools, t_sim)
         solape = self.c["fisica_perf"]["solape_gpu"] == "on"
         if not solape:
             self._adapt()
@@ -898,7 +899,7 @@ class Sim3D:
             draw_tools.append(dt_)
         if n_occ:
             self.occ_stats["frames_con_oclusor"] += 1
-        out = self.renderer.render(raw, self.K, R, tv, now, draw_tools, self.opacity)
+        out = self.renderer.render(raw, self.K, R, tv, t_sim, draw_tools, self.opacity)
         if self.mirror:   # espejo: practicar el lado contralateral (la anatomia del JSON es la pared DERECHA)
             out = np.ascontiguousarray(out[:, ::-1])
         self.render_ms.append((time.perf_counter() - r0) * 1000)
@@ -1191,6 +1192,12 @@ class Sim3D:
     def step_hint(self, d):
         if self.hints:
             self.hint_i = int(np.clip(self.hint_i + d, 0, len(self.hints) - 1))
+
+    def close(self):
+        """Libera el renderer (texturas, FBOs y contexto GL propio). Idempotente. No usar el renderer despues."""
+        r = getattr(self, "renderer", None)
+        if r is not None and hasattr(r, "release"):
+            r.release()
 
     def report(self):
         fm = np.array(self.frame_ms[-600:] or [0]); rm = np.array(self.render_ms[-600:] or [0])
@@ -1622,6 +1629,7 @@ def bench(preset="auto", backend_name=None, frames=180, w=1280, h=720, procedure
     if "render_d" in r:                     # opcion D: tier, flags y (con gl_timers) ms por pasada
         out["render_d"] = r["render_d"]
         out["gl_ms"] = {k: v for k, v in sim.stage_report().items() if k.startswith(("gl_", "cpu_"))}
+    sim.close()                             # sin fuga de contextos GL entre las ~26 llamadas de selftest/measure_*
     return out
 
 
@@ -1883,6 +1891,7 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
     if rd_csv is not None:
         rd_csv.close(); print("CSV de pasadas:", rd_csv.path)
     summ = save_report(sim); cam.release()
+    sim.close()                           # al repetir/siguiente (main3d) se crea otro Sim3D: libera el contexto GL anterior
     action = {"action": "close", "procedure": procedure}
     if summ:
         from .scoring import render_summary, summary_key_action

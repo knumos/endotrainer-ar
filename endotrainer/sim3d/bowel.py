@@ -235,6 +235,20 @@ class Anastomosis3D:
         dt_ev = event_dt(self.timers, dt, now, self._t_last); self._t_last = now; self._dt = dt_ev   # aguja y nudo
         a = self.a
         tips = [None, None]; tr = [0.0, 0.0]; owners = [None, None]
+        # mano sin tracking (ausente o sin pos): se suelta lo que sujetaba (como Tissue3D.step); sin traccion fantasma
+        activas = {h_ for h_, t_ in (tools or {}).items() if t_ and t_.get("pos") is not None}
+        for h_ in list(self.pulling):
+            if h_ not in activas:
+                if self.pulling.get(h_) and h_ != self.a["needle_hand"]:
+                    self.pull_plane = None
+                self.pulling[h_] = False
+                self.alert_levels.pop(h_, None)
+                if h_ in self.jaw:
+                    self.jaw[h_] = OPEN
+        for h_ in [k_ for k_ in self.alert_levels if k_ not in activas]:
+            self.alert_levels.pop(h_, None)
+        if self.cur is not None and self.cur.get("hand") not in activas:
+            self.cur = None
         for h, (hand, tl) in self._slots(tools):
             p, jaw = tl.get("pos"), tl.get("jaw"); prev = self.jaw.get(hand); owners[h] = hand
             if p is None:

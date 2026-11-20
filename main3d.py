@@ -83,14 +83,16 @@ if a.check or a.selftest:
     from endotrainer.sim3d import selftest
     rep = selftest.run(frames=20 if a.check else 60, cameras=True, procs=None if a.selftest else ["pelvis"])
     sys.exit(0 if rep["ok"] else 1)
+proc_cli = a.proc or "pelvis"          # --proc sin dar = menu en vivo; --bench/--demo usan pelvis
 if a.bench:
-    print(json.dumps(app3d.bench(a.preset, a.backend, procedure=a.proc, local_cfg=_rd_local), indent=1)); sys.exit(0)
+    print(json.dumps(app3d.bench(a.preset, a.backend, procedure=proc_cli, local_cfg=_rd_local), indent=1)); sys.exit(0)
 if a.demo:
-    key = app3d.report_key(a.proc)
+    key = app3d.report_key(proc_cli)
     if key == "anastomosis_3d":
-        _, rep, _ = app3d.run_demo_anastomosis(a.demo, preset=a.preset, backend_name=a.backend, procedure=a.proc)
+        sim_, rep, _ = app3d.run_demo_anastomosis(a.demo, preset=a.preset, backend_name=a.backend, procedure=proc_cli)
     else:
-        _, rep, _ = app3d.run_demo(a.demo, preset=a.preset, backend_name=a.backend, procedure=a.proc)
+        sim_, rep, _ = app3d.run_demo(a.demo, preset=a.preset, backend_name=a.backend, procedure=proc_cli)
+    sim_.close()
     print(json.dumps(rep[key], indent=1, ensure_ascii=False, default=float)); sys.exit(0)
 try:
     from endotrainer.sim3d import menu as menu3d
