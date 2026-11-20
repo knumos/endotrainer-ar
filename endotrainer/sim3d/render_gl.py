@@ -4,7 +4,7 @@ textura procedural, vasos/nervio/ureter como tubos, ganglios, sangre, humo de en
 Postproceso: profundidad de campo, distorsion tipo ojo de pez, vineteado circular y tonemapping."""
 import numpy as np
 
-from .geom_util import side_vector
+from .geom_util import check_faces, side_vector
 
 VS_BG = """#version 330
 in vec2 p; out vec2 uv; void main(){ uv = vec2(p.x*0.5+0.5, 0.5-p.y*0.5); gl_Position = vec4(p, 0.9999, 1.0); }"""
@@ -200,6 +200,7 @@ def sphere_mesh(c, r, n=14):
 
 
 def vertex_normals(x, F):
+    F = check_faces(F, len(x), "vertex_normals")        # 1.3.38: la misma validacion de F que el kernel (Sec H4)
     n = np.cross(x[F[:, 1]] - x[F[:, 0]], x[F[:, 2]] - x[F[:, 0]])
     # bincount (acumula en float64) en vez de np.add.at: mismas normales (dif. < 1e-5), ~1,6x mas rapido en ultra
     vn = np.empty_like(x); idx = np.asarray(F).ravel()

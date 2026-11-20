@@ -112,10 +112,11 @@ class VisionWorker:
 
 
 def vision_worker_on(local_cfg):
-    """config.yaml tracking.vision_worker: on|off (bool YAML). Default ON (1.3.37)."""
-    v = ((local_cfg or {}).get("tracking") or {}).get("vision_worker", "on")
+    """config.yaml tracking.vision_worker: on|off (bool YAML). Default OFF (1.3.38; ON en 1.3.37): sin la clave la vision
+    corre secuencial (sin +1 frame de latencia). Para encender el hilo: tracking: {vision_worker: on}."""
+    v = ((local_cfg or {}).get("tracking") or {}).get("vision_worker", "off")
     s = ("on" if v else "off") if isinstance(v, bool) else str(v).strip().lower()
-    return s != "off"
+    return s in ("on", "true", "1", "yes")
 
 
 def live_frame_worker(sim, worker, raw, now, fresh, previous=None, meta=None):
@@ -137,6 +138,11 @@ def live_frame_worker(sim, worker, raw, now, fresh, previous=None, meta=None):
            "record": bool(rec is not None and getattr(rec, "active", False)),   # Sec H1: instantanea para el JSONL
            "epoch": getattr(sim, "vision_epoch", 0)}                             # Phys: epoca de reinicio al enviar
     vis = worker.exchange(job)
+    if getattr(sim, "_reset_pendiente", False) is True:
+        # Phys 1.3.38: r esta pendiente (el lock estaba ocupado): lo que devuelve vision es de ANTES de r; no se puntua
+        # ni se simula hasta que _apply_pending_keys aplique el reinicio (el resultado se descarta).
+        sim.vision_reset_pend_drops = getattr(sim, "vision_reset_pend_drops", 0) + 1
+        return (previous if previous is not None else raw).copy(), False, None
     if vis is None:
         return (previous if previous is not None else raw).copy(), False, None
     if vis.get("descartado_epoca"):        # lo descarto vision_stage (ya contado): job anterior a la tecla r

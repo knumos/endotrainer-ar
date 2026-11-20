@@ -111,7 +111,8 @@ class TestNormalesKernel(unittest.TestCase):
 
     def test_flag_default_y_kill_switch(self):
         from endotrainer.sim3d.fisica_perf import FISICA_PERF_DEFAULT, fp_on
-        self.assertEqual(FISICA_PERF_DEFAULT["normales_kernel"], "on")
+        self.assertEqual(FISICA_PERF_DEFAULT["normales_kernel"], "off")      # 1.3.38
+        self.assertFalse(fp_on({}, "normales_kernel")); self.assertTrue(fp_on({"fisica_perf": {"normales_kernel": "on"}}, "normales_kernel"))
         self.assertFalse(fp_on({"fisica_perf": {"normales_kernel": "off"}}, "normales_kernel"))
 
 

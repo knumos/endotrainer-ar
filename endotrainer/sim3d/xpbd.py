@@ -271,13 +271,8 @@ class XPBDSolver:
     def _nrm_topology(self, F):
         """CSR vertice -> caras (host, solo si cambia el CONTENIDO de F). Sec H4: valida 0 <= F < n antes de convertir
         a int32 (el kernel no comprueba limites: un indice fuera de rango leeria/escribiria fuera de self.x)."""
-        F = np.asarray(F)
-        if F.size and (F.ndim != 2 or F.shape[1] != 3):
-            raise ValueError(f"normales_kernel: F con forma {F.shape}, se espera (m, 3)")
-        if F.size and not np.issubdtype(F.dtype, np.integer):
-            raise ValueError(f"normales_kernel: F de tipo {F.dtype}, se esperan indices enteros")
-        if F.size and (int(F.min()) < 0 or int(F.max()) >= self.n):
-            raise ValueError(f"normales_kernel: indices de F fuera de [0, {self.n}) (min {int(F.min())}, max {int(F.max())})")
+        from .geom_util import check_faces
+        F = check_faces(F, self.n, "normales_kernel")
         F = np.ascontiguousarray(F, np.int32).reshape(-1, 3)
         if len(F) > self._nrm_cap:
             raise ValueError(f"normales_kernel: {len(F)} caras > cota {self._nrm_cap}")
