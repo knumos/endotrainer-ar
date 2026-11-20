@@ -107,7 +107,7 @@ class TestAvisoYLock(unittest.TestCase):
                 self.assertFalse(sim.try_vision_lock("HUD"))
             self.assertEqual(pr.call_count, 1)                      # la primera vez siempre; las demas dentro de 1 s no
             self.assertEqual(sim.lock_skips["HUD"], 5)               # pero se siguen contando
-            sim._lock_print_t -= 1.5                                 # pasa mas de un segundo
+            sim._lock_print_t["HUD"] -= 1.5                           # pasa mas de un segundo
             sim.try_vision_lock("HUD"); self.assertEqual(pr.call_count, 2)
 
 
@@ -136,8 +136,8 @@ class TestCodigo(unittest.TestCase):
 
     def test_version(self):
         import endotrainer, json
-        self.assertEqual(endotrainer.__version__, "1.3.38")
-        self.assertEqual(json.load(open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8"))["version"], "1.3.38")
+        self.assertEqual(endotrainer.__version__, "1.3.39")
+        self.assertEqual(json.load(open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8"))["version"], "1.3.39")
 
 
 @unittest.skipUnless(HAVE_SIM, "requiere taichi + moderngl")

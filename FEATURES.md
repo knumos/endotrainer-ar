@@ -40,6 +40,10 @@
 - Colon: anastomosis termino-terminal de colon. Nudo de cirujano en todas las anastomosis.
 
 
+## 1.3.39 (sobre 1.3.38)
+- Migración a `config_version: 4` persistida en `config.yaml` (copia con fecha, solo las líneas afectadas, comentarios intactos; si no se puede editar con seguridad solo avisa) y `vision_worker` incluido.
+- `informes_fallidos` y `descartados_reset_pendiente` en el informe; `j` y las teclas pendientes toleran un fallo de `save_report`; aviso de `vision_lock` limitado por paso.
+
 ## 1.3.38 (defaults conservadores, sobre 1.3.37)
 - `vision_worker`, `normales_kernel`, `jaw_robust` y `jaw_scale_norm` apagados por defecto (se encienden en `config.yaml`; ver changelog del README). `config_version: 4` pasa a `false` esos jaw en configs viejas.
 - `r`/`j` pendientes no puntúan con visión previa; aviso «pendiente»; `c` y `x` bajo `vision_lock`; aviso de consola limitado a 1/s; validación de `F` también en CPU.
