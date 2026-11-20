@@ -4,9 +4,11 @@ El zip de cada version trae config.yaml.example y nunca config.yaml: descomprimi
 borra los colores calibrados (asistente / tecla k), la camara ni los umbrales de pinza. Si falta config.yaml se crea
 copiando la plantilla. Un config.yaml anterior a 1.3.20 (sin config_version >= 2) traia tracking.depth.enabled y
 tracking.collar.enabled = true como valor de fabrica, no como eleccion del usuario: se ignoran (quedan en off)."""
+import codecs
 import os
 import re
 import shutil
+import stat
 import tempfile
 from datetime import datetime
 
@@ -156,63 +158,194 @@ def _edit_tracking_keys(text, keys):
     return "".join(lines)
 
 
+BAK_KEEP = 3          # 1.3.40 (Sec H-1): copias config.yaml.bak-* que se conservan (las mas nuevas)
+_BAK_RX = re.compile(r"\.bak-(\d{8}-\d{6})(?:-(\d+))?$")
+
+
+def _read_config_bytes(path):
+    """(texto, bom, error). UTF-8 con o sin BOM (Bloc de notas de Windows lo pone). Si no es UTF-8 (p. ej. latin-1),
+    error = 'no es UTF-8 ...' y el texto se decodifica como cp1252/latin-1 solo para LEER (nunca se reescribe)."""
+    with open(path, "rb") as f:
+        raw = f.read()
+    bom = raw.startswith(codecs.BOM_UTF8)
+    try:
+        return raw.decode("utf-8-sig"), bom, None, raw
+    except UnicodeDecodeError as e:
+        try:
+            text = raw.decode("cp1252")
+        except UnicodeDecodeError:
+            text = raw.decode("latin-1")
+        return text, False, f"no es UTF-8 ({e.reason} en el byte {e.start}); se leyo como latin-1 y no se reescribe", raw
+
+
+def _fsync_dir(d):
+    """Sec H-3: en POSIX, fsync del directorio para que el rename sobreviva a un corte de luz. En Windows no aplica."""
+    if os.name != "posix":
+        return
+    try:
+        fd = os.open(d, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+
+
+def _baks(path):
+    """Copias regulares (no enlaces) path.bak-AAAAMMDD-HHMMSS[-n], de la mas nueva a la mas vieja."""
+    d = os.path.dirname(os.path.abspath(path)); base = os.path.basename(path); out = []
+    try:
+        names = os.listdir(d)
+    except OSError:
+        return []
+    for n in names:
+        if not n.startswith(base + ".bak-"):
+            continue
+        m = _BAK_RX.search(n[len(base):])
+        if not m or m.start() != 0:
+            continue
+        fp = os.path.join(d, n)
+        try:
+            st = os.lstat(fp)
+        except OSError:
+            continue
+        if stat.S_ISREG(st.st_mode):
+            out.append((m.group(1), int(m.group(2) or 1), fp))
+    return [fp for _, _, fp in sorted(out, reverse=True)]
+
+
+def _same_bytes(fp, raw):
+    try:
+        if os.path.getsize(fp) != len(raw):
+            return False
+        with open(fp, "rb") as f:
+            return f.read() == raw
+    except OSError:
+        return False
+
+
+def _make_bak(path, raw):
+    """Sec H-1/H-5: reutiliza una copia identica existente; si no, crea una nueva en exclusiva (open 'xb': nunca pisa
+    ni sigue un archivo/enlace que ya exista) y la sincroniza. Devuelve (ruta, creada_ahora)."""
+    for fp in _baks(path):
+        if _same_bytes(fp, raw):
+            return fp, False
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    for n in range(1, 100):
+        bak = f"{path}.bak-{stamp}" + (f"-{n}" if n > 1 else "")
+        try:
+            f = open(bak, "xb")
+        except FileExistsError:
+            continue
+        try:
+            with f:
+                f.write(raw); f.flush(); os.fsync(f.fileno())
+            try:
+                shutil.copymode(path, bak)
+            except OSError:
+                pass
+        except BaseException:
+            try:
+                os.remove(bak)
+            except OSError:
+                pass
+            raise
+        return bak, True
+    raise OSError("no se pudo crear una copia config.yaml.bak-* nueva")
+
+
+def _rotate_baks(path, keep_path, keep=BAK_KEEP):
+    """Sec H-1: deja solo las `keep` copias mas nuevas (nunca borra la que se acaba de usar)."""
+    baks = _baks(path); keep_set = set(baks[:keep]) | {keep_path}
+    for fp in baks:
+        if fp not in keep_set:
+            try:
+                os.remove(fp)
+            except OSError:
+                pass
+
+
 def persist_v4(path, raw_cfg, verbose=True):
-    """1.3.39 (Phys): escribe en disco la migracion a config_version 4 que migrate() hace en memoria, para que el archivo no
-    siga diciendo `jaw_robust: true` (y que subir a mano config_version a 4 no vuelva a encender las mordazas).
-    - Solo para config_version 3 (los esquemas < 3 tienen ademas la migracion de profundidad; esos solo avisan).
-    - Antes de escribir, copia `config.yaml.bak-AAAAMMDD-HHMMSS` junto al archivo.
-    - Edita lineas concretas (comentarios intactos), re-lee el resultado y comprueba que equivale a la migracion en memoria;
-      si algo no cuadra, no escribe y devuelve un aviso (la migracion en memoria se aplica igual).
+    """1.3.39 (Phys), endurecido en 1.3.40 (Sec H-1..H-7, Phys BOM): escribe en disco la migracion a config_version 4 que
+    migrate() hace en memoria, para que el archivo no siga diciendo `jaw_robust: true` (y que subir a mano config_version a 4
+    no vuelva a encender las mordazas).
+    - Solo config_version 3 (los esquemas < 3 tienen ademas la migracion de profundidad: esos solo avisan).
+    - Enlace simbolico (H-2): NO se reescribe (se avisa). Reescribir el destino podria tocar un archivo compartido o fuera de
+      la carpeta, y os.replace sobre el enlace lo cambiaria por un archivo normal; la migracion en memoria se aplica igual.
+    - No UTF-8 (H-7, p. ej. latin-1): no se reescribe (se avisa). UTF-8 con BOM: se lee con utf-8-sig y el BOM se conserva.
+    - Edita lineas concretas (comentarios intactos). Orden: temporal en la misma carpeta -> fsync -> se RE-LEE el temporal y
+      se comprueba que equivale a la migracion en memoria -> copia config.yaml.bak-AAAAMMDD-HHMMSS (exclusiva, o se reutiliza
+      una identica) -> os.replace -> fsync del directorio (POSIX). Si os.replace falla se borra la copia creada; con
+      Ctrl+C o cualquier excepcion nunca queda un .tmp huerfano (finally). Se conservan las BAK_KEEP copias mas nuevas.
     Devuelve (escrito: bool, mensaje | None, ruta_copia | None)."""
+    tmp = None; bak = None; bak_new = False; replaced = False
     try:
         if _version(raw_cfg) != 3:
             return False, None, None
+        if os.path.islink(path):
+            return False, "config.yaml es un enlace simbolico: no se reescribe (edita el archivo de destino a mano)", None
         t = raw_cfg.get("tracking") if isinstance(raw_cfg, dict) else None
         keys = [k for k in V4_OFF_KEYS if isinstance(t, dict) and k in t and _truthy(t[k])]
-        with open(path, "rb") as f:
-            raw = f.read()
-        try:
-            text = raw.decode("utf-8")
-        except UnicodeDecodeError:
-            return False, "no es UTF-8", None
+        text, bom, err, raw = _read_config_bytes(path)
+        if err:
+            return False, err, None
         new = _edit_tracking_keys(text, keys)
         if new is None:
             return False, "formato no editable de forma segura (estilo flow, clave repetida o valor multilinea)", None
         mem, _ = migrate(raw_cfg)
-        got = yaml.safe_load(new) or {}
         exp = dict(mem); exp["config_version"] = CONFIG_VERSION
-        if got != exp or migrate(got)[1]:
-            return False, "la edicion no equivale a la migracion en memoria (no se escribio)", None
-        stamp = datetime.now().strftime("%Y%m%d-%H%M%S"); bak = f"{path}.bak-{stamp}"; n = 1
-        while os.path.exists(bak):
-            n += 1; bak = f"{path}.bak-{stamp}-{n}"
-        shutil.copy2(path, bak)
+        data = (codecs.BOM_UTF8 if bom else b"") + new.encode("utf-8")
         d = os.path.dirname(os.path.abspath(path))
         fd, tmp = tempfile.mkstemp(prefix=".config-", suffix=".tmp", dir=d)
+        with os.fdopen(fd, "wb") as f:
+            f.write(data); f.flush(); os.fsync(f.fileno())
         try:
-            with os.fdopen(fd, "wb") as f:
-                f.write(new.encode("utf-8"))
-            try:
-                shutil.copymode(path, tmp)
-            except OSError:
-                pass
-            os.replace(tmp, path)
-        except Exception:
-            if os.path.exists(tmp):
-                os.remove(tmp)
-            raise
+            shutil.copymode(path, tmp)
+        except OSError:
+            pass
+        with open(tmp, "rb") as f:                         # verificacion sobre lo que de verdad quedo en disco
+            back = f.read()
+        got = yaml.safe_load(back.decode("utf-8-sig")) or {}
+        if back != data or got != exp or migrate(got)[1]:
+            return False, "la edicion no equivale a la migracion en memoria (no se escribio)", None
+        bak, bak_new = _make_bak(path, raw)
+        os.replace(tmp, path); replaced = True; tmp = None
+        _fsync_dir(d)
+        _rotate_baks(path, bak)
         return True, None, bak
     except Exception as e:  # noqa: nunca romper el arranque por esto
         return False, f"{type(e).__name__}: {e}", None
+    finally:
+        if tmp is not None and os.path.exists(tmp):
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+        if bak_new and not replaced and bak is not None:
+            try:
+                os.remove(bak)
+            except OSError:
+                pass
+
+
+def _param_keys(raw_cfg, keys):
+    """Claves apagadas cuyo valor tenia parametros (dict o valor no booleano): se pierden del archivo, quedan en la copia."""
+    t = (raw_cfg or {}).get("tracking") or {}
+    return [k for k in keys if isinstance(t.get(k), dict)]
 
 
 def load_config(path="config.yaml", create=True, verbose=True):
     if create:
         ensure_config(path)
-    cfg = {}
+    cfg = {}; read_err = None
     if os.path.exists(path):
-        with open(path, encoding="utf-8") as f:
-            cfg = yaml.safe_load(f) or {}
+        text, _bom, read_err, _raw = _read_config_bytes(path)     # utf-8-sig (BOM) y, si no es UTF-8, lectura latin-1
+        cfg = yaml.safe_load(text) or {}
+        if read_err and verbose:
+            print(f"[config] AVISO: {path} {read_err}; guardalo como UTF-8 (en el Bloc de notas: Guardar como -> UTF-8)")
     raw_cfg = cfg
     cfg, notes = migrate(cfg)
     if verbose:
@@ -221,13 +354,21 @@ def load_config(path="config.yaml", create=True, verbose=True):
     if os.path.exists(path) and _version(raw_cfg) < CONFIG_VERSION:
         done, why, bak = persist_v4(path, raw_cfg, verbose)
         keys = [k for k in V4_OFF_KEYS if isinstance((raw_cfg or {}).get("tracking"), dict) and _truthy(raw_cfg["tracking"].get(k))]
-        if done and verbose:
-            print(f"[config] {path} actualizado a config_version {CONFIG_VERSION}"
-                  + (f" ({', '.join('tracking.' + k for k in keys)} -> off)" if keys else "") + f"; copia: {bak}")
-        elif not done and keys and verbose:
+        if done:
+            cfg["config_version"] = CONFIG_VERSION       # Phys 1.3.40: el dict refleja lo que ya dice el disco
+            if verbose:
+                print(f"[config] {path} actualizado a config_version {CONFIG_VERSION}"
+                      + (f" ({', '.join('tracking.' + k for k in keys)} -> off)" if keys else "") + f"; copia: {bak}")
+                pk = _param_keys(raw_cfg, keys)
+                if pk:
+                    print(f"[config] AVISO: los parametros de {', '.join('tracking.' + k for k in pk)} (valor apagado) ya no "
+                          f"estan en {path}; quedan en la copia {bak}. Para recuperarlos, copialos desde ahi y pon 'config_version: {CONFIG_VERSION}'.")
+        elif keys and verbose:
+            pk = _param_keys(raw_cfg, keys)
             print(f"[config] AVISO: {path} sigue con {', '.join('tracking.' + k for k in keys)} encendido(s) en el archivo "
                   f"(config_version {_version(raw_cfg)}); en memoria quedan OFF. "
                   + (f"No se reescribio el archivo ({why}). " if why else "Archivo de esquema antiguo: no se reescribe. ")
                   + f"Edita {path}: pon esas claves en false/off y 'config_version: {CONFIG_VERSION}' "
-                  f"(si solo subes config_version a {CONFIG_VERSION}, se encenderian).")
+                  f"(si solo subes config_version a {CONFIG_VERSION}, se encenderian)."
+                  + (f" Si las apagas a mano, guarda antes los parametros de {', '.join('tracking.' + k for k in pk)}." if pk else ""))
     return cfg
