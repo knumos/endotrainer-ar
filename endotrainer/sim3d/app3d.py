@@ -464,9 +464,22 @@ def new_occ_stats():
     return {"frames": 0, "frames_con_oclusor": 0, "por_mano": {}, "sin_eje": {}, "dentro_tejido": {}, "alternada": 0}
 
 
+class _GLFrame:
+    """1.3.43: marcador que devuelve frame_from_vision con salida GPU: la imagen esta en el FBO de presentacion
+    (window_gl.PresentTarget.read_bgr() la lee bajo demanda)."""
+    def __repr__(self):
+        return "GL_FRAME"
+
+
+GL_FRAME = _GLFrame()
+
+
 class Sim3D:
-    def __init__(self, w=1280, h=720, preset="auto", backend_name=None, local_cfg=None, calib=None, verbose=True, procedure="pelvis"):
+    def __init__(self, w=1280, h=720, preset="auto", backend_name=None, local_cfg=None, calib=None, verbose=True, procedure="pelvis",
+                 gl_ctx=None):
         self.c = proc_cfg(procedure); local_cfg = local_cfg or {}
+        # 1.3.43: gl_ctx = contexto de la ventana GLFW (salida GPU opcional, --display glfw); None = OpenCV (defecto)
+        self.gl_out = None; self.display_backend = "opencv"
         lt = (local_cfg.get("sim3d_gpu") or {}).get("timers")      # config.yaml: sim3d_gpu.timers (anula el JSON)
         if lt:
             self.c["timers"] = {**(self.c.get("timers") or {}), **lt}
@@ -503,7 +516,7 @@ class Sim3D:
         self.port = self.c.get("port"); self.port_hits = 0; self.port_conflict_s = 0.0; self._port_in = False; self._port_last_hit = -1e9; self.port_min_mm = None
         self.max_sub = self.tissue.substeps
         self.w, self.h = w, h
-        self.renderer = LapRenderer(self.tissue, w, h, self.c, self.c["colors"])
+        self.renderer = LapRenderer(self.tissue, w, h, self.c, self.c["colors"], ctx=gl_ctx)
         self.K, self.dist = intrinsics(w, h, self.c["camera"]["hfov_deg"], calib)
         self.reg = ArucoRegistrar(self.c, self.K, self.dist)
         mm = (local_cfg.get("aruco") or {}).get("min_markers")     # config.yaml (aruco.min_markers); por defecto 3
@@ -523,6 +536,7 @@ class Sim3D:
         self.depth_cfg = {"enabled": bool(dc.get("enabled", DEPTH_DEFAULT_ON)), "marker_mm": float(dc.get("marker_mm", 10.0)),
                           "snap_mm": float(dc.get("snap_mm", 4.0))}
         self._areas = {}; self._depth_frozen = {}
+        self._jaw_blobs = {}; self._jaw_mode = {}   # 1.3.43: cintas vistas / modo de mordaza (profundidad x1,41)
         cc = (local_cfg.get("tracking") or {}).get("collar") or {}
         # collar ArUco OPCIONAL (off por defecto desde 1.3.20): solo diagnostico (HUD/informe); nunca mueve la punta
         self.collar = CollarTracker(self.c, self.K, self.dist, {k: v for k, v in cc.items() if k != "enabled"}) if cc.get("enabled", False) else None
@@ -725,8 +739,16 @@ class Sim3D:
             closing = g is not None and (g.state.get(hand) == CLOSED or hand in getattr(g, "_pending", {}))
         if closing and hand in self._depth_frozen:
             return self._depth_frozen[hand]
+        # 1.3.43 (fix x1,41 de la 1.3.42): con UNA sola cinta vista y sin fusion (modo retenida / agotada /
+        # sin_referencia) el area ya es la de una marca: /2 la alejaba x1,41 (+5-8 cm). Se congela la ultima
+        # profundidad valida si existe; si no, se usa el area de una cinta tal cual.
+        nb = (getattr(self, "_jaw_blobs", None) or {}).get(hand)
+        md = (getattr(self, "_jaw_mode", None) or {}).get(hand)
+        single = nb == 1 and md in ("retenida", "agotada", "sin_referencia")
+        if single and hand in self._depth_frozen:
+            return self._depth_frozen[hand]
         a = self._areas.get(hand)
-        z = depth_from_area(None if not a else a / 2.0, float(self.K[0, 0]), self.depth_cfg["marker_mm"])
+        z = depth_from_area(None if not a else (float(a) if single else a / 2.0), float(self.K[0, 0]), self.depth_cfg["marker_mm"])
         if closing:
             return z
         if z is None:
@@ -838,6 +860,8 @@ class Sim3D:
             self._vstage("color_hsv")
             # area de las DOS marcas (abierta) o del blob fusionado (cerrada): no salta al cerrar; None = posicion retenida
             vis["areas"] = {k: getattr(self.tracker, "area_total", {}).get(k) for k in tips}
+            vis["jaw_blobs"] = {k: (getattr(self.tracker, "jaw_blobs", None) or {}).get(k) for k in tips}
+            vis["jaw_mode"] = {k: (getattr(self.tracker, "jaw_mode", None) or {}).get(k) for k in tips}
             vis["collar"] = self._collar_reliable(self.collar_seen(raw), tips)
             self._vstage("collar")
             self._track_frames += 1
@@ -924,6 +948,10 @@ class Sim3D:
         tips_px = dict(tips_px or {}); jaws = dict(jaws or {}); cautery = dict(cautery or {})
         if vis["areas"] is not None:
             self._areas = vis["areas"]
+        if vis.get("jaw_blobs") is not None:
+            self._jaw_blobs = vis["jaw_blobs"]
+        if vis.get("jaw_mode") is not None:
+            self._jaw_mode = vis["jaw_mode"]
         if vis["collar"] is not None:
             self._collar = vis["collar"]
         self._closing = vis.get("closing") or {}
@@ -1009,6 +1037,11 @@ class Sim3D:
             draw_tools.append(dt_)
         if n_occ:
             self.occ_stats["frames_con_oclusor"] += 1
+        if self.gl_out is not None:   # 1.3.43 salida GPU (--display glfw): al FBO de presentacion, sin readback
+            self.renderer.render_to_screen(raw, self.K, R, tv, t_sim, draw_tools, self.opacity, mirror=self.mirror,
+                                           target_fbo=self.gl_out.begin())
+            self.render_ms.append((time.perf_counter() - r0) * 1000)
+            return self._gl_finish(raw, tools, solape, t0)
         out = self.renderer.render(raw, self.K, R, tv, t_sim, draw_tools, self.opacity)
         if self.mirror:   # espejo: practicar el lado contralateral (la anatomia del JSON es la pared DERECHA)
             out = np.ascontiguousarray(out[:, ::-1])
@@ -1033,6 +1066,44 @@ class Sim3D:
         self._stage("hud")
         self.frame_ms.append((time.perf_counter() - t0) * 1000)
         return out
+
+    def _gl_finish(self, raw, tools, solape, t0):
+        """1.3.43 (salida GPU): mismo final que frame_from_vision con OpenCV (sync de solape, timers, HUD), pero el HUD,
+        el panel g y la depuracion se convierten en una capa RGBA (overlay_layer: las MISMAS funciones de dibujo) que se
+        mezcla en la GPU dentro del FBO de presentacion. El FBO queda = out de OpenCV (captura s, grabacion, tarjeta)."""
+        from .window_gl import overlay_layer
+        if solape:
+            from .fisica_perf import sync_fisica
+            sync_fisica(self.tissue); self._adapt()
+        self._stage("render")
+        for k_, v_ in self.renderer.last_timings.items():
+            self.stage_ms.setdefault(k_, deque(maxlen=600)).append(v_)
+        if self.try_vision_lock("HUD"):
+            try:
+                n_hud = self.__dict__.get("_hud_n", 0)
+
+                def draw(img):
+                    self._hud_n = n_hud                # dos lienzos, un solo frame de HUD (refresco del texto de ms)
+                    self._hud(img, tools)
+                    if self.show_gl:
+                        self.gl_panel(img)
+                    if self.debug and self.tracker is not None:
+                        self.debug_overlay(img, raw)
+                    return img
+                rgba, _ = overlay_layer(draw, self.w, self.h)
+            finally:
+                self.vision_lock.release()
+        else:
+            rgba, _ = overlay_layer(lambda img: cv2.putText(img, "HUD OMITIDO: VISION OCUPADA", (12, 30), cv2.FONT_HERSHEY_SIMPLEX,
+                                                            0.55, (0, 0, 255), 2, cv2.LINE_AA), self.w, self.h)
+        prev = self.__dict__.get("_gl_hud_prev")
+        dirty = prev is None or prev.shape != rgba.shape or not np.array_equal(prev, rgba)
+        self._gl_hud_prev = rgba
+        self.renderer.blend_hud(rgba, dirty, self.gl_out.fbo)
+        self.gl_frames = getattr(self, "gl_frames", 0) + 1
+        self._stage("hud")
+        self.frame_ms.append((time.perf_counter() - t0) * 1000)
+        return GL_FRAME
 
     def _shafts(self, tools):
         """Ejes 3D por el puerto unico: instrumentos (trocar->punta) y optica (trocar->aim, scope_len)."""
@@ -1486,7 +1557,9 @@ class Sim3D:
                          "frames_controlando": self._mouse_frames},
                "tiempos_ms": self.stage_report(),
                "bucle_ms": {k: {"medio": round(float(np.mean(v)), 2), "p95": round(float(np.percentile(v, 95)), 2)}
-                            for k, v in getattr(self, "loop_ms", {}).items() if len(v)}}
+                            for k, v in getattr(self, "loop_ms", {}).items() if len(v)},
+               # 1.3.43: salida de video (opencv | glfw) y, con glfw, fps de pantalla/camara y fotogramas en GPU
+               "salida": {"backend": getattr(self, "display_backend", "opencv"), **(getattr(self, "salida", None) or {})}}
         if self.tracker is not None:
             out["hsv"] = {k: {"lower": list(map(int, v["lower"])), "upper": list(map(int, v["upper"]))} for k, v in self.tracker.markers.items()}
             out["hsv_config"] = getattr(self, "markers_cfg", None)
@@ -1865,7 +1938,7 @@ def live_jaw_defaults(t, grasp=None):
     if t.get("jaw_scale_norm") and any(k in g and float(g[k]) < 0.5 for k in ("close_threshold", "open_threshold")):
         notas.append(f"grasp close/open_threshold {g.get('close_threshold')}/{g.get('open_threshold')} son de la apertura en px "
                      "(sin jaw_scale_norm): se ignoran; calibra las mordazas con la tecla c")
-        g = {k: v for k, v in g.items() if k not in ("close_threshold", "open_threshold")}
+        g = {k: v for k, v in g.items() if k not in ("close_threshold", "open_threshold", "por_mano")}
     return t, (g or None), notas
 
 
@@ -1896,18 +1969,55 @@ def depth_point(o, d, dist, surf, snap_m=0.004):
 
 # ---------------------------------------------------------------------- bucle en vivo
 VISION_LOCK_TIMEOUT_S = 0.25   # 1.5 (Sec H2): espera maxima del hilo principal por vision_lock (HUD, grabacion, r, j)
-def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_name=None, calib_path=None, virtual=False, procedure="pelvis", alumno=""):
-    from endotrainer.core.camera import Camera, ScoringClock
+def display_choice(local_cfg, display=None):
+    """1.3.43: salida de video: 'opencv' (defecto, como siempre) o 'glfw' (ventana OpenGL nativa, opcional).
+    --display de main3d.py tiene prioridad sobre config.yaml display.backend. Valor desconocido -> opencv."""
+    v = display if display else ((local_cfg or {}).get("display") or {}).get("backend", "opencv")
+    v = str(v or "opencv").strip().lower()
+    return v if v in ("opencv", "glfw") else "opencv"
+
+
+def _open_gl_window(local_cfg, display, w, h, backend_name, procedure):
+    """1.3.43: ventana GLFW si se pide (--display glfw / display.backend: glfw); si no hay glfw o falla -> None (OpenCV)."""
+    if display_choice(local_cfg, display) != "glfw":
+        return None
+    from .window_gl import GLWindow, glfw_available
+    if not glfw_available():
+        print("[aviso] salida glfw pedida pero el paquete `glfw` no esta instalado (pip install glfw); se usa OpenCV.")
+        return None
+    # Taichi antes que la ventana (Optimus: CUDA despierto antes del contexto WGL). Sin try/except: si el backend
+    # falla, el error es el mismo que daria Sim3D (no se oculta). init() es idempotente.
+    backend.init([backend_name] if backend_name else proc_cfg(procedure)["backend_order"], verbose=True)
+    disp = (local_cfg or {}).get("display") or {}
+    try:
+        return GLWindow(w, h, WINDOW, vsync=bool(disp.get("vsync", False)))
+    except Exception as e:  # noqa
+        print(f"[aviso] ventana OpenGL (GLFW) no disponible ({e!r}); se usa OpenCV.")
+        return None
+
+
+def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_name=None, calib_path=None, virtual=False, procedure="pelvis", alumno="",
+             display=None):
+    from endotrainer.core.camera import Camera, ScoringClock, camera_kwargs
     cc = local_cfg.get("camera", {})
     w, h = cc.get("width", 1280), cc.get("height", 720)
     cam = Camera(cc.get("index", 0) if camera_index is None else camera_index, w, h, cc.get("fps", 30), cc.get("backend", "auto"), test,
-                 cc.get("max_failures", 15), cc.get("reopen_interval_s", 2.0), fourcc=cc.get("fourcc", "MJPG"), threaded=cc.get("threaded", True), buffersize=cc.get("buffersize", 1))
+                 cc.get("max_failures", 15), cc.get("reopen_interval_s", 2.0), fourcc=cc.get("fourcc", "MJPG"), threaded=cc.get("threaded", True), buffersize=cc.get("buffersize", 1),
+                 **camera_kwargs(cc))
     if calib_path and os.path.exists(calib_path):
         with open(calib_path, encoding="utf-8") as _f:
             calib = json.load(_f)
     else:
         calib = None
-    sim = Sim3D(w, h, preset, backend_name, local_cfg, calib, procedure=procedure)
+    gl_win = _open_gl_window(local_cfg, display, w, h, backend_name, procedure)
+    try:
+        sim = Sim3D(w, h, preset, backend_name, local_cfg, calib, procedure=procedure,
+                    gl_ctx=gl_win.ctx if gl_win is not None else None)
+    except Exception:
+        if gl_win is not None:
+            gl_win.close()
+        raise
+    sim.display_backend = "glfw" if gl_win is not None else "opencv"
     from .textsafe import clean_alumno
     sim.alumno = clean_alumno(alumno)
 
@@ -1922,7 +2032,7 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
         for n_ in notas_:
             print("[pinza]", n_)
         sim.setup_tracking(markers, t, g_)
-        sim.jaw_cal_from_cfg = bool(g_ and "close_threshold" in g_ and "open_threshold" in g_)
+        sim.jaw_cal_from_cfg = bool(g_ and (("close_threshold" in g_ and "open_threshold" in g_) or g_.get("por_mano")))
     sim.mouse["enabled"] = mouse_default_enabled(local_cfg, test, bool(t.get("enabled", True)) and sim.tracker is not None)
     if (local_cfg.get("mouse") or {}).get("enabled") and not sim.mouse["enabled"]:
         print("    mouse.enabled de config.yaml ignorado con cámara y pinzas físicas (u lo enciende si lo necesitas)")
@@ -1931,6 +2041,7 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
     from .render_d import optimus_aviso
     sim.gl_aviso = optimus_aviso(sim.renderer.info, getattr(sim.renderer, "gl_vendor", ""), nv)   # consola, informe y panel g
     print(f"=== Endotrainer 3D v{__version__} · backend {sim.active} · preset {sim.preset} ({sim.tissue.scene.n_tets} tets) · GL {sim.renderer.info}")
+    print(f"    Salida: {'GPU (ventana OpenGL GLFW, sin lectura por frame)' if gl_win is not None else 'OpenCV'} (--display / display.backend)")
     print(f"    GPU NVIDIA: {nv or 'no detectada (nvidia-smi)'}")
     if sim.gl_aviso:                        # siempre (aunque render_d este off): pulsa g para verlo en pantalla
         print(f"    [AVISO GPU] {sim.gl_aviso}")
@@ -1958,10 +2069,13 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
         elif ev == cv2.EVENT_MOUSEWHEEL:
             m["lift"] = float(np.clip(m["lift"] + (0.001 if flags > 0 else -0.001), 0, 0.03))
 
-    try:
-        cv2.namedWindow(WINDOW, cv2.WINDOW_NORMAL); cv2.resizeWindow(WINDOW, w, h); cv2.setMouseCallback(WINDOW, on_mouse)
-    except cv2.error:
-        print("[error] OpenCV sin ventana (headless). Instala opencv-contrib-python (no -headless)."); return
+    if gl_win is not None:
+        gl_win.set_mouse_callback(on_mouse)
+    else:
+        try:
+            cv2.namedWindow(WINDOW, cv2.WINDOW_NORMAL); cv2.resizeWindow(WINDOW, w, h); cv2.setMouseCallback(WINDOW, on_mouse)
+        except cv2.error:
+            print("[error] OpenCV sin ventana (headless). Instala opencv-contrib-python (no -headless)."); sim.close(); return
     from endotrainer.core.storage import private_dir, private_png
     from endotrainer.core.recorder import SessionRecorder, frame_record, sessions_dir
     sdir = sessions_dir(local_cfg)      # una sola fuente: informes, progreso.csv y grabaciones (sdir/video)
@@ -1980,13 +2094,18 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
     print(f"    Visión: {'hilo dedicado (VisionWorker)' if worker else 'secuencial'} (tracking.vision_worker)")
     ok = False; res = (None, None)
     try:
-        _run_live_loop(sim, cam, clock, rec, worker, rd_csv, rd_fh if rd_csv is not None else None, m, frame_record, private_png)
+        if gl_win is not None:
+            _run_live_loop_gl(sim, gl_win, cam, clock, rec, worker, rd_csv, rd_fh if rd_csv is not None else None, m, frame_record, private_png)
+        else:
+            _run_live_loop(sim, cam, clock, rec, worker, rd_csv, rd_fh if rd_csv is not None else None, m, frame_record, private_png)
         ok = True
     finally:                    # Sec H3: el cierre completo corre SIEMPRE (tambien con VisionWorkerError u otra excepcion)
         try:
             res = _live_teardown(sim, cam, rec, worker, rd_csv, raise_errors=ok)
         finally:
             sim.close()         # libera el contexto GL (al repetir/siguiente main3d crea otro Sim3D)
+            if gl_win is not None:
+                gl_win.close()  # 1.3.43: despues del renderer (que usa su contexto)
     out, summ = res
     return _summary_card(out, summ, procedure)
 
@@ -2074,35 +2193,133 @@ def _run_live_loop(sim, cam, clock, rec, worker, rd_csv, rd_fh, m, frame_record,
                         "frame_ms": sim.frame_ms[-1] if sim.frame_ms else None,
                         **{k_: v_[-1] for k_, v_ in sim.loop_ms.items() if len(v_)}})
         kc = k & 0xFF if k != -1 else -1
-        if kc in (ord('q'), 27): break
-        elif kc == ord(' '): sim.pedal_until = clock.value + 0.35
-        elif kc == ord('v'): sim.mode = "virtual" if sim.mode == "auto" else "auto"
-        elif kc == ord(']'): sim.scope.phi += math.radians(10)
-        elif kc == ord('['): sim.scope.phi -= math.radians(10)
-        elif kc == ord('.'): sim.scope.roll += math.radians(5)
-        elif kc == ord(','): sim.scope.roll -= math.radians(5)
-        elif kc in (ord('+'), ord('=')): sim.scope.advance = min(0.05, sim.scope.advance + 0.004)
-        elif kc == ord('-'): sim.scope.advance = max(-0.03, sim.scope.advance - 0.004)
-        elif kc == ord('o'): sim.opacity = 0.75 if sim.opacity > 0.9 else 0.97
-        elif kc == ord('m'): sim.mirror = not sim.mirror
-        elif kc == ord('x'): sim.toggle_occlusion()
-        elif kc in (ord('c'), ord('C')): sim.jaw_calibration_step()
-        elif kc in (8, ord('z')) and sim.jaw_cal is not None: sim.jaw_calibration_cancel()
-        elif kc in (ord('k'), ord('K')) and hasattr(sim.tissue, "tie_knot"):
-            sim.tissue.tie_knot(sim.tissue.t, [2, 1, 1] if kc == ord('k') else [1, 1, 1])
-        elif kc == ord('t'): m["hand"] = "derecha" if m["hand"] == "izquierda" else "izquierda"   # porta <-> pinza del hilo
-        elif kc == ord('u'): toggle_mouse(m)
-        elif kc == ord('h'): sim.show_help = not sim.show_help
-        elif kc == ord('d'): sim.debug = not sim.debug
-        elif kc == ord('g'): sim.show_gl = not sim.show_gl      # panel de pasadas GL (opcion D; datos con --gl-timers)
-        elif kc in (ord('n'), ord('p')): sim.step_hint(+1)       # n oficial; p alias (versiones <= 1.3.32)
-        elif kc == ord('b'): sim.step_hint(-1)
-        elif kc == ord('r'):
-            if _key_reset(sim): ev_n = 0
-        elif kc == ord('s'):
-            p = os.path.join("screenshots", datetime.now().strftime("py3d_%Y%m%d_%H%M%S_%f.png")); private_png(p, out); print("Captura:", p)
-        elif kc == ord('j'):
-            _key_report(sim)
+        act = _handle_key(sim, kc, clock, m, lambda: out, private_png)
+        if act == "quit": break
+        elif act == "reset": ev_n = 0
+
+
+def _handle_key(sim, kc, clock, m, get_out, private_png):
+    """Teclas del bucle en vivo (las mismas con OpenCV y con la ventana GLFW de 1.3.43). get_out() -> imagen BGR del
+    frame mostrado (captura s). Devuelve 'quit', 'reset' (r aplicado: ev_n = 0) o None."""
+    if kc in (ord('q'), 27): return "quit"
+    elif kc == ord(' '): sim.pedal_until = clock.value + 0.35
+    elif kc == ord('v'): sim.mode = "virtual" if sim.mode == "auto" else "auto"
+    elif kc == ord(']'): sim.scope.phi += math.radians(10)
+    elif kc == ord('['): sim.scope.phi -= math.radians(10)
+    elif kc == ord('.'): sim.scope.roll += math.radians(5)
+    elif kc == ord(','): sim.scope.roll -= math.radians(5)
+    elif kc in (ord('+'), ord('=')): sim.scope.advance = min(0.05, sim.scope.advance + 0.004)
+    elif kc == ord('-'): sim.scope.advance = max(-0.03, sim.scope.advance - 0.004)
+    elif kc == ord('o'): sim.opacity = 0.75 if sim.opacity > 0.9 else 0.97
+    elif kc == ord('m'): sim.mirror = not sim.mirror
+    elif kc == ord('x'): sim.toggle_occlusion()
+    elif kc in (ord('c'), ord('C')): sim.jaw_calibration_step()
+    elif kc in (8, ord('z')) and sim.jaw_cal is not None: sim.jaw_calibration_cancel()
+    elif kc in (ord('k'), ord('K')) and hasattr(sim.tissue, "tie_knot"):
+        sim.tissue.tie_knot(sim.tissue.t, [2, 1, 1] if kc == ord('k') else [1, 1, 1])
+    elif kc == ord('t'): m["hand"] = "derecha" if m["hand"] == "izquierda" else "izquierda"   # porta <-> pinza del hilo
+    elif kc == ord('u'): toggle_mouse(m)
+    elif kc == ord('h'): sim.show_help = not sim.show_help
+    elif kc == ord('d'): sim.debug = not sim.debug
+    elif kc == ord('g'): sim.show_gl = not sim.show_gl      # panel de pasadas GL (opcion D; datos con --gl-timers)
+    elif kc in (ord('n'), ord('p')): sim.step_hint(+1)       # n oficial; p alias (versiones <= 1.3.32)
+    elif kc == ord('b'): sim.step_hint(-1)
+    elif kc == ord('r'):
+        if _key_reset(sim): return "reset"
+    elif kc == ord('s'):
+        img = get_out()
+        if img is not None:
+            p = os.path.join("screenshots", datetime.now().strftime("py3d_%Y%m%d_%H%M%S_%f.png")); private_png(p, img); print("Captura:", p)
+    elif kc == ord('j'):
+        _key_report(sim)
+    return None
+
+
+FROZEN_TXT = "IMAGEN CONGELADA / SIN IMAGEN NUEVA - PUNTUACION EN PAUSA"
+
+
+def _run_live_loop_gl(sim, win, cam, clock, rec, worker, rd_csv, rd_fh, m, frame_record, private_png):
+    """1.3.43: bucle en vivo con la ventana GLFW (salida GPU opcional). MISMO ritmo que el de OpenCV: un paso de fisica
+    + vision + render por fotograma NUEVO de la camara (Camera.read_latest no bloquea, asi la ventana sigue atendiendo
+    teclado/raton entre fotogramas; sin fotograma nuevo no se simula ni se redibuja). Sin lectura a la CPU por frame:
+    la imagen se lee del FBO de presentacion solo para la tecla s, la grabacion con overlay y la tarjeta final
+    (nunca del back buffer despues de swap_buffers)."""
+    from endotrainer.core.camera import live_frame
+    from endotrainer.tracking.vision_worker import live_frame_worker
+    ev_n = 0; have = False; sim._last_out = None; last_present = 0.0
+    sim.gl_out = win.target
+    pres_t = deque(maxlen=120); sim.salida = {"backend": "glfw"}
+
+    def capture():
+        return win.read_screen_bgr() if have else None
+    try:
+        while not win.should_close():
+            q0 = time.perf_counter()
+            raw, is_new = cam.read_latest()
+            q1 = time.perf_counter()
+            win.poll_events()
+            frozen = not cam.fresh
+            if is_new or (frozen and q1 - last_present >= 0.25):   # congelada: aviso a ~4 Hz (como cam.read con espera)
+                now = clock.advance(time.monotonic(), cam.fresh)
+                if _apply_pending_keys(sim): ev_n = 0
+                if worker is None:
+                    res = live_frame(sim, raw, now, cam.fresh, None); scored = cam.fresh; meta = (cam.frame_index, cam.frame_t)
+                else:
+                    res, scored, meta = live_frame_worker(sim, worker, raw, now, cam.fresh, None, (cam.frame_index, cam.frame_t))
+                scored = bool(scored) and res is GL_FRAME
+                have = have or scored
+                if rec.active and scored:
+                    ev_n = _log_rec_frame(sim, rec, meta, ev_n, worker is not None, frame_record)
+                    if "overlay" in getattr(rec, "paths", {}):
+                        rec.submit_overlay(win.read_screen_bgr())   # del FBO propio (antes del swap da igual: no es la pantalla)
+                notice = sim._notice is not None
+                layer = None
+                if frozen or rec.active or notice or not have:
+                    def screen(img, raw=raw, frozen=frozen):
+                        if not have:            # aun sin frame 3D: la imagen de la camara (como live_frame sin previo)
+                            img[:] = cv2.resize(raw, (img.shape[1], img.shape[0])) if raw.shape[:2] != img.shape[:2] else raw
+                        if frozen:
+                            cv2.putText(img, FROZEN_TXT, (12, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 0, 255), 2, cv2.LINE_AA)
+                        img = rec.draw_rec(img)
+                        return sim.draw_notice(img)
+                    from .window_gl import overlay_layer
+                    layer, _ = overlay_layer(screen, sim.w, sim.h)
+                q2 = time.perf_counter()
+                win.present(screen_layer=layer)
+                last_present = time.perf_counter(); pres_t.append(last_present)
+                sim.loop_ms["camara_lectura"].append((q1 - q0) * 1000); sim.loop_ms["frame_3d"].append((q2 - q1) * 1000)
+                sim.loop_ms["pantalla"].append((last_present - q2) * 1000)
+                if len(pres_t) >= 2:
+                    sim.salida["fps_pantalla"] = round((len(pres_t) - 1) / max(1e-6, pres_t[-1] - pres_t[0]), 1)
+                if rd_csv is not None and scored:
+                    r_ = sim.renderer
+                    rd_csv.row({"frame": (meta or (cam.frame_index,))[0], "t": round(now, 4), "preset": sim.preset, "gl_renderer": r_.info,
+                                "tier": r_.tier, "flags_hash": rd_fh, **r_.last_timings,
+                                "render_ms": sim.render_ms[-1] if sim.render_ms else None,
+                                "frame_ms": sim.frame_ms[-1] if sim.frame_ms else None,
+                                **{k_: v_[-1] for k_, v_ in sim.loop_ms.items() if len(v_)}})
+            else:
+                time.sleep(0.001)
+            quit_ = False
+            while True:
+                kc = win.poll_key()
+                if kc == -1:
+                    break
+                act = _handle_key(sim, kc, clock, m, capture, private_png)
+                if act == "quit":
+                    quit_ = True; break
+                elif act == "reset":
+                    ev_n = 0
+            if quit_:
+                break
+    finally:
+        try:
+            sim._last_out = capture()          # tarjeta final y teardown: ultimo out (del FBO, antes de cerrar la ventana)
+        except Exception as e:  # noqa
+            print(f"[aviso] lectura final de la ventana GL fallo: {e!r}")
+        sim.salida["fps_camara"] = cam.capture_fps() if hasattr(cam, "capture_fps") else None
+        sim.salida["fotogramas_gpu"] = int(getattr(sim, "gl_frames", 0))
+        sim.gl_out = None
 
 
 def _log_rec_frame(sim, rec, meta, ev_n, threaded, frame_record):
@@ -2153,6 +2370,7 @@ def _reset_locked(sim):
     sim.occ_stats = new_occ_stats()
     sim.pose_frames = {"ar": 0, "virtual": 0, "sin_hoja": 0}; sim.mode_changes = 0; sim._mode_prev = None
     sim._areas.clear(); sim._depth_frozen.clear(); sim._last_px.clear()
+    sim._jaw_blobs = {}; sim._jaw_mode = {}
     sim._real_hands = set(); sim._occ_pos = {}; sim._vis_record = None
     sv = getattr(sim.renderer, "sangrado", None)
     if sv is not None:             # charcos, gotas y mancha del sangrado visual (la textura GPU se limpia en el siguiente frame)

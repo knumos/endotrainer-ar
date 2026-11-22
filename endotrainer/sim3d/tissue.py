@@ -93,7 +93,7 @@ class Tissue3D:
     def reset(self):
         self.solver.reset()
         self.active = np.ones(self.scene.n_tets, bool)
-        self.topo = 0; self._surf = None; self._pos = None
+        self.topo = 0; self._surf = None; self._surf_verts = None; self._pos = None
         self.jaw = {}; self.grab = {}           # mano -> dict(idx, t0, center)
         self.bleeds = []; self.smoke = np.zeros((0, 7), np.float32)   # x,y,z,vx,vy,vz,edad
         self.events = []; self.banner, self.banner_until = None, -1.0
@@ -117,8 +117,15 @@ class Tissue3D:
         self.solver.active.from_numpy(self.active.astype(np.int32))
         live = np.zeros(len(self.scene.X), bool); live[self.scene.T[self.active].ravel()] = True
         w = self.solver.w.to_numpy(); w[~live] = 0.0; self.solver.w.from_numpy(w)
-        self.topo += 1; self._surf = None
+        self.topo += 1; self._surf = None; self._surf_verts = None
         return len(tets)
+
+    def _surface_verts(self):
+        """1.3.42: vertices unicos de la superficie cacheados por topologia (evita np.unique en cada agarre/diseccion)."""
+        sv = self._surf_verts
+        if sv is None or sv[0] != self.topo:
+            sv = self._surf_verts = (self.topo, np.unique(self.surface()))
+        return sv[1]
 
     # ------------------------------------------------------------------ geometria
     def positions(self):
@@ -572,7 +579,7 @@ class Tissue3D:
 
     def _try_grasp(self, hand, h, p, x, now):
         gc = self.cfg["grasp"]
-        vs = np.unique(self.surface()); d = np.linalg.norm(x[vs] - p, axis=1)
+        vs = self._surface_verts(); d = np.linalg.norm(x[vs] - p, axis=1)
         sel = vs[np.argsort(d)[:gc["max_particles"]]]; sel = sel[np.linalg.norm(x[sel] - p, axis=1) < max(gc["radius"], 0.75 * self.scene.spacing)]
         w = self.solver.w.to_numpy(); sel = sel[w[sel] > 0]
         if len(sel) == 0:
@@ -705,7 +712,7 @@ class Tissue3D:
             return
         if now - self._last_clear.get(hand, -1e9) < cc["interval_s"]:
             return
-        x = self.positions(); vs = np.unique(self.surface())
+        x = self.positions(); vs = self._surface_verts()
         if np.min(np.linalg.norm(x[vs] - p, axis=1)) > max(0.002, 0.75 * self.scene.spacing):
             return                                  # la punta no toca el tejido
         self._last_clear[hand] = now

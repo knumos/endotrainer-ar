@@ -28,9 +28,12 @@ eventos y puntuacion identicos bit a bit al camino original en la caja (CPU x64)
                      bincount y acumulacion f64 donde el arch la soporta (CPU/CUDA; f32 en Vulkan/Metal). Igual a
                      v1.3.33 dentro de tolerancia (ver tests/test_normales_kernel.py). OFF por defecto en 1.3.38 (fue ON en 1.3.37):
                      para encenderlo, normales_kernel: on).
+  colision_csr    1.3.43 (de la 1.3.42 de Oswaldo), OFF: colision tejido-estructuras con una lista CSR por vertice de los
+                     segmentos cercanos a su posicion de reposo (bola de 45 mm; si el vertice sale de la bola se usan
+                     todos). Mismo resultado que la fuerza bruta (tests/test_v1_3_43.py); off hasta revision EndoPhys.
 """
 FISICA_PERF_DEFAULT = {"hud_panel": "on", "kernel_subpaso": "off", "puntas_args": "on", "dist_vec": "on",
-                       "solape_gpu": "off", "ray_mt": "off", "normales_kernel": "off"}
+                       "solape_gpu": "off", "ray_mt": "off", "normales_kernel": "off", "colision_csr": "off"}
 
 
 def fisica_perf_cfg(raw):

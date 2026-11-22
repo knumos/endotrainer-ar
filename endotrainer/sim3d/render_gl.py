@@ -85,6 +85,25 @@ void main(){
 }"""
 
 
+# 1.3.43 (salida GPU opcional, --display glfw): el MISMO FS_POST (y su variante con oclusor) con el espejo hecho en la
+# GPU (lee la columna simetrica en vez de voltear la imagen en la CPU). Las constantes originales no cambian.
+_MIRROR_SRC = "vec2 c = uv * 2.0 - 1.0;"
+_MIRROR_DST = "vec2 c = vec2(mirror_x > 0.5 ? 1.0 - uv.x : uv.x, uv.y) * 2.0 - 1.0;"
+
+
+def fs_post_screen(src):
+    """Version de pantalla de un postproceso: anade uniform mirror_x y el espejo por coordenada."""
+    assert _MIRROR_SRC in src, "FS_POST cambio: revisar fs_post_screen"
+    return src.replace("in vec2 uv;", "uniform float mirror_x; in vec2 uv;", 1).replace(_MIRROR_SRC, _MIRROR_DST, 1)
+
+
+VS_HUD = """#version 330
+in vec2 p; out vec2 uv;
+void main(){ uv = vec2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5); gl_Position = vec4(p, 0.0, 1.0); }"""
+FS_HUD = """#version 330
+uniform sampler2D hud; in vec2 uv; out vec4 o;
+void main(){ o = texture(hud, uv); }"""
+
 def _u(prog, name, val):
     """Asigna un uniform solo si el compilador GLSL no lo elimino."""
     if name in prog:
@@ -242,12 +261,15 @@ def create_context():
 
 
 class LapRenderer:
-    def __init__(self, tissue, w, h, cfg, colors):
+    def __init__(self, tissue, w, h, cfg, colors, ctx=None):
         import moderngl
         self.mgl = moderngl
         self.t, self.cfg, self.rc = tissue, cfg, cfg["render"]
         self.w, self.h = w, h
-        self.ctx = create_context()
+        # 1.3.43: ctx externo = contexto de la ventana GLFW (salida GPU opcional); None = standalone propio (como siempre)
+        self._owns_ctx = ctx is None
+        self.ctx = create_context() if ctx is None else ctx
+        self._cam_uploaded = False; self._screen_ready = False; self._screen_res = []
         ctx = self.ctx
         self.info = ctx.info.get("GL_RENDERER", "?")
         # opcion D, F0 (render_d.py): flags (todo off por defecto), tier de la GPU que DIBUJA y timers GL por pasada.
@@ -747,16 +769,19 @@ class LapRenderer:
                 cols.append((0.85, 0.75, 0.25) if tl.get("cautery") else (0.35, 0.36, 0.38))
         return [(V, N, tile(c, len(V)), F) for (V, N, F), c in zip(tubes_fast(specs), cols)]
 
-    def render(self, frame_bgr, K, R, tvec, now, tools=(), opacity=0.96, dim=1.0):
-        """R,tvec: mundo(tejido, m) -> camara OpenCV. Devuelve imagen BGR uint8 (h,w,3)."""
+    def _render_scene(self, frame_bgr, K, R, tvec, now, tools=(), opacity=0.96, dim=1.0, upload_cam=True):
+        """1.3.43: pasadas 3D comunes hacia self.fbo (mismo codigo y orden GL que render() de v1.3.41).
+        Devuelve (occ_on, near, far) para el postproceso. upload_cam=False reutiliza la textura de camara ya subida."""
         import cv2
         ctx, t = self.ctx, self.t
         self._frame_n += 1
         tm = self.timers                       # off: pase()/cpu() = nullcontext (cero llamadas GL extra)
-        with tm.cpu("cpu_subida_cam"):
-            if frame_bgr.shape[1] != self.w or frame_bgr.shape[0] != self.h:
-                frame_bgr = cv2.resize(frame_bgr, (self.w, self.h))
-            self.cam_tex.write(np.ascontiguousarray(frame_bgr).tobytes())
+        if upload_cam or not self._cam_uploaded:
+            with tm.cpu("cpu_subida_cam"):
+                if frame_bgr.shape[1] != self.w or frame_bgr.shape[0] != self.h:
+                    frame_bgr = cv2.resize(frame_bgr, (self.w, self.h))
+                self.cam_tex.write(np.ascontiguousarray(frame_bgr).tobytes())
+                self._cam_uploaded = True
         if self.sangrado is not None:          # F1: subir texturas ANTES de dibujar (si no, el driver espera a las pasadas
             with tm.cpu("cpu_sync_fisica"):    # del frame que ya las leen: en llvmpipe costaba ~3 ms de espera)
                 xs = t.positions()
@@ -912,10 +937,10 @@ class LapRenderer:
                 _u(self.p_drops, "life", float(self.sangrado.cfg["gota_vida_s"]))
                 self.vao_drops.render(self.mgl.POINTS, vertices=len(gd))
                 ctx.depth_mask = True; ctx.disable(self.mgl.BLEND)
-        # post
-        self.out.use(); ctx.disable(self.mgl.DEPTH_TEST)
+        return occ_on, near, far
+
+    def _post_uniforms(self, pp, occ_on, near, far, dim):
         self.col_tex.use(0); self.dep_tex.use(1)
-        pp = self.p_post_occ if occ_on else self.p_post
         if occ_on:
             self.cam_tex.use(2); self.occ_a.use(3); self.occ_d.use(4); self.dep_tex.use(5)
             _u(pp, "cam", 2); _u(pp, "occ_a", 3); _u(pp, "occ_d", 4); _u(pp, "dep_sh", 5); _u(pp, "dim", float(dim))
@@ -923,6 +948,16 @@ class LapRenderer:
         _u(pp, "col", 0); _u(pp, "dep", 1); _u(pp, "res", (float(self.w), float(self.h))); _u(pp, "k1", self.rc["fisheye_k"])
         _u(pp, "vig", self.rc["vignette"]); _u(pp, "focus", self.rc["dof_focus_m"]); _u(pp, "dof", self.rc["dof_strength"])
         _u(pp, "znear", near); _u(pp, "zfar", far); _u(pp, "circle", self.rc.get("circle", 1.12) * self.w / self.h)
+
+    def render(self, frame_bgr, K, R, tvec, now, tools=(), opacity=0.96, dim=1.0):
+        """R,tvec: mundo(tejido, m) -> camara OpenCV. Devuelve imagen BGR uint8 (h,w,3)."""
+        import cv2
+        ctx, tm = self.ctx, self.timers
+        occ_on, near, far = self._render_scene(frame_bgr, K, R, tvec, now, tools, opacity, dim)
+        # post
+        self.out.use(); ctx.disable(self.mgl.DEPTH_TEST)
+        pp = self.p_post_occ if occ_on else self.p_post
+        self._post_uniforms(pp, occ_on, near, far, dim)
         with tm.pase("post"):
             (self.vao_post_occ if occ_on else self.vao_post).render(self.mgl.TRIANGLE_STRIP)
         if self._lectura_rapida:               # F0-d: RGBA (camino rapido de glReadPixels) en un buffer fijo + volteo y
@@ -938,6 +973,63 @@ class LapRenderer:
         if tm.enabled:
             self.last_timings = tm.collect()   # tras el readback: la GPU ya termino, q.elapsed no espera
         return img
+
+    def _init_screen_resources(self):
+        """1.3.43: programas de postproceso de pantalla y textura RGBA del HUD (perezosos: solo con --display glfw)."""
+        if self._screen_ready:
+            return
+        ctx, mgl = self.ctx, self.mgl
+        from .oclusion import post_with_occlusion
+        self.p_post_scr = ctx.program(vertex_shader=VS_POST, fragment_shader=fs_post_screen(FS_POST))
+        self.vao_post_scr = ctx.vertex_array(self.p_post_scr, [(self.b_quad, "2f", "p")])
+        self.p_post_scr_occ = ctx.program(vertex_shader=VS_POST, fragment_shader=fs_post_screen(post_with_occlusion(FS_POST)))
+        self.vao_post_scr_occ = ctx.vertex_array(self.p_post_scr_occ, [(self.b_quad, "2f", "p")])
+        self.p_hud = ctx.program(vertex_shader=VS_HUD, fragment_shader=FS_HUD)
+        self.vao_hud = ctx.vertex_array(self.p_hud, [(self.b_quad, "2f", "p")])
+        self.hud_tex = ctx.texture((self.w, self.h), 4)
+        self.hud_tex.filter = (mgl.LINEAR, mgl.LINEAR)
+        self._screen_res = [self.vao_post_scr, self.p_post_scr, self.vao_post_scr_occ, self.p_post_scr_occ,
+                            self.vao_hud, self.p_hud, self.hud_tex]
+        self._screen_ready = True
+
+    def render_to_screen(self, frame_bgr, K, R, tvec, now, tools=(), opacity=0.96, dim=1.0, mirror=False,
+                         hud_rgba=None, hud_dirty=False, upload_cam=True, target_fbo=None, viewport=None):
+        """1.3.43 (salida GPU opcional): mismas pasadas 3D y el mismo postproceso que render(), pero dibuja en
+        target_fbo (el FBO de presentacion de la ventana GLFW) en vez de leer la imagen a la CPU. Espejo en GPU.
+        hud_rgba opcional: ver blend_hud. No devuelve imagen (la lectura bajo demanda es del FBO de presentacion)."""
+        self._init_screen_resources()
+        ctx, tm = self.ctx, self.timers
+        occ_on, near, far = self._render_scene(frame_bgr, K, R, tvec, now, tools, opacity, dim, upload_cam=upload_cam)
+        fbo = target_fbo if target_fbo is not None else ctx.screen
+        fbo.use()
+        ctx.viewport = viewport if viewport is not None else (0, 0, self.w, self.h)
+        ctx.disable(self.mgl.DEPTH_TEST); ctx.disable(self.mgl.BLEND)
+        pp = self.p_post_scr_occ if occ_on else self.p_post_scr
+        self._post_uniforms(pp, occ_on, near, far, dim)
+        _u(pp, "mirror_x", 1.0 if mirror else 0.0)
+        with tm.pase("post"):
+            (self.vao_post_scr_occ if occ_on else self.vao_post_scr).render(self.mgl.TRIANGLE_STRIP)
+        if hud_rgba is not None:
+            self.blend_hud(hud_rgba, hud_dirty, fbo, viewport)
+        if tm.enabled:
+            self.last_timings = tm.collect()
+
+    def blend_hud(self, hud_rgba, dirty=True, target_fbo=None, viewport=None):
+        """1.3.43: mezcla una capa HUD (h, w, 4) uint8, fila 0 arriba, RGB PREMULTIPLICADO por alfa (window_gl.
+        overlay_layer) sobre target_fbo: dst = rgb + (1 - a) * dst. dirty=False reutiliza la textura ya subida."""
+        self._init_screen_resources()
+        ctx = self.ctx
+        (target_fbo if target_fbo is not None else ctx.screen).use()
+        ctx.viewport = viewport if viewport is not None else (0, 0, self.w, self.h)
+        if dirty:
+            self.hud_tex.write(np.ascontiguousarray(hud_rgba, np.uint8).tobytes())
+        ctx.disable(self.mgl.DEPTH_TEST)
+        ctx.enable(self.mgl.BLEND)
+        ctx.blend_func = self.mgl.ONE, self.mgl.ONE_MINUS_SRC_ALPHA
+        self.hud_tex.use(0); _u(self.p_hud, "hud", 0)
+        self.vao_hud.render(self.mgl.TRIANGLE_STRIP)
+        ctx.disable(self.mgl.BLEND)
+        ctx.blend_func = self.mgl.SRC_ALPHA, self.mgl.ONE_MINUS_SRC_ALPHA
 
     def render_d_report(self):
         """Seccion render_d del informe (solo si algun flag != off)."""
@@ -979,6 +1071,12 @@ class LapRenderer:
                     pass
             setattr(self, nm, None)
         self._release_sangrado(); self._release_detalle(); self._release_ao(); self._release_smap(); self._release_occ()
+        for obj in getattr(self, "_screen_res", []):
+            try:
+                obj.release()
+            except Exception:  # noqa
+                pass
+        self._screen_res = []; self._screen_ready = False
         objects = [self.vao_t, self.b_idx, self.b_pos, self.b_nrm, self.b_col, self.b_bld,
                    self.vao_smoke, self.b_smoke, self.vao_bg, self.vao_post, self.b_quad,
                    self.fbo, self.out, self.out_rb, self.cam_tex, self.col_tex, self.dep_tex,
@@ -989,7 +1087,7 @@ class LapRenderer:
                     obj.release()
                 except Exception:
                     pass
-        if getattr(self, "ctx", None) is not None:
+        if getattr(self, "_owns_ctx", True) and getattr(self, "ctx", None) is not None:   # 1.3.43: el de GLFW no
             try:
                 self.ctx.release()
             except Exception:

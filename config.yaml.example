@@ -13,6 +13,18 @@ camera:
   threaded: true        # 3D: captura en un hilo (la lectura se solapa con el render); false = como antes
   buffersize: 1         # cola minima del driver: siempre el frame mas reciente
   reopen_interval_s: 2.0
+  # 1.3.43 (opcional, todo OFF si no se pone): exposicion y balance de blancos fijos (menos motion blur en el box);
+  # los valores dependen del driver (DirectShow: auto_exposure 0.25 = manual, exposure -6 ~ 1/64 s).
+  # auto_exposure: 0.25
+  # exposure: -6
+  # auto_wb: 0
+  # wb_temperature: 4600
+  # open_params: true   # pide FOURCC/tamano/fps al abrir (OpenCV >= 4.6; algunos drivers lo necesitan para MJPG)
+# 1.3.43: salida de video del simulador 3D. opencv (defecto) | glfw (ventana OpenGL nativa, render y HUD en GPU;
+# requiere `pip install glfw`; sin el paquete vuelve a OpenCV). La opcion --display de main3d.py manda sobre esto.
+display:
+  backend: opencv
+  # vsync: false
 start_mode: 0
 # Contenido compartido (anatomia, modos, pasos, colores, umbrales de alerta, diseccion): shared/endotrainer_data.json
 # Aqui solo ajustes de esta maquina; se puede sobrescribir alerts:/overlays:/colors_rgb: si hace falta.

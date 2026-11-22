@@ -10,7 +10,7 @@ import taichi as ti
 
 @ti.data_oriented
 class XPBDSolver:
-    def __init__(self, scene, cfg):
+    def __init__(self, scene, cfg, csr=None):
         self.scene, self.cfg = scene, cfg
         n, m = len(scene.X), scene.n_tets
         self.n, self.m = n, m
@@ -35,6 +35,14 @@ class XPBDSolver:
         self.sr = ti.field(ti.f32, self.ns)
         self.sa.from_numpy(np.array([q[0] for q in segs], np.float32)); self.sb.from_numpy(np.array([q[1] for q in segs], np.float32))
         self.sr.from_numpy(np.array([q[2] for q in segs], np.float32))
+        # 1.3.43 fisica_perf.colision_csr (OFF por defecto, pendiente de revision EndoPhys): lista CSR vertice ->
+        # segmentos cercanos a su posicion de REPOSO. Ver _collide_csr (mismo resultado que la fuerza bruta).
+        if csr is None:
+            from .fisica_perf import fp_on
+            csr = fp_on(cfg, "colision_csr")
+        self.csr = bool(csr)
+        if self.csr:
+            self._build_vseg(scene.X.astype(np.float32), segs)
         self.tip = ti.Vector.field(3, ti.f32, 2); self.tip_prev = ti.Vector.field(3, ti.f32, 2)
         self.tip_r = ti.field(ti.f32, 2)
         B = scene.blocks
@@ -46,6 +54,28 @@ class XPBDSolver:
         self.x0.from_numpy(scene.X.astype(np.float32))
         self.w0.from_numpy(scene.inv_mass.astype(np.float32))
         self.reset()
+
+    CSR_MARGIN = 0.045            # m: bola alrededor de x0[i] dentro de la cual basta la lista CSR
+
+    def _build_vseg(self, X0, segs):
+        """CSR vertice -> segmentos con dist(x0_i, segmento) <= r + CSR_MARGIN + 1 mm (orden de segmento creciente)."""
+        n = len(X0)
+        sa = np.array([q[0] for q in segs], np.float64); sb = np.array([q[1] for q in segs], np.float64)
+        sr = np.array([q[2] for q in segs], np.float64); X = X0.astype(np.float64)
+        near = np.zeros((n, len(segs)), bool)
+        for k in range(len(segs)):
+            ab = sb[k] - sa[k]; ab2 = max(float(ab @ ab), 1e-12)
+            t_ = np.clip(((X - sa[k]) @ ab) / ab2, 0.0, 1.0)
+            d_ = np.linalg.norm(X - (sa[k] + t_[:, None] * ab), axis=1)
+            near[:, k] = d_ <= sr[k] + self.CSR_MARGIN + 1e-3
+        counts = near.sum(1).astype(np.int32)
+        starts = np.zeros(n + 1, np.int32); starts[1:] = np.cumsum(counts)
+        ids = np.nonzero(near)[1].astype(np.int32)          # fila a fila: orden de segmento creciente
+        self.vseg_start = ti.field(ti.i32, n + 1); self.vseg_start.from_numpy(starts)
+        self.vseg_ids = ti.field(ti.i32, max(1, len(ids)))
+        if len(ids):
+            self.vseg_ids.from_numpy(ids)
+        self.vseg_pairs = int(len(ids))
 
     def reset(self):
         self.x.copy_from(self.x0); self.xp.copy_from(self.x0); self.v.fill(0)
@@ -120,19 +150,51 @@ class XPBDSolver:
                         if self.active[t] == 1:
                             self._project(t, dt2)
 
+    @ti.func
+    def _seg_push(self, p, s):
+        sa, sb = self.sa[s], self.sb[s]
+        ab = sb - sa
+        tt = ti.min(1.0, ti.max(0.0, (p - sa).dot(ab) / ab.norm_sqr()))
+        q = sa + tt * ab; d = p - q; L = d.norm(); r = self.sr[s]
+        if L < r:
+            p = q + d / ti.max(L, 1e-7) * r
+        return p
+
+    @ti.func
+    def _collide_csr(self, i, p):
+        """1.3.43 colision_csr: solo los segmentos de la lista de i mientras p (y cada p intermedio) este a
+        <= CSR_MARGIN de x0[i]: por la desigualdad triangular un segmento fuera de la lista queda a > r + 1 mm y no
+        mueve p, asi que el resultado es el de la fuerza bruta (mismas operaciones en el mismo orden). Si p sale de
+        la bola se repite con TODOS los segmentos desde el p inicial."""
+        p0 = p; m2 = self.CSR_MARGIN * self.CSR_MARGIN
+        ok = (p - self.x0[i]).norm_sqr() <= m2
+        if ok:
+            for k in range(self.vseg_start[i], self.vseg_start[i + 1]):
+                p = self._seg_push(p, self.vseg_ids[k])
+                if (p - self.x0[i]).norm_sqr() > m2:
+                    ok = False
+        if not ok:
+            p = p0
+            for s in range(self.ns):
+                p = self._seg_push(p, s)
+        return p
+
     @ti.kernel
     def _collide_update(self, dt: ti.f32, a: ti.f32):
         for i in range(self.n):
             if self.w[i] > 0 and self.grab[i] == 0:
                 p = self.x[i] + self.push[i]
                 p += (self.x0[i] - p) * self.home[i]
-                for s in range(self.ns):
-                    sa, sb = self.sa[s], self.sb[s]
-                    ab = sb - sa
-                    tt = ti.min(1.0, ti.max(0.0, (p - sa).dot(ab) / ab.norm_sqr()))
-                    q = sa + tt * ab; d = p - q; L = d.norm(); r = self.sr[s]
-                    if L < r:
-                        p = q + d / ti.max(L, 1e-7) * r
+                if ti.static(self.csr):
+                    p = self._collide_csr(i, p)
+                else:
+                    for s in range(self.ns):
+                        sa, sb = self.sa[s], self.sb[s]
+                        ab = sb - sa
+                        tt = ti.min(1.0, ti.max(0.0, (p - sa).dot(ab) / ab.norm_sqr()))
+                        q = sa + tt * ab; d = p - q; L = d.norm(); r = self.sr[s]
+                        if L < r:
+                            p = q + d / ti.max(L, 1e-7) * r
                 for h in range(2):
                     if self.tip_r[h] > 0:
                         th = self.tip_prev[h] * (1.0 - a) + self.tip[h] * a
@@ -166,13 +228,16 @@ class XPBDSolver:
         if self.w[i] > 0 and self.grab[i] == 0:
             p = self.x[i] + self.push[i]
             p += (self.x0[i] - p) * self.home[i]
-            for s in range(self.ns):
-                sa, sb = self.sa[s], self.sb[s]
-                ab = sb - sa
-                tt = ti.min(1.0, ti.max(0.0, (p - sa).dot(ab) / ab.norm_sqr()))
-                q = sa + tt * ab; d = p - q; L = d.norm(); r = self.sr[s]
-                if L < r:
-                    p = q + d / ti.max(L, 1e-7) * r
+            if ti.static(self.csr):
+                p = self._collide_csr(i, p)
+            else:
+                for s in range(self.ns):
+                    sa, sb = self.sa[s], self.sb[s]
+                    ab = sb - sa
+                    tt = ti.min(1.0, ti.max(0.0, (p - sa).dot(ab) / ab.norm_sqr()))
+                    q = sa + tt * ab; d = p - q; L = d.norm(); r = self.sr[s]
+                    if L < r:
+                        p = q + d / ti.max(L, 1e-7) * r
             for h in ti.static(range(2)):
                 rh = r0 if ti.static(h == 0) else r1
                 if rh > 0:

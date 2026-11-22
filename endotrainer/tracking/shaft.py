@@ -43,6 +43,18 @@ def _ray_len(p, u, w, h):
     return max(0.0, min(ts)) if ts else 0.0
 
 
+def _ray_lens(tx, ty, u, w, h):
+    """1.3.43 (de la 1.3.42 de Oswaldo): _ray_len vectorizado para todas las direcciones u (N, 2); mismo resultado."""
+    ux, uy = u[:, 0], u[:, 1]
+    inf = np.full(len(u), 1e9, np.float64)
+    tx_hi = np.where(ux > 1e-9, (w - 1 - tx) / np.where(ux > 1e-9, ux, 1.0), inf)
+    tx_lo = np.where(ux < -1e-9, -tx / np.where(ux < -1e-9, ux, -1.0), inf)
+    ty_hi = np.where(uy > 1e-9, (h - 1 - ty) / np.where(uy > 1e-9, uy, 1.0), inf)
+    ty_lo = np.where(uy < -1e-9, -ty / np.where(uy < -1e-9, uy, -1.0), inf)
+    L = np.minimum(np.minimum(tx_hi, tx_lo), np.minimum(ty_hi, ty_lo))
+    return np.where(L < 1e8, np.maximum(0.0, L), 0.0)
+
+
 def _sample(img, xs, ys):
     h, w = img.shape[:2]
     xi = np.clip(np.rint(xs).astype(np.int32), 0, w - 1); yi = np.clip(np.rint(ys).astype(np.int32), 0, h - 1)
@@ -53,7 +65,7 @@ def _score_angles(gray, tx, ty, angs, skip, o1, c, pols, step=1.5):
     """Puntuacion de "linea" de cada rayo (vectorizado: angulos x muestras). -> ({polaridad: (n,)}, longitudes (n,))."""
     h, w = gray.shape
     u = np.stack([np.cos(angs), np.sin(angs)], 1); n = np.stack([-u[:, 1], u[:, 0]], 1)
-    L = np.array([_ray_len((tx, ty), uu, w, h) for uu in u])
+    L = _ray_lens(tx, ty, u, w, h)
     r = np.arange(skip, max(skip + step, float(L.max()) if len(L) else skip + step), step)
     valid = (r[None, :] < L[:, None]) & ((L - skip) >= c["min_len_frac"] * h)[:, None]
     xs = tx + r[None, :] * u[:, :1]; ys = ty + r[None, :] * u[:, 1:2]
