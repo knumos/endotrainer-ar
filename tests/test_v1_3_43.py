@@ -29,9 +29,9 @@ def _gl_ctx():
 class TestVersionYDefaults(unittest.TestCase):
     def test_version(self):
         import endotrainer
-        self.assertEqual(endotrainer.__version__, "1.3.43")
+        self.assertEqual(endotrainer.__version__, "1.3.44")
         with open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8") as f:
-            self.assertEqual(json.load(f)["version"], "1.3.43")
+            self.assertEqual(json.load(f)["version"], "1.3.44")
 
     def test_defaults_como_v1_3_41(self):
         from endotrainer.sim3d.fisica_perf import FISICA_PERF_DEFAULT, fp_on

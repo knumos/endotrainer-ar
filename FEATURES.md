@@ -40,6 +40,9 @@
 - Colon: anastomosis termino-terminal de colon. Nudo de cirujano en todas las anastomosis.
 
 
+## 1.3.44 (sobre 1.3.43)
+- Contexto anatómico de la colecistectomía (`--contexto on`, APAGADO por defecto): hígado, ligamento redondo, duodeno, antro, colon, epiplón y peritoneo procedurales en la caja Medclimber (32 × 26 × 37 cm exteriores); el contacto con ellos genera alertas que cuentan en el puntaje (lesión mecánica / energía por clase de órgano, precedencia de las críticas, zona de exclusión), aspecto realista con shader propio, halo de las críticas en alerta y óptica virtual umbilical con test de oclusión. `perf_bench --ab-contexto off,on`. Apagado: imagen y puntaje idénticos a 1.3.43. Cámara: verificación del FOURCC/FPS real con reintentos y aviso de cámara lenta. Web congelada.
+
 ## 1.3.43 (sobre 1.3.41)
 - Ventana GPU opcional (`--display glfw`, `pip install glfw`; defecto OpenCV) con lectura bajo demanda desde un FBO propio; `Camera.read_latest`, `VisionWorker.poll/try_submit`; fix de profundidad ×1,41 con una cinta; opciones de exposición/balance de blancos (OFF); colisión CSR tras `fisica_perf.colision_csr` (OFF); ports menores de la 1.3.42 de Oswaldo. Versión web congelada (sin actualizar).
 
