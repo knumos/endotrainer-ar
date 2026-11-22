@@ -165,7 +165,7 @@ Verde = trayectoria / zona segura · Amarillo = objetivos (puntos, estaciones, m
 La anatomia es **esquematica y aproximada** (posiciones, trayectos y grosores elegidos para la practica en box-trainer, no anatomia real ni a escala). Revisar (1.3.0): estaciones JES y JSCCR, variabilidad de la cólica derecha, holgura tráquea/recurrente, trayecto del conducto torácico, nivel de ligadura de la VMI, nervios hipogástricos. Revisar: relaciones de ureter / vasos iliacos / nervio obturador en el modo pelvico y el 6; posiciones de AP, bronquio, recurrente y frenico en VATS; arco no-go de pared anterior en TAMIS; textos de los pasos.
 
 ## Changelog
-### 1.3.45 (revisión anatómica del contexto de la colecistectomía, de Anat; puntaje del contacto revisado)
+### 1.3.45 (revisión anatómica del contexto de la colecistectomía, de Anat; puntaje del contacto revisado; orientación, pinzas fantasma, cronómetro y HUD compacto tras la prueba en la LOQ)
 Revisión de Anat (`hallazgos_ctx1344.md`), aprobada completa por Oswaldo el 22 nov 2026. El contexto sigue **APAGADO por defecto**. Escala 1:1 (metros = mm reales). Posiciones y pesos APROXIMADOS (docentes, no validados clínicamente).
 - **Cambio con el contexto APAGADO (aprobado por Oswaldo):** el duodeno crítico del núcleo («Duodeno (no-go térmico)», `shared/endotrainer_data.json`) se recorta a x 0,032–0,059 con r 6 mm. Ese tramo sobrante (x 0,06–0,0995) era un D1 que no existe. **No se sube a 9,5 mm:** chocaría con el colédoco y rompería la tríada portal y la regla de corona. **Por eso cambia la imagen de la colecistectomía con el contexto apagado y se actualiza el golden** (`tests/test_render_d_off.py`, `GOLDEN_1329["colecistectomia"]` = `aeca1ed1…`). Con el duodeno de 1.3.44 la imagen da exactamente el hash anterior, así que el cambio se debe solo a este recorte. Pelvis no cambia. Los 35 tests de `test_colecistectomia` pasan.
 - **Duodeno de contexto:** píloro estrecho (anillo de r 7,5 mm) en (−0,004, 0,0805). D1 de ≈ 6 cm hasta la flexura superior en (0,059, 0,070), unos 3 cm lateral al colédoco. D2 baja por x 0,062–0,065 hasta y 0,106 (r 6 → 9,5 mm; antes x 0,118, 4,5 cm demasiado lateral). El colédoco pasa por detrás (holgura 1,4 mm). Antro de r 12 → 22 mm hacia la curvatura mayor. Duodeno de 25–30 cm, solo D1 intraperitoneal: StatPearls, PMID 29494012. El largo de D1 es APROXIMADO.
@@ -179,6 +179,39 @@ Revisión de Anat (`hallazgos_ctx1344.md`), aprobada completa por Oswaldo el 22 
   - **Energía sobre víscera hueca: −12 UNA vez por episodio** (antes cada 1 s: una quemadura de 3 s costaba −36). El episodio termina cuando la punta pasa ≥ 1,5 s (`cooldown_s`) fuera de la zona térmica del órgano. Interruptor `energia_hueca_por_episodio`. Las demás clases siguen con máx. 1/s por mano.
 - **Energía junto al duodeno crítico: −12** (antes −6), con un peso por tipo de crítica (`energia_cerca_critica_pesos: {"intestino": 12}`, solo en colecistectomía). Corrige la incoherencia de que quemar a 2–3 mm del duodeno crítico costara menos que quemar a unos cm, sobre D1/D2 de contexto. **Esto también cambia el puntaje con el contexto apagado.** El informe 3D de colecistectomía trae `energia_cerca_critica_por_tipo`. Los informes antiguos, sin ese desglose, puntúan como antes (6).
 - Literatura de gravedad: lesión intestinal laparoscópica, mortalidad del 3,6 % y coagulador en el 25,6 % (van der Voort 2004, PMID 15376204). Lesión electroquirúrgica inadvertida que aparece a los 3–7 días (Nduka 1994, PMID 8044385). Mecanismo mecánico frente a electrotérmico (Wu 2000, PMID 10737583). El 88 % del sangrado incontrolable sale del lecho vesicular (Ball 2006, PMID 16966035; Rajeeth 2023, PMID 37856971). Colédoco Ø ≈ 5 mm, escala 1:1 (Chau 2024, PMID 38718450).
+- **Parte B: resultados reales de Oswaldo en la LOQ (v1.3.44-prueba, 22 nov 2026):**
+  - **Bug de orientación (corregido).** Con la hoja canónica (ID 0 arriba a la izquierda), la colecistectomía salía al revés: hígado abajo, duodeno y colon arriba. Solo se veía bien con la hoja girada 180°, y entonces aparecía el aviso de hoja girada.
+    - **Causa:** `sheet_object_points` pone el ID 0 en (−W/2, +H/2), así que la +y del mundo queda arriba en la imagen. Los datos de la colecistectomía usan y = craneal → caudal vistos desde el ombligo, así que lo caudal quedaba arriba.
+    - Con la misma pose, se invertían tanto el campo deformable como el contexto. El aviso de hoja girada era correcto respecto a la hoja, pero obligaba a girarla para ver bien.
+    - **Arreglo:** `hoja_giro_deg` por procedimiento (0 o 180; otro valor da error). Para la colecistectomía es 180: el campo y el contexto se giran media vuelta respecto a la hoja (`ar.girar_campo`; el registrador, la imagen sintética y el aviso usan el mismo giro).
+    - Ahora, con la hoja canónica, el hígado queda arriba y no hay aviso. Con la hoja girada aparece el aviso, que sigue teniendo sentido.
+    - La óptica virtual de la colecistectomía (`sim3d_gpu.procedures.colecistectomia.virtual_scope`) pasa a ser umbilical, para que la vista sin hoja coincida con la de la hoja canónica. Con el contexto apagado y encendido se usa el mismo trocar.
+    - **Golden de colecistectomía actualizado otra vez** (`498117080c5f…`): cambió la óptica virtual. Pelvis no cambia.
+    - Los demás modos no se tocan (giro 0). Hemicolectomía derecha, apendicectomía y gastrectomía/Ivor abdominal probablemente también necesitan 180°. Hemicolectomía izquierda y RAB tienen un problema de quiralidad en x que un giro no resuelve. Queda pendiente de decisión.
+    - Test: `tests/test_v1_3_45.py::Orientacion`, que usa el registrador ArUco real y la hoja canónica para verificar que el hígado queda por encima de D2 y de la flexura.
+  - **Pinzas fantasma (corregido).** Oswaldo no usó pinzas en ninguna de las dos pruebas, así que todo estado de pinza era falso. Con el contexto encendido hubo 87 agarres en la mano izquierda, 175 cambios de estado y 1383 frames de «fusión».
+    - **Causa:** un objeto turquesa fijo de la caja entra por el borde superior de la imagen y cae dentro del rango HSV cian de la mano izquierda. La detección se hace sobre la imagen cruda de la cámara: no es realimentación del render ni del contexto.
+    - Sus fragmentos alternaban entre 1 y 2 blobs (ABIERTA/CERRADA), lo que generaba agarres, desgarros y puntos perdidos falsos.
+    - **Arreglo:** se descartan los blobs que tocan el borde de la imagen (`tracking.jaw_border_px`, 2 px por defecto; 0 vuelve al comportamiento de 1.3.44) y sus fragmentos cercanos (`jaw_border_margin_frac`).
+    - Se muestra el aviso «objeto del color de la pinza en el borde». El informe trae `descartado_borde` y `frames_blob_en_borde_descartado`.
+    - Test: `SinPinzas`, una escena sin pinzas con el contexto encendido durante 90 frames: sin agarres, daño ni puntaje perdido, y con detección del 0 %.
+  - **Cronómetro de sesión:** se muestra en mm:ss (h:mm:ss a partir de una hora) en el HUD compacto y completo, y en la tarjeta de resumen como «tiempo 02:13 (133.6 s)».
+    - Usa el mismo reloj que `duracion_s` (`tissue.t`, redondeado a 0,1 s) y cambia una vez por segundo.
+    - El HUD muestra además la puntuación orientativa en vivo (la misma de la tarjeta, recalculada una vez por segundo).
+  - **HUD lento con la ventana GLFW (corregido).** En la LOQ, `hud.medio` era de 17,5 ms, frente a 3,7 ms en `perf_bench`, porque `perf_bench` mide la salida OpenCV.
+    - **Causa:** con `--display glfw`, en cada frame el HUD se dibujaba dos veces sobre lienzos de pantalla completa (`overlay_layer`). Después se comparaba la capa RGBA entera con la anterior y se subía la textura. El panel `g` cambiaba en cada frame (medias móviles), así que la capa nunca se reutilizaba.
+    - **Arreglo:** la capa se rehace solo cuando cambia su contenido. La clave incluye las líneas, el banner, el nivel de alerta, el paso, el panel `g` y el tamaño. El texto del panel `g` se refresca una vez por segundo.
+    - Medido en la caja (1280×720, panel `g` abierto, CPU): HUD de la salida GPU de 7,6 → 0,7–0,8 ms de media; OpenCV de 2,6 → 1,9 ms. `tools/captura_hud.py` guarda `hud_*.json` y las capturas.
+    - **Falta medirlo en la LOQ.**
+  - **HUD compacto por defecto** (Oswaldo: tapaba demasiado). Las funciones son las mismas:
+    - Bloque compacto con nivel, procedimiento, paso, cronómetro, puntaje y alertas críticas, más la fase.
+    - Todas las barras (CVS, grasa, referencias, pedículos…) como chips pequeños en una sola fila envuelta.
+    - Avisos y peligros siempre visibles; las pinzas en una línea, más «h = detalle».
+    - La tecla `h` muestra el detalle completo, como antes, con la lista de teclas. `d` y la calibración de mordazas también muestran el HUD completo.
+    - Letra escalada a la resolución: 13 px en el compacto y 15 px en el completo a 720p (antes 16). La línea inferior del paso se mantiene.
+    - Panel `g` más compacto: letra escalada y ancho ajustado al texto.
+    - A 1280×720, el panel pasa de ≈ 19 % a ≈ 8 % de la pantalla.
+    - Capturas antes/después en `hud_antes_*.png` y `hud_despues_*.png`.
 - **Web congelada:** `web/index.html` no se regenera. `tests/test_web.py` ahora ignora, además de `version`, la sección `sim3d_gpu` del JSON compartido: es solo de escritorio y ni `web/` ni `tools/build_web.py` la usan.
 
 ### 1.3.44 (contexto anatómico de la colecistectomía, APAGADO por defecto; arreglo de cámara a 2 FPS)

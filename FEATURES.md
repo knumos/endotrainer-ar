@@ -55,6 +55,12 @@
   - Energía en hueca −12 una vez por episodio.
   - Energía junto al duodeno crítico −12 (peso por tipo de crítica; también con el contexto apagado).
   - Literatura: PMID 15376204, 8044385, 10737583, 16966035, 37856971.
+- Tras la prueba en la LOQ (v1.3.44-prueba):
+  - Orientación corregida: con la hoja canónica (ID 0 arriba a la izquierda), el hígado queda arriba (`hoja_giro_deg` 180 en colecistectomía; óptica virtual umbilical; golden actualizado).
+  - Pinzas fantasma corregidas: se descartan los objetos del color de la cinta que tocan el borde de la imagen, con un aviso.
+  - Cronómetro de sesión mm:ss en el HUD y en la tarjeta de resumen (= `duracion_s`), con puntaje orientativo en vivo.
+  - HUD compacto por defecto (chips, alertas, `h` = detalle completo), letra escalada a la resolución y panel `g` compacto.
+  - Capa del HUD de la ventana GLFW cacheada por contenido: en la caja, de 7,6 a 0,8 ms.
 - Web congelada; `sim3d_gpu` se trata como solo escritorio en el test de la web.
 
 ## 1.3.44 (sobre 1.3.43)
