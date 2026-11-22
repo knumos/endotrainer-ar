@@ -82,7 +82,8 @@ class TestRABData(unittest.TestCase):
         ima, ao = st[IMA], st["Aorta"]
         shp = st["Plexo hipogástrico superior (promontorio)"]
         # uréter lateral al pedículo de la AMI en todo su recorrido por el campo
-        self.assertGreater(st["Uréter izq."][:, 0].min(), ima[:, 0].max() + 0.015)
+        # 1.3.45 (revision de orientacion de Anat): datos reflejados x -> W - x, lateral izquierdo = x MENOR
+        self.assertLess(st["Uréter izq."][:, 0].max(), ima[:, 0].min() - 0.015)
         # plexo hipogástrico superior caudal al origen de la AMI, hasta la bifurcación aórtica / promontorio
         self.assertGreater(shp[0][1], ima[0][1])
         self.assertGreaterEqual(shp[-1][1], ao[-1][1])

@@ -61,6 +61,18 @@
   - Cronómetro de sesión mm:ss en el HUD y en la tarjeta de resumen (= `duracion_s`), con puntaje orientativo en vivo.
   - HUD compacto por defecto (chips, alertas, `h` = detalle completo), letra escalada a la resolución y panel `g` compacto.
   - Capa del HUD de la ventana GLFW cacheada por contenido: en la caja, de 7,6 a 0,8 ms.
+- Revisión de orientación de Anat con la hoja canónica:
+  - Giro de la hoja 180 en colecistectomía, hemicolectomía derecha, gastrectomía distal e Ivor abdominal (óptica virtual umbilical propia).
+  - Pelvis con giro 90 (`hoja_giro_deg` 0/90/180/270).
+  - Espejo en los datos para hemicolectomía izquierda, RAB y VATS (x → W − x) y para Ivor torácica (y → H − y).
+  - Apendicectomía, TAMIS (x de derecha a izquierda del paciente en litotomía) y anastomosis sin cambios.
+  - Vista 2D de la web congelada sin reflejar (paridad 2D/3D rota en esos 4 modos, aceptado).
+  - Trocares APROXIMADOS.
+  - Literatura:
+    - Gill 2011 (PMID 21638184): manipular la imagen en box cambia el rendimiento; no se refleja la imagen.
+    - Miura 2019 (PMID 31182748): la imagen especular es de lo más difícil en cirugía colorrectal laparoscópica.
+    - Watanaskul 2023 (PMID 36244050): la posición en TAMIS varía con la localización de la lesión.
+  - Propuesta no aplicada: tecla `m` como espejo de datos.
 - Web congelada; `sim3d_gpu` se trata como solo escritorio en el test de la web.
 
 ## 1.3.44 (sobre 1.3.43)

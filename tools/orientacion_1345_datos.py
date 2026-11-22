@@ -47,6 +47,7 @@ def main():
                             n = len(z["linea"][k]); z["linea"][k] = tf(list(z["linea"][k]) + [0] * (3 - n), ax)[:n]
         assert "virtual_scope" not in c and "tips" not in c, proc     # nada mas con coordenadas en estos modos
         c["_mapa"] = mapa
+        c["espejo_datos"] = ax      # scene.fat_top refleja tambien la superficie procedural de la grasa
         c["_orientacion_1345"] = (f"Revisión de orientación de Anat (1.3.45): los datos eran la imagen ESPECULAR de la anatomía "
                                   f"(det −1; ningún giro de la hoja lo corrige). Espejo {ax} -> {'W' if ax == 'x' else 'H'} − {ax} "
                                   "aplicado a los DATOS (puntos, ganglios, cajas), nunca a la imagen (la pinza real se vería al revés). "

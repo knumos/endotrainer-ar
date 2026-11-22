@@ -2845,7 +2845,8 @@
     ],
     "_fuentes": "Cayado aórtico Ø24 mm: arco transverso distal 26,1 ± 4,1 mm e istmo 24,7 ± 4,0 mm (Hager et al., J Thorac Cardiovasc Surg 2002;123:1060-6, PMID 12063451). Arteria pulmonar izquierda Ø18 mm: media 18,1 ± 4,3 mm (Pirinç et al., Anatomy 2020;14:22-8, doi:10.2399/ana.20.013); límite superior normal 22,1 mm (Bozlar et al., Acta Radiol 2007;48:1086-91, PMID 17963079). Recurrente izquierdo: nace del vago a la izquierda del cayado y lo rodea por debajo donde se inserta el ligamento arterioso (Gray's Anatomy, 20.ª ed., texto de dominio público en IMAIOS). Bronquio principal izq. Ø13 mm: menor que el derecho (Gray's). Estaciones 4L/5 (mapa IASLC; Rusch et al., J Thorac Oncol 2009;4:568-77, PMID 19357537): 4L = a la izquierda del borde lateral izquierdo de la tráquea y MEDIAL al ligamento arterioso, entre el borde superior del cayado y el borde superior de la AP izquierda; 5 (subaórtica) = LATERAL al ligamento arterioso, entre el borde inferior del cayado y el borde superior de la AP izquierda; el ligamento arterioso es el límite entre ambas (Kim, van Beek y Murchison, Tuberc Respir Dis 2015;78:180-9, PMID 26175770, PMC4499584). En el modelo z = hacia la óptica = lateral (hemitórax izq.): el ganglio 4L tiene su centro 4,6 mm medial al eje del ligamento (APROXIMADO; ligamento 3 mm más lateral que antes para dejar sitio al ganglio dentro de la grasa).",
     "nivel": 2,
-    "_orientacion_1345": "Revisión de orientación de Anat (1.3.45): los datos eran la imagen ESPECULAR de la anatomía (det −1; ningún giro de la hoja lo corrige). Espejo x -> W − x aplicado a los DATOS (puntos, ganglios, cajas), nunca a la imagen (la pinza real se vería al revés). Giro de la hoja 0. Rompe la paridad con el modo 2D de la web congelada (aceptado)."
+    "_orientacion_1345": "Revisión de orientación de Anat (1.3.45): los datos eran la imagen ESPECULAR de la anatomía (det −1; ningún giro de la hoja lo corrige). Espejo x -> W − x aplicado a los DATOS (puntos, ganglios, cajas), nunca a la imagen (la pinza real se vería al revés). Giro de la hoja 0. Rompe la paridad con el modo 2D de la web congelada (aceptado).",
+    "espejo_datos": "x"
    },
    "tamis": {
     "title": "TAMIS · escisión de espesor completo (margen 1 cm)",
@@ -3756,7 +3757,8 @@
     },
     "hud_nodes_per_line": 3,
     "nivel": 4,
-    "_orientacion_1345": "Revisión de orientación de Anat (1.3.45): los datos eran la imagen ESPECULAR de la anatomía (det −1; ningún giro de la hoja lo corrige). Espejo y -> H − y aplicado a los DATOS (puntos, ganglios, cajas), nunca a la imagen (la pinza real se vería al revés). Giro de la hoja 0. Rompe la paridad con el modo 2D de la web congelada (aceptado)."
+    "_orientacion_1345": "Revisión de orientación de Anat (1.3.45): los datos eran la imagen ESPECULAR de la anatomía (det −1; ningún giro de la hoja lo corrige). Espejo y -> H − y aplicado a los DATOS (puntos, ganglios, cajas), nunca a la imagen (la pinza real se vería al revés). Giro de la hoja 0. Rompe la paridad con el modo 2D de la web congelada (aceptado).",
+    "espejo_datos": "y"
    },
    "ivor_anastomosis": {
     "title": "Ivor Lewis 3/3 · anastomosis esofagogástrica intratorácica (manual)",
@@ -4529,7 +4531,8 @@
     },
     "hud_nodes_per_line": 3,
     "nivel": 3,
-    "_orientacion_1345": "Revisión de orientación de Anat (1.3.45): los datos eran la imagen ESPECULAR de la anatomía (det −1; ningún giro de la hoja lo corrige). Espejo x -> W − x aplicado a los DATOS (puntos, ganglios, cajas), nunca a la imagen (la pinza real se vería al revés). Giro de la hoja 0. Rompe la paridad con el modo 2D de la web congelada (aceptado)."
+    "_orientacion_1345": "Revisión de orientación de Anat (1.3.45): los datos eran la imagen ESPECULAR de la anatomía (det −1; ningún giro de la hoja lo corrige). Espejo x -> W − x aplicado a los DATOS (puntos, ganglios, cajas), nunca a la imagen (la pinza real se vería al revés). Giro de la hoja 0. Rompe la paridad con el modo 2D de la web congelada (aceptado).",
+    "espejo_datos": "x"
    },
    "anastomosis_ileocolica": {
     "title": "Anastomosis ileocólica término-terminal (tras hemicolectomía derecha)",
@@ -5482,7 +5485,8 @@
     "tips_nodos": "D3 JSCCR (recto): expón 253, 252 y 251; laterales 263/273/283 sólo contexto (modo pelvis). Protege plexo hipogástrico superior y uréter en la raíz de la AMI.",
     "tips_movilizacion": "TME en el plano sagrado (APROXIMADO): por delante de la fascia presacra / Waldeyer, lateral a los nervios hipogástricos y detrás de Denonvilliers en el plano anterior; tracción suave.",
     "nivel": 4,
-    "_orientacion_1345": "Revisión de orientación de Anat (1.3.45): los datos eran la imagen ESPECULAR de la anatomía (det −1; ningún giro de la hoja lo corrige). Espejo x -> W − x aplicado a los DATOS (puntos, ganglios, cajas), nunca a la imagen (la pinza real se vería al revés). Giro de la hoja 0. Rompe la paridad con el modo 2D de la web congelada (aceptado)."
+    "_orientacion_1345": "Revisión de orientación de Anat (1.3.45): los datos eran la imagen ESPECULAR de la anatomía (det −1; ningún giro de la hoja lo corrige). Espejo x -> W − x aplicado a los DATOS (puntos, ganglios, cajas), nunca a la imagen (la pinza real se vería al revés). Giro de la hoja 0. Rompe la paridad con el modo 2D de la web congelada (aceptado).",
+    "espejo_datos": "x"
    },
    "anastomosis_colorrectal": {
     "title": "Anastomosis colorrectal tras resección anterior baja · sutura manual (APROXIMADO)",

@@ -58,8 +58,9 @@ class TestMapaPropio(unittest.TestCase):
     def test_vats_frenico_anterior_vago_posterior(self):
         v = _data()["sim3d_gpu"]["procedures"]["vats"]
         S = {s["name"]: s for s in v["structures"]}
-        xf = min(p[0] for p in S["N. frénico"]["pts"]); xv = max(p[0] for p in S["N. vago izq."]["pts"])
-        self.assertGreater(xf, xv)   # x = posterior -> anterior (vats._mapa)
+        # 1.3.45 (revision de orientacion de Anat): espejo x -> W - x, x = anterior (frenico) -> posterior (vago)
+        xf = max(p[0] for p in S["N. frénico"]["pts"]); xv = min(p[0] for p in S["N. vago izq."]["pts"])
+        self.assertLess(xf, xv)   # x = anterior -> posterior (vats._mapa)
         self.assertIn("posterior", v["_mapa"])
 
 

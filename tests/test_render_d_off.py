@@ -27,8 +27,11 @@ FS_MESH_SOMBRA_1329 = "634b93b650f01da9e6afb24ad46e13876437c80d200b46b20343bd71c
 # anterior (eb528815...), asi que el cambio se debe solo a ese recorte. Pelvis sin cambios.
 # 1.3.45 (2.a vez, bug de orientacion de la LOQ): la colecistectomia usa ahora la optica virtual umbilical (trocar caudal,
 # higado arriba) coherente con hoja_giro_deg 180, asi que la escena del golden se ve desde el otro lado (aeca1ed1 -> 49811708).
+# 1.3.45 (revision de orientacion de Anat, aprobada por Oswaldo): la pelvis pasa a hoja_giro_deg 90 con su optica virtual
+# propia (la global girada 90 grados alrededor del centro del campo), asi que la escena se ve girada (f9310e05 -> 46ae805d).
+# Con la optica global de 1.3.44 la imagen da exactamente el hash anterior: el cambio se debe solo a la optica.
 GOLDEN_GL = ("llvmpipe (LLVM 19.1.7, 256 bits)", "Mesa 25.0.7")
-GOLDEN_1329 = {"pelvis": "f9310e05a7787ad994b92ed92c52a978ca1664572a78e649bfb34314f28bbb64",
+GOLDEN_1329 = {"pelvis": "46ae805da0e26ee65e425c941620228ba031868f3913f1732517aeca4f27e474",
                "colecistectomia": "498117080c5fc62081a163f112cf5c6dbbba9f2f02aa67e00d4653fc85fdd60d"}
 
 # anclas de inyeccion de FS_MESH (diseno D §2.3): si alguien edita FS_MESH, falla aqui y no en silencio

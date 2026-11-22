@@ -165,7 +165,7 @@ Verde = trayectoria / zona segura · Amarillo = objetivos (puntos, estaciones, m
 La anatomia es **esquematica y aproximada** (posiciones, trayectos y grosores elegidos para la practica en box-trainer, no anatomia real ni a escala). Revisar (1.3.0): estaciones JES y JSCCR, variabilidad de la cólica derecha, holgura tráquea/recurrente, trayecto del conducto torácico, nivel de ligadura de la VMI, nervios hipogástricos. Revisar: relaciones de ureter / vasos iliacos / nervio obturador en el modo pelvico y el 6; posiciones de AP, bronquio, recurrente y frenico en VATS; arco no-go de pared anterior en TAMIS; textos de los pasos.
 
 ## Changelog
-### 1.3.45 (revisión anatómica del contexto de la colecistectomía, de Anat; puntaje del contacto revisado; orientación, pinzas fantasma, cronómetro y HUD compacto tras la prueba en la LOQ)
+### 1.3.45 (revisión anatómica del contexto de la colecistectomía, de Anat; puntaje del contacto revisado; orientación de todos los procedimientos (revisión de Anat), pinzas fantasma, cronómetro y HUD compacto tras la prueba en la LOQ)
 Revisión de Anat (`hallazgos_ctx1344.md`), aprobada completa por Oswaldo el 22 nov 2026. El contexto sigue **APAGADO por defecto**. Escala 1:1 (metros = mm reales). Posiciones y pesos APROXIMADOS (docentes, no validados clínicamente).
 - **Cambio con el contexto APAGADO (aprobado por Oswaldo):** el duodeno crítico del núcleo («Duodeno (no-go térmico)», `shared/endotrainer_data.json`) se recorta a x 0,032–0,059 con r 6 mm. Ese tramo sobrante (x 0,06–0,0995) era un D1 que no existe. **No se sube a 9,5 mm:** chocaría con el colédoco y rompería la tríada portal y la regla de corona. **Por eso cambia la imagen de la colecistectomía con el contexto apagado y se actualiza el golden** (`tests/test_render_d_off.py`, `GOLDEN_1329["colecistectomia"]` = `aeca1ed1…`). Con el duodeno de 1.3.44 la imagen da exactamente el hash anterior, así que el cambio se debe solo a este recorte. Pelvis no cambia. Los 35 tests de `test_colecistectomia` pasan.
 - **Duodeno de contexto:** píloro estrecho (anillo de r 7,5 mm) en (−0,004, 0,0805). D1 de ≈ 6 cm hasta la flexura superior en (0,059, 0,070), unos 3 cm lateral al colédoco. D2 baja por x 0,062–0,065 hasta y 0,106 (r 6 → 9,5 mm; antes x 0,118, 4,5 cm demasiado lateral). El colédoco pasa por detrás (holgura 1,4 mm). Antro de r 12 → 22 mm hacia la curvatura mayor. Duodeno de 25–30 cm, solo D1 intraperitoneal: StatPearls, PMID 29494012. El largo de D1 es APROXIMADO.
@@ -212,6 +212,29 @@ Revisión de Anat (`hallazgos_ctx1344.md`), aprobada completa por Oswaldo el 22 
     - Panel `g` más compacto: letra escalada y ancho ajustado al texto.
     - A 1280×720, el panel pasa de ≈ 19 % a ≈ 8 % de la pantalla.
     - Capturas antes/después en `hud_antes_*.png` y `hud_despues_*.png`.
+- **Parte C: revisión de orientación de Anat (`orientacion_1345.md`), aprobada por Oswaldo el 22 nov 2026.** Se revisaron todos los procedimientos con la hoja canónica (ID 0 arriba a la izquierda):
+  - La hoja no cambia la quiralidad, así que un giro (0/90/180/270) solo corrige datos fieles a la anatomía (det +1).
+  - Los datos que eran la imagen especular de la anatomía (det −1) necesitan un espejo **en los datos**, nunca en la imagen: reflejar la imagen reflejaría también la pinza real del alumno.
+  - `hoja_giro_deg` admite ahora 0, 90, 180 y 270 (rotación exacta del campo respecto a la hoja: registrador, imagen sintética, aviso de hoja girada y contorno de la hoja imprimible).
+  - **Colecistectomía:** 180 (ya estaba).
+  - **Hemicolectomía derecha, gastrectomía distal e Ivor abdominal:** 180, cada una con su óptica virtual umbilical: la global girada 180° alrededor del centro del campo, con trocares de trabajo caudales.
+  - **Apendicectomía:** 0, sin cambios (la óptica mira a la FID: pelvis arriba, ciego a la derecha).
+  - **Hemicolectomía izquierda, RAB y VATS izquierda:** espejo x → W − x en los datos, giro 0.
+  - **Ivor torácica:** espejo y → H − y en los datos, giro 0.
+  - Los espejos se aplican a todos los datos con coordenadas de esos modos: `structures.pts`, `nodes.c` y la caja `mobilization` (min/max reordenados). También a la superficie procedural de la grasa (`espejo_datos` en `scene.fat_top`), para que los ganglios queden a la misma profundidad bajo la grasa.
+    - Los `_mapa` describen los ejes nuevos. Script de registro: `tools/orientacion_1345_datos.py`.
+  - **Pelvis:** giro 90 con su óptica virtual (la global girada 90°). Lo caudal queda arriba y la pared lateral a la derecha. El campo de 100 mm cabe en el alto de la hoja sin pisar los marcadores.
+  - **TAMIS** y los 8 modos de anastomosis/banco, sin cambios. El `_mapa` de TAMIS declara ahora que x va de derecha a izquierda del paciente en litotomía; en prono/navaja cambia el lado (PMID 36244050).
+  - Posiciones de trocares, cirujano y monitor por procedimiento: **APROXIMADO** (práctica clínica habitual, sin guía abierta que la respalde).
+  - **Web congelada:** los modos 2D (`modes[]`, `_mapa_2d`) no se tocan. La vista 2D de hemicolectomía izquierda, RAB, VATS e Ivor torácica queda especular respecto a la 3D (ruptura de paridad 2D/3D aceptada). Ningún test compara la geometría 2D con la 3D; el test de la web ya excluía `sim3d_gpu`, así que no hubo que excluir modos.
+  - **Goldens:** la pelvis cambia (`f9310e05…` → `46ae805d…`) solo por su óptica nueva: con la óptica global de 1.3.44 da exactamente el hash anterior. La colecistectomía no cambia.
+  - Pruebas que fijaban la convención anterior, actualizadas:
+    - RAB: el uréter es lateral, ahora a x menor.
+    - VATS: frénico a x menor que el vago.
+    - Oclusión de la pinza: el vástago de la prueba se refleja con el modo.
+    - Sangrado: se fija la óptica de 1.3.44 para la prueba de color.
+  - Test nuevo `OrientacionTodos`, integrado de `test_orientacion_propuesta.py`: 10/10 procedimientos con las relaciones de pantalla y la quiralidad (det +1), más la óptica virtual coherente con la hoja y la pelvis con giro 90 vía el registrador ArUco real.
+  - **Propuesta, NO aplicada:** que la tecla `m` (espejo de la pelvis para practicar el lado contralateral) refleje los datos en vez de la imagen. Hoy refleja la imagen compuesta, incluida la cámara real, y la pinza del alumno se mueve al revés de su mano (Gill 2011, PMID 21638184; Miura 2019, PMID 31182748). Pendiente de decisión.
 - **Web congelada:** `web/index.html` no se regenera. `tests/test_web.py` ahora ignora, además de `version`, la sección `sim3d_gpu` del JSON compartido: es solo de escritorio y ni `web/` ni `tools/build_web.py` la usan.
 
 ### 1.3.44 (contexto anatómico de la colecistectomía, APAGADO por defecto; arreglo de cámara a 2 FPS)
