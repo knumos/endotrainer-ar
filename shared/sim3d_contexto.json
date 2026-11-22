@@ -25,10 +25,11 @@
    "exclusion_margen_m": 0.003,
    "umbrales_lesion_m": {"hueca": 0.003, "solido": 0.004, "ligamento": 0.004, "grasa": 0.006, "pared": 0.006},
    "penalizaciones": {
-    "lesion": {"hueca": 6, "solido": 4, "ligamento": 2, "grasa": 2, "pared": 2},
-    "energia": {"hueca": 12, "solido": 5, "ligamento": 3, "grasa": 3, "pared": 3}
+    "lesion": {"hueca": 6, "solido": 3, "ligamento": 1, "grasa": 0, "pared": 2},
+    "energia": {"hueca": 12, "solido": 5, "ligamento": 2, "grasa": 3, "pared": 3}
    },
-   "_penalizaciones": "Pesos PROPUESTOS en el plan rev. 2 y aprobados por Oswaldo (22 nov 2026). El contacto suave no puntua. Se suman a la penalizacion de seguridad solo si el informe trae la clave contexto."
+   "energia_hueca_por_episodio": true,
+   "_penalizaciones": "1.3.45 (revision de Anat, aprobada por Oswaldo el 22 nov 2026): higado/capsula -3 mecanica y -5 energia; ligamento -1/-2; epiplon 0/-3; pared -2/-3; hueca -6/-12, la energia en hueca UNA vez por episodio (antes cada 1 s). El contacto suave no puntua. Se suman a la penalizacion de seguridad solo si el informe trae la clave contexto. APROXIMADOS (docentes, no validados)."
   },
   "materiales": {
    "higado": {"color": [0.42, 0.12, 0.09]},
@@ -60,33 +61,41 @@
     ["Hígado: lóbulo derecho lateral", "Placa cística / lecho hepático (no-go: sangra si se profundiza)"],
     ["Hígado: cara inferior S4b/S5 y borde libre", "Placa cística / lecho hepático (no-go: sangra si se profundiza)"],
     ["Hígado: cara inferior S4b/S5 y borde libre", "Base del segmento 4 (referencia R4U)"],
-    ["Hígado: cara inferior S4b/S5 y borde libre", "Conducto hepático derecho (no-go)"]
+    ["Hígado: cara inferior S4b/S5 y borde libre", "Conducto hepático derecho (no-go)"],
+    ["Hígado: proceso caudado y S6 (surco de Rouvière)", "Surco de Rouvière (referencia R4U)"]
    ],
    "contexto": [
     {"nombre": "Hígado: cara inferior S4b/S5 y borde libre", "clase": "solido", "material": "higado", "semirrigido": true,
-     "primitivas": [{"tipo": "elipsoide", "c": [0.06, -0.045, 0.0], "r": [0.11, 0.045, 0.036], "corte": {"n": [0, 0, -1], "d": 0.002}}]},
+     "primitivas": [{"tipo": "elipsoide", "c": [0.071, -0.04, 0.0], "r": [0.079, 0.044, 0.034], "corte": {"n": [0, 0, -1], "d": 0.002}}]},
     {"nombre": "Hígado: lóbulo derecho lateral", "clase": "solido", "material": "higado", "semirrigido": true,
      "primitivas": [{"tipo": "elipsoide", "c": [0.155, 0.0, -0.004], "r": [0.045, 0.06, 0.028], "corte": {"n": [0, 0, -1], "d": 0.002}}]},
+    {"nombre": "Hígado: proceso caudado y S6 (surco de Rouvière)", "clase": "solido", "material": "higado", "semirrigido": true,
+     "primitivas": [{"tipo": "elipsoide", "c": [0.12, 0.048, -0.004], "r": [0.03, 0.025, 0.01], "corte": {"n": [0, 0, -1], "d": 0.002}}]},
     {"nombre": "Hígado: lóbulo izquierdo (S2/S3)", "clase": "solido", "material": "higado", "semirrigido": true,
      "primitivas": [{"tipo": "elipsoide", "c": [-0.058, -0.035, 0.0], "r": [0.045, 0.045, 0.022], "corte": {"n": [0, 0, -1], "d": 0.002}}]},
-    {"nombre": "Ligamento redondo", "clase": "ligamento", "material": "ligamento",
-     "primitivas": [{"tipo": "capsulas", "pts": [[-0.008, 0.004, 0.012], [-0.006, -0.03, 0.03], [-0.004, -0.07, 0.036]], "r": [0.004, 0.004, 0.0035]}]},
+    {"nombre": "Ligamento redondo (borde libre del falciforme)", "clase": "ligamento", "material": "ligamento",
+     "primitivas": [{"tipo": "capsulas", "pts": [[-0.01, -0.004, 0.02], [-0.008, 0.008, 0.036], [-0.006, 0.018, 0.052]], "r": [0.0045, 0.005, 0.0055]}]},
+    {"nombre": "Ligamento falciforme", "clase": "ligamento", "material": "peritoneo",
+     "primitivas": [{"tipo": "lamina", "o": [-0.01, -0.004, 0.02], "u": [0.004, 0.022, 0.032], "v": [0.0, -0.055, 0.02], "e": 0.0012}]},
     {"nombre": "Fondo vesicular sobre el hígado (pieza)", "clase": "pieza", "material": "vesicula",
-     "primitivas": [{"tipo": "capsulas", "pts": [[0.0995, 0.0085, 0.0175], [0.112, 0.0, 0.021], [0.122, -0.008, 0.024]], "r": [0.008, 0.0085, 0.008]}]},
+     "primitivas": [{"tipo": "capsulas", "pts": [[0.0995, 0.0085, 0.0175], [0.112, 0.0, 0.0215], [0.124, -0.009, 0.025]], "r": [0.008, 0.0095, 0.0105]}]},
     {"nombre": "Duodeno D1-D2 (contexto)", "clase": "hueca", "material": "serosa",
-     "primitivas": [{"tipo": "capsulas", "pts": [[0.032, 0.066, 0.0163], [0.012, 0.078, 0.016], [-0.012, 0.086, 0.017]], "r": [0.006, 0.008, 0.009]},
-                    {"tipo": "capsulas", "pts": [[0.0995, 0.062, 0.0163], [0.112, 0.074, 0.012], [0.118, 0.098, 0.007]], "r": [0.006, 0.008, 0.009]}]},
+     "primitivas": [{"tipo": "capsulas", "pts": [[0.032, 0.066, 0.0163], [0.016, 0.073, 0.018], [0.002, 0.08, 0.0185]], "r": [0.006, 0.0075, 0.0085]},
+                    {"tipo": "capsulas", "pts": [[0.059, 0.07, 0.017], [0.062, 0.084, 0.0155], [0.064, 0.096, 0.0145], [0.065, 0.106, 0.0135]], "r": [0.006, 0.008, 0.009, 0.0095]}]},
     {"nombre": "Estómago: antro y píloro", "clase": "hueca", "material": "serosa",
-     "primitivas": [{"tipo": "capsulas", "pts": [[-0.012, 0.086, 0.017], [-0.045, 0.075, 0.019], [-0.078, 0.045, 0.02]], "r": [0.01, 0.017, 0.022]}]},
+     "primitivas": [{"tipo": "capsulas", "pts": [[0.002, 0.08, 0.0185], [-0.004, 0.0805, 0.019], [-0.012, 0.08, 0.021], [-0.04, 0.072, 0.022], [-0.072, 0.048, 0.024]],
+                     "r": [0.0085, 0.0075, 0.012, 0.019, 0.022]}]},
     {"nombre": "Colon transverso y flexura hepática", "clase": "hueca", "material": "colon",
-     "primitivas": [{"tipo": "capsulas", "pts": [[0.18, 0.03, 0.015], [0.17, 0.085, 0.017], [0.13, 0.122, 0.017], [0.06, 0.135, 0.016], [-0.03, 0.135, 0.015]],
-                     "r": [0.017, 0.019, 0.019, 0.018, 0.017], "haustras": {"amp": 0.0012, "paso": 0.022}}]},
+     "primitivas": [{"tipo": "capsulas", "pts": [[0.17, 0.138, 0.016], [0.165, 0.12, 0.017], [0.15, 0.092, 0.018], [0.12, 0.108, 0.018], [0.07, 0.132, 0.017], [-0.03, 0.14, 0.015]],
+                     "r": [0.018, 0.019, 0.019, 0.019, 0.018, 0.017], "haustras": {"amp": 0.0012, "paso": 0.022}}]},
     {"nombre": "Epiplón mayor", "clase": "grasa", "material": "epiplon",
-     "primitivas": [{"tipo": "placa", "x0": -0.06, "x1": 0.16, "y0": 0.142, "y1": 0.158, "z0": 0.01, "amp": 0.003}]},
+     "primitivas": [{"tipo": "placa", "x0": -0.1, "x1": 0.12, "y0": 0.124, "y1": 0.158, "z0": 0.03, "amp": 0.003}]},
+    {"nombre": "Epiplón menor (pars flaccida)", "clase": "grasa", "material": "epiplon", "opcional": true,
+     "primitivas": [{"tipo": "placa", "x0": -0.045, "x1": -0.006, "y0": 0.008, "y1": 0.055, "z0": 0.004, "amp": 0.0015}]},
     {"nombre": "Peritoneo parietal posterior (suelo)", "clase": "pared", "material": "peritoneo",
      "primitivas": [{"tipo": "placa", "x0": -0.1, "x1": 0.2, "y0": -0.085, "y1": 0.158, "z0": -0.002, "amp": 0.0015}]},
     {"nombre": "Vena cava inferior (referencia)", "clase": "hueca", "material": "peritoneo", "visible": false,
-     "primitivas": [{"tipo": "capsulas", "pts": [[0.0, 0.07, -0.006], [0.0, -0.05, -0.006]], "r": [0.01, 0.01]}]}
+     "primitivas": [{"tipo": "capsulas", "pts": [[0.03, 0.09, -0.008], [0.028, -0.04, -0.008]], "r": [0.011, 0.011]}]}
    ]
   }
  }

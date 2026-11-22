@@ -9,6 +9,8 @@ Primitivas:
   elipsoide  c, r (3 radios), corte opcional {n, d}: se conserva n.p <= d (cara plana, p. ej. la cara posterior)
   capsulas   pts (polilinea), r (radio por punto), haustras opcional {amp, paso} (solo malla, |amp| <= 1,5 mm)
   placa      x0,x1,y0,y1, z0, amp, ondas: superficie z = z0 + amp*ondas(x,y); SDF de un solo lado (debajo = dentro)
+  lamina     o (esquina), u, v (aristas; v se ortogonaliza contra u), e (semiespesor): rectangulo barrido por una esfera
+             de radio e; SDF EXACTO (1.3.45, falciforme: un elipsoide aplanado daba 3-9 mm de error malla/SDF)
 Geometria y posiciones APROXIMADAS (docentes, revisables por Anat). Sin assets externos."""
 import math
 import time
@@ -59,6 +61,22 @@ def sdf_placa(P, pr):
     return out
 
 
+def lamina_base(pr):
+    """(o, u_hat, v_hat, n_hat, Lu, Lv, e) de una lamina; v se ortogonaliza contra u (Gram-Schmidt)."""
+    o = np.asarray(pr["o"], float); u = np.asarray(pr["u"], float); v = np.asarray(pr["v"], float)
+    Lu = float(np.linalg.norm(u)); uh = u / Lu
+    v = v - (v @ uh) * uh; Lv = float(np.linalg.norm(v)); vh = v / Lv
+    return o, uh, vh, np.cross(uh, vh), Lu, Lv, float(pr["e"])
+
+
+def sdf_lamina(P, pr):
+    """Distancia exacta a un rectangulo (o + a*u + b*v, 0<=a<=Lu, 0<=b<=Lv) menos el semiespesor e."""
+    o, uh, vh, nh, Lu, Lv, e = lamina_base(pr)
+    Q = P - o; a = Q @ uh; b = Q @ vh; c = Q @ nh
+    qa = np.maximum(np.maximum(-a, a - Lu), 0.0); qb = np.maximum(np.maximum(-b, b - Lv), 0.0)
+    return np.sqrt(qa * qa + qb * qb + c * c) - e
+
+
 def sdf_primitiva(P, pr):
     t = pr["tipo"]
     if t == "elipsoide":
@@ -67,6 +85,8 @@ def sdf_primitiva(P, pr):
         return sdf_capsulas(P, pr["pts"], pr["r"])
     if t == "placa":
         return sdf_placa(P, pr)
+    if t == "lamina":
+        return sdf_lamina(P, pr)
     raise ValueError(f"primitiva desconocida: {t}")
 
 
@@ -169,8 +189,42 @@ def malla_placa(pr, lod=1.0):
     return V, np.array(F, np.int64)
 
 
+def malla_lamina(pr, lod=1.0):
+    """Caja delgada subdividida (6 caras) proyectada con Newton sobre el SDF exacto: caras planas a +-e y borde
+    redondeado (semicilindros y esquinas esfericas). Error malla/SDF ~0 (prueba <= 1,5 mm)."""
+    o, uh, vh, nh, Lu, Lv, e = lamina_base(pr)
+    nu = max(6, int(round(Lu / 0.005 * lod))); nv = max(6, int(round(Lv / 0.005 * lod))); nw = 3
+    ext = np.array([Lu + 2 * e, Lv + 2 * e, 2 * e]); org = np.array([-e, -e, -e])
+    Vs, Fs, off = [], [], 0
+    for ax in range(3):                      # pares de caras perpendiculares al eje ax
+        i1, i2 = [k for k in range(3) if k != ax]
+        n1, n2 = [(nu, nv, nw)[k] for k in (i1, i2)]
+        s1 = np.linspace(0, 1, n1 + 1); s2 = np.linspace(0, 1, n2 + 1)
+        S1, S2 = np.meshgrid(s1, s2, indexing="ij")
+        for side in (0.0, 1.0):
+            L = np.zeros(S1.shape + (3,)); L[..., ax] = side; L[..., i1] = S1; L[..., i2] = S2
+            loc = (org + L * ext).reshape(-1, 3)
+            Vs.append(o + loc[:, :1] * uh + loc[:, 1:2] * vh + loc[:, 2:3] * nh)
+            F = []
+            for i in range(n1):
+                for j in range(n2):
+                    a = i * (n2 + 1) + j; b = a + n2 + 1
+                    F += [[a, b, a + 1], [b, b + 1, a + 1]]
+            F = np.array(F, np.int64)
+            out = (side > 0.5) == (((ax + 1) % 3 == i1))   # orientacion hacia fuera
+            Fs.append((F if out else F[:, ::-1]) + off); off += len(Vs[-1])
+    V = np.concatenate(Vs); F = np.concatenate(Fs)
+    for _ in range(6):
+        d = sdf_lamina(V, pr); h = 1e-6
+        g = np.stack([(sdf_lamina(V + h * np.eye(3)[k], pr) - d) / h for k in range(3)], 1)
+        V = V - d[:, None] * g / np.maximum((g * g).sum(1, keepdims=True), 1e-12)
+    ar = np.linalg.norm(np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]]), axis=1)
+    return V, F[ar > 1e-14]
+
+
 def malla_primitiva(pr, lod):
-    return {"elipsoide": malla_elipsoide, "capsulas": malla_capsulas, "placa": malla_placa}[pr["tipo"]](pr, lod)
+    return {"elipsoide": malla_elipsoide, "capsulas": malla_capsulas, "placa": malla_placa,
+            "lamina": malla_lamina}[pr["tipo"]](pr, lod)
 
 
 def _ruido_baja(V, semilla):

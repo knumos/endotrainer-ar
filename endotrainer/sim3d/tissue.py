@@ -107,6 +107,7 @@ class Tissue3D:
         self.bleeds = []; self.smoke = np.zeros((0, 7), np.float32)   # x,y,z,vx,vy,vz,edad
         self.events = []; self.banner, self.banner_until = None, -1.0
         self.grasps, self.tears, self.tears_critical, self.thermal, self.contacts = 0, 0, 0, 0, 0
+        self.thermal_tipo = {}                  # 1.3.45: energia_cerca_critica por tipo de critica (peso por tipo)
         self.max_stretch, self.cleared_fat, self.cautery_s = 1.0, 0, 0.0
         self.alert_levels, self.invasions, self._inside, self._last_alert = {}, 0, set(), {}
         self._last_clear = {}; self.t = 0.0; self.sim_ms = []; self._t_last = None
@@ -754,6 +755,8 @@ class Tissue3D:
             ka = ("energia", hand) if per_hand else ("energia", name)
             if dist < cc["thermal_spread_m"] and now - self._last_alert.get(ka, -1e9) > 1.0:
                 self.thermal += 1; self._last_alert[ka] = now    # 1 aviso/s por mano (o por estructura con alertas_por_mano: false)
+                kind = next((s.get("kind", "") for s in self.scene.structures if s["name"] == name), "")
+                self.thermal_tipo[kind] = self.thermal_tipo.get(kind, 0) + 1
                 extra = {"estructuras": self._criticals_within(p, cc["thermal_spread_m"])} if per_hand else {}
                 self._event("energia_cerca_critica", now, estructura=name, dist_mm=round(dist * 1000, 1), **extra)
                 self._banner(f"ENERGÍA A {dist * 1000:.1f} mm DE {name.upper()} (difusión térmica)", now)
@@ -911,6 +914,7 @@ class Tissue3D:
         return {"preset": self.scene.preset, "tets": int(self.scene.n_tets), "vertices": int(len(self.scene.X)),
                 "subpasos": self.substeps, "agarres": self.grasps, "desgarros": self.tears,
                 "desgarros_junto_a_critica": self.tears_critical, "energia_cerca_critica": self.thermal,
+                **({"energia_cerca_critica_por_tipo": dict(self.thermal_tipo)} if self.cfg.get("energia_cerca_critica_pesos") else {}),
                 "invasiones_zona_critica": self.invasions, "contactos_estructura": self.contacts,
                 "estiramiento_max": round(float(self.max_stretch), 3), "grasa_retirada_pct": round(float(self.cleared_pct()), 1),
                 "tiempo_energia_s": round(self.cautery_s, 1),

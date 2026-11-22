@@ -5999,24 +5999,19 @@
         0.0163
        ],
        [
-        0.05,
-        0.065,
-        0.0177
+        0.044,
+        0.0655,
+        0.0172
        ],
        [
-        0.068,
-        0.064,
-        0.0188
+        0.054,
+        0.066,
+        0.0176
        ],
        [
-        0.086,
-        0.063,
-        0.0179
-       ],
-       [
-        0.0995,
-        0.062,
-        0.0163
+        0.059,
+        0.07,
+        0.017
        ]
       ]
      },
@@ -6234,6 +6229,10 @@
      }
     ],
     "keep_fat_penalty": 5,
+    "energia_cerca_critica_pesos": {
+     "intestino": 12
+    },
+    "_energia_cerca_critica_pesos": "1.3.45 (revision de Anat, aprobada por Oswaldo): la energia junto al duodeno critico pesa 12 (antes 6), igual que la energia sobre viscera hueca de contexto. El resto de las criticas sigue en 6. APROXIMADO (docente).",
     "cvs_gate": {
      "min_pct": 90,
      "cooldown_s": 2.0,

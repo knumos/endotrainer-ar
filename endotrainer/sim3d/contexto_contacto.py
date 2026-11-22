@@ -4,7 +4,9 @@ Por primitiva, no por triangulo: las capsulas y elipsoides de cada organo se agr
 vectorizados para las puntas del frame (decenas de microsegundos). Eventos (por mano, como alertas_por_mano):
   contexto_contacto          penetracion >= umbral_contacto durante >= permanencia (no puntua: apartar es normal)
   contexto_lesion_mecanica   penetracion >= umbral de la clase (hueca 3 mm, solido/ligamento 4 mm, grasa/pared 6 mm)
-  contexto_energia           energia con la punta dentro o a < thermal_spread_m de la superficie (>= permanencia)
+  contexto_energia           energia con la punta dentro o a < thermal_spread_m de la superficie (>= permanencia).
+                             1.3.45: en viscera hueca cuenta UNA vez por episodio (la punta debe salir de la zona termica
+                             del organo y pasar cooldown_s para rearmar); en las demas clases, como antes, max. 1/s por mano
 Precedencia: si en ese instante la mano esta en invasion critica (nivel 2) o con energia cerca de una critica, el evento
 de contexto se registra como suprimido y NO puntua (nunca doble penalizacion). Zona de exclusion: la huella del campo
 hasta la superficie de la losa + margen (ahi mandan las reglas de siempre). Umbrales/pesos: PROPUESTA aprobada por
@@ -13,13 +15,13 @@ import time
 
 import numpy as np
 
-from .contexto import CLASES, placa_z
+from .contexto import CLASES, lamina_base, placa_z
 
 DEF = {"umbral_contacto_m": 0.001, "permanencia_s": 0.15, "radio_punta_m": 0.0012, "cooldown_s": 1.5, "energia_cada_s": 1.0,
-       "exclusion_margen_m": 0.003,
+       "exclusion_margen_m": 0.003, "energia_hueca_por_episodio": True,
        "umbrales_lesion_m": {"hueca": 0.003, "solido": 0.004, "ligamento": 0.004, "grasa": 0.006, "pared": 0.006},
-       "penalizaciones": {"lesion": {"hueca": 6, "solido": 4, "ligamento": 2, "grasa": 2, "pared": 2},
-                          "energia": {"hueca": 12, "solido": 5, "ligamento": 3, "grasa": 3, "pared": 3}}}
+       "penalizaciones": {"lesion": {"hueca": 6, "solido": 3, "ligamento": 1, "grasa": 0, "pared": 2},
+                          "energia": {"hueca": 12, "solido": 5, "ligamento": 2, "grasa": 3, "pared": 3}}}
 
 
 def contacto_cfg(cfg):
@@ -32,7 +34,7 @@ def contacto_cfg(cfg):
 class _Grupos:
     """Primitivas agrupadas por tipo para evaluar todas a la vez."""
     def __init__(self, organos):
-        caps, ells, plas = [], [], []
+        caps, ells, plas, lams = [], [], [], []
         for k, o in enumerate(organos):
             for pr in o["primitivas"]:
                 if pr["tipo"] == "capsulas":
@@ -43,6 +45,8 @@ class _Grupos:
                     ct = pr.get("corte")
                     n = np.asarray(ct["n"], float) / np.linalg.norm(ct["n"]) if ct else np.zeros(3)
                     ells.append((k, np.asarray(pr["c"], float), np.asarray(pr["r"], float), n, float(ct["d"]) if ct else np.inf))
+                elif pr["tipo"] == "lamina":
+                    lams.append((k, lamina_base(pr)))
                 else:
                     plas.append((k, pr))
         self.n = len(organos)
@@ -58,6 +62,7 @@ class _Grupos:
         self.fin = np.isfinite(self.ed); self.edf = np.where(self.fin, self.ed, 0.0)
         self.pk = np.array([k for k, _ in plas], int)
         self.pr = np.array([[pr["x0"], pr["x1"], pr["y0"], pr["y1"], pr.get("z0", 0.0), pr.get("amp", 0.0)] for _, pr in plas]).reshape(-1, 6)
+        self.lams = lams                         # 1.3.45: laminas (falciforme), pocas -> bucle corto
 
     def sdf(self, P):
         """(T,3) -> (T, n_organos). Igual a Contexto.sdf (test), vectorizado por tipo de primitiva."""
@@ -81,6 +86,10 @@ class _Grupos:
             d = np.where((edge > 0) & (dz > 0), np.hypot(np.maximum(edge, 0), dz), np.maximum(dz, edge))
             for j, k in enumerate(self.pk):
                 out[:, k] = np.minimum(out[:, k], d[:, j])
+        for k, (o, uh, vh, nh, Lu, Lv, e) in self.lams:
+            Q = P - o; a = Q @ uh; b = Q @ vh; c = Q @ nh
+            qa = np.maximum(np.maximum(-a, a - Lu), 0.0); qb = np.maximum(np.maximum(-b, b - Lv), 0.0)
+            out[:, k] = np.minimum(out[:, k], np.sqrt(qa * qa + qb * qb + c * c) - e)
         return out
 
 
@@ -100,6 +109,8 @@ class ContactoContexto:
         n = len(self.organos)
         self.contactos = [0] * n; self.lesiones = [0] * n; self.energia = [0] * n; self.suprimidos = 0
         self._t_in = {}; self._epi = {}; self._lesion_epi = set(); self._last = {}; self._t_en = {}; self._last_en = {}
+        self._en_epi = {}                       # 1.3.45: (mano, organo hueco) -> t del aviso del episodio en curso
+        self._en_last_org = {}
         self.ultimo = {}                       # mano -> (organo, penetracion_m, punta) del ultimo paso (render: hundimiento)
 
     def excluida(self, p):
@@ -107,7 +118,7 @@ class ContactoContexto:
         return x0 <= p[0] <= x1 and y0 <= p[1] <= y1 and p[2] <= z1
 
     def salir(self, hand):
-        for d in (self._t_in, self._epi, self._t_en):
+        for d in (self._t_in, self._epi, self._t_en, self._en_epi):
             for k in [k for k in d if k[0] == hand]:
                 d.pop(k, None)
         self._lesion_epi = {k for k in self._lesion_epi if k[0] != hand}
@@ -149,8 +160,14 @@ class ContactoContexto:
             ts = float((self.cfg.get("clear") or {}).get("thermal_spread_m", 0.003))
             if cautery and d[k] < ts:
                 self._t_en.setdefault(key, now)
-                if now - self._t_en[key] >= dwell and now - self._last_en.get(hand, -1e9) >= float(self.c["energia_cada_s"]):
+                epi = cl == "hueca" and bool(self.c.get("energia_hueca_por_episodio", True))
+                listo = now - self._t_en[key] >= dwell and now - self._last_en.get(hand, -1e9) >= float(self.c["energia_cada_s"])
+                if epi:                      # una vez por episodio: no se repite mientras siga en la zona termica
+                    listo = listo and key not in self._en_epi and now - self._en_last_org.get(key, -1e9) > float(self.c["cooldown_s"])
+                if listo:
                     self._last_en[hand] = now
+                    if epi:
+                        self._en_epi[key] = now; self._en_last_org[key] = now
                     if suprimir:
                         self.suprimidos += 1
                     else:
@@ -159,6 +176,8 @@ class ContactoContexto:
                     ev.append(self._emit("contexto_energia", now, hand, k, pen[k], suprimir))
             else:
                 self._t_en.pop(key, None)
+                if d[k] >= ts:               # salio de la zona termica del organo: termina el episodio de energia
+                    self._en_epi.pop(key, None)
         j = int(np.argmax(pen)) if len(pen) else -1
         self.ultimo[hand] = (j, float(pen[j]), p.copy()) if j >= 0 and pen[j] > 0 and self.organos[j].get("semirrigido") else None
         self.ms.append((time.perf_counter() - t0) * 1000)
@@ -193,4 +212,4 @@ class ContactoContexto:
                 "lesiones_por_clase": self.por_clase(self.lesiones), "energia_por_clase": self.por_clase(self.energia),
                 "suprimidos": self.suprimidos, "penalizacion": self.penalizacion(),
                 "contacto_ms_medio": round(float(ms.mean()), 4), "contacto_ms_p95": round(float(np.percentile(ms, 95)), 4),
-                "nota": "Contacto con organos de contexto: umbrales y pesos APROXIMADOS (propuesta aprobada 22 nov 2026)."}
+                "nota": "Contacto con organos de contexto: umbrales y pesos APROXIMADOS (revision 1.3.45 aprobada 22 nov 2026; energia en hueca una vez por episodio)."}

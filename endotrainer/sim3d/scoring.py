@@ -38,7 +38,7 @@ def summarize(rep, history=None):
         s.update(alertas_criticas=inv, energia_cerca_critica=th, desgarros=tears, desgarros_junto_critica=tc,
                  sangrados_sin_coagular=sb, grasa_retirada_pct=d.get("grasa_retirada_pct", 0),
                  ganglios_expuestos=len(d.get("ganglios_expuestos", {})))
-        pen += 12 * inv + 6 * th + 8 * tc + 2 * max(0, tears - tc) + 5 * sb
+        pen += 12 * inv + energia_critica_penalizacion(d, cfg) + 8 * tc + 2 * max(0, tears - tc) + 5 * sb
         ncvs, nkeep = d.get("ligaduras_antes_de_cvs", 0), d.get("grasa_preservar_avisos", 0)    # G5 / G7 (solo modos que los tienen)
         pen += float((cfg.get("cvs_gate") or {}).get("penalty", 10)) * ncvs + float(cfg.get("keep_fat_penalty", 5)) * nkeep
         expo = list((d.get("exposicion_ganglios") or {}).values())
@@ -132,6 +132,17 @@ def summarize(rep, history=None):
     s["_titulo"] = rep.get("titulo") or proc
     s["lineas"] = _lines(s, rep)
     return s
+
+
+def energia_critica_penalizacion(d, cfg):
+    """6 por aviso de energia cerca de una critica; 1.3.45: peso por tipo de critica si el procedimiento trae
+    energia_cerca_critica_pesos (colecistectomia: intestino 12, coherente con la energia sobre viscera hueca)."""
+    th = d.get("energia_cerca_critica", 0); pesos = cfg.get("energia_cerca_critica_pesos") or {}
+    por = d.get("energia_cerca_critica_por_tipo") or {}
+    if not pesos or not por:
+        return 6 * th
+    extra = sum((float(pesos.get(k, 6)) - 6) * n for k, n in por.items())
+    return 6 * th + extra
 
 
 def contexto_penalizacion(cx):
