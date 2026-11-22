@@ -22,10 +22,10 @@ def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="capturas_hud"); ap.add_argument("--tag", default="despues")
     ap.add_argument("--preset", default="baja"); ap.add_argument("--w", type=int, default=1280); ap.add_argument("--h", type=int, default=720)
-    ap.add_argument("--n", type=int, default=60)
+    ap.add_argument("--n", type=int, default=60); ap.add_argument("--contexto", default="off")
     a = ap.parse_args(argv)
     os.makedirs(a.out, exist_ok=True)
-    sim = app3d.Sim3D(a.w, a.h, a.preset, "cpu", verbose=False, procedure="colecistectomia")
+    sim = app3d.Sim3D(a.w, a.h, a.preset, "cpu", local_cfg={"contexto": a.contexto}, verbose=False, procedure="colecistectomia")
     info = {"w": a.w, "h": a.h, "gl": sim.renderer.info}
     try:
         sheet = make_sheet(sim.c, os.path.join(a.out, "_sheet_hud.png"), dpi=100)
