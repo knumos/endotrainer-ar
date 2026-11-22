@@ -109,3 +109,73 @@ class Orientacion(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# --------------------------------------------------------------------------- 2) escena SIN pinzas (falsos positivos)
+def frame_sin_pinzas(w=320, h=180, cian_borde=True, verde_borde=True, cinta=None):
+    """Fondo de caja + objeto verde-azulado FIJO que entra por el borde superior (como el de la LOQ) + uno verde por el
+    lateral; opcionalmente una cinta cian de verdad (pareja de mordazas) en el centro."""
+    img = np.full((h, w, 3), (150, 150, 150), np.uint8)
+    cv2.rectangle(img, (40, 30), (w - 40, h - 30), (235, 235, 235), -1)            # hoja
+    if cian_borde:                                                                  # plastico verde-azulado, con flecos
+        cv2.ellipse(img, (w // 2, 0), (int(w * 0.22), int(h * 0.09)), 0, 0, 180, (150, 150, 20), -1)
+        for i in range(6):                                                         # fragmentos sueltos pegados al objeto
+            cv2.circle(img, (w // 2 - 50 + 20 * i, int(h * 0.09) + 4), 3, (150, 150, 20), -1)
+    if verde_borde:
+        cv2.rectangle(img, (w - 12, 70), (w - 1, 110), (40, 170, 40), -1)
+    if cinta is not None:
+        x, y = cinta
+        cv2.rectangle(img, (x - 9, y - 4), (x - 3, y + 4), (190, 170, 0), -1)
+        cv2.rectangle(img, (x + 3, y - 4), (x + 9, y + 4), (190, 170, 0), -1)
+    return img
+
+
+class SinPinzas(unittest.TestCase):
+    def test_tracker_descarta_objetos_de_borde(self):
+        from endotrainer.tracking.color_marker import ColorMarkerTracker
+        t = ColorMarkerTracker(min_area=40, smoothing=0.0, hold_frames=0)
+        for i in range(60):
+            dets = t.update(frame_sin_pinzas(), max_jaw_px=60, now=i / 30)
+            self.assertEqual(dets, [], i)
+        self.assertGreater(t.jaw_counts["izquierda"]["descartado_borde"], 50)
+        self.assertGreater(t.jaw_counts["derecha"]["descartado_borde"], 50)
+        # control: sin el filtro (1.3.44) el objeto de borde SI se tomaba por la pinza izquierda
+        t0 = ColorMarkerTracker(min_area=40, smoothing=0.0, hold_frames=0, jaw={"border_px": 0})
+        self.assertTrue(any(d.name == "izquierda" for d in t0.update(frame_sin_pinzas(), max_jaw_px=60, now=0.0)))
+
+    def test_cinta_real_se_sigue_detectando(self):
+        from endotrainer.tracking.color_marker import ColorMarkerTracker
+        t = ColorMarkerTracker(min_area=40, smoothing=0.0, hold_frames=0)
+        dets = t.update(frame_sin_pinzas(cinta=(160, 100)), max_jaw_px=60, now=0.0)
+        iz = [d for d in dets if d.name == "izquierda"]
+        self.assertEqual(len(iz), 1); self.assertLess(abs(iz[0].x - 160) + abs(iz[0].y - 100), 4)
+        self.assertEqual(t.jaw_blobs["izquierda"], 2)
+
+    def test_sim_sin_pinzas_no_interactua_ni_puntua(self):
+        import importlib.util
+        if not (importlib.util.find_spec("taichi") and importlib.util.find_spec("moderngl")):
+            raise unittest.SkipTest("taichi/moderngl no instalados")
+        from endotrainer.sim3d import app3d
+        from endotrainer.sim3d.scoring import summarize
+        from endotrainer.tracking.color_marker import DEFAULT_MARKERS
+        try:
+            sim = app3d.Sim3D(320, 180, "test", "cpu", local_cfg={"contexto": "on"}, verbose=False, procedure="colecistectomia")
+        except Exception as e:  # noqa
+            raise unittest.SkipTest(f"sin GL/taichi: {e!r}")
+        try:
+            sim.setup_tracking({k: dict(v) for k, v in DEFAULT_MARKERS.items()}, {"smoothing": 0.0}, None)
+            sim.mouse["enabled"] = False
+            for i in range(90):
+                sim.frame(frame_sin_pinzas(), i / 30)
+            rep = sim.report(); d = rep["diseccion_3d"]
+            self.assertEqual(sim.tracker.tips(sim.tracker.update(frame_sin_pinzas(), 60, now=4.0)), {"izquierda": None, "derecha": None})
+            for k in ("agarres", "desgarros", "invasiones_zona_critica", "contactos_estructura", "energia_cerca_critica"):
+                self.assertEqual(d[k], 0, k)
+            self.assertEqual(d["grasa_retirada_pct"], 0.0)
+            self.assertEqual(d["contexto"]["contactos"], {})
+            self.assertFalse(any(sim.grasp.state.get(k) == "CERRADA" for k in ("izquierda", "derecha")))
+            self.assertEqual(rep["tracking"]["deteccion_color_pct"], {"izquierda": 0.0, "derecha": 0.0})
+            self.assertEqual(summarize(rep)["seguridad"], 100)
+            self.assertTrue(any("borde" in w for w in rep["tracking"]["hsv_avisos"]))
+        finally:
+            sim.renderer.release()

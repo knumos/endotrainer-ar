@@ -593,7 +593,7 @@ class Sim3D:
         markers, self.color_warnings = sanitize_markers(markers or {})
         for w_ in self.color_warnings:
             print("[aviso color]", w_)
-        self._mask_hist = {}; self.color_live_warn = {}
+        self._mask_hist = {}; self.color_live_warn = {}; self._border_hist = {}
         self.tracker = ColorMarkerTracker(markers, t.get("min_area", 80), t.get("trail_len", 40), t.get("smoothing", 0.5), t.get("hold_frames", 5),
                                           one_euro=t.get("one_euro"), **tracker_kwargs(t))
         # base compartida -> umbrales adimensionales si jaw_scale_norm -> config local de la maquina (mismo merge que la app 2D)
@@ -652,6 +652,9 @@ class Sim3D:
             med = float(np.median(h))
             self.color_live_warn[k] = (f"color {k} marca el {100 * med:.0f} % de la imagen (fondo/piel, no la cinta): recalibra con --setup"
                                        if len(h) >= 10 and med > MASK_MAX_FRAC else None)
+            hb = self._border_hist.setdefault(k, deque(maxlen=30)); hb.append(bool(getattr(self.tracker, "border_now", {}).get(k)))
+            if self.color_live_warn[k] is None and len(hb) >= 10 and sum(hb) > len(hb) / 2:    # 1.3.45
+                self.color_live_warn[k] = f"color {k}: objeto fijo en el borde de la imagen (no es la pinza), descartado"
 
     def _collar_reliable(self, seen, tips):
         """Ventana de COLLAR_WINDOW frames por mano con la pinza a la vista: se ignora el collar si su lado medio es
@@ -726,6 +729,7 @@ class Sim3D:
                            "frames_retencion_agotada": md.get("agotada", 0), "frames_sin_referencia": md.get("sin_referencia", 0),
                            "apertura_retenida_pct": pct(md.get("retenida", 0)),
                            "reenganches": jc.get("reenganche", 0), "blobs_descartados_grandes": jc.get("descartado_grande", 0),
+                           "frames_blob_en_borde_descartado": jc.get("descartado_borde", 0),
                            "area_cinta_ref_px": None if getattr(self.tracker, "jaw_ref", {}).get(k) is None
                            else round(float(self.tracker.jaw_ref[k]), 1)})
         return out

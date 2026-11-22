@@ -32,6 +32,12 @@ JAW_DEFAULTS = {
     "max_jump_frac": 0.25,  # salto maximo (fraccion de la altura) para preferir el blob cercano a la posicion previa
     "merge_ratio": 1.25,    # 1 blob >= este factor x area de UNA cinta abierta = cintas fusionadas = CERRADA real
     "hold_s": 0.4,          # s maximos con apertura retenida si falta la 2a cinta; luego apertura 0 (como 1.3.23)
+    # 1.3.45 (sesion real LOQ, 22 nov 2026: SIN pinzas, la mano izquierda se detecto el 100 % de los frames con 175 cambios
+    # de estado, agarres, desgarros y puntaje): un objeto fijo de la caja (plastico verde-azulado) entraba por el borde
+    # superior de la imagen dentro del rango cian. Un blob que toca el borde de la imagen no es la cinta de la punta (esta
+    # siempre dentro del campo; si se sale, la medida no vale): se descarta, y tambien los fragmentos pegados a el.
+    "border_px": 2,         # px desde el borde que cuentan como "toca el borde" (0 = sin filtro, comportamiento 1.3.44)
+    "border_margin_frac": 0.03,  # fragmentos a menos de esta fraccion de la altura de un blob de borde: mismo objeto
 }
 
 # PROTOTIPO phys/deteccion-mordazas (tracking.jaw_robust, OFF por defecto = 1.3.24 identico). APROXIMADOS.
@@ -153,6 +159,7 @@ class ColorMarkerTracker(InstrumentTracker):
         self._total = None
         self.lost = {k: 0 for k in self.markers}
         self.mask_frac = {k: 0.0 for k in self.markers}   # fraccion de la imagen que marca cada color (sanidad)
+        self.border_now = {k: False for k in self.markers}   # 1.3.45: este frame se descarto un blob en el borde
         self.blobs = {k: [] for k in self.markers}        # [(area, (x, y), (x, y, w, h))] de los 3 mayores (depuracion d)
         self.roll = {k: None for k in self.markers}      # grados (proxy visual) o None
         self._ang = None
@@ -165,7 +172,8 @@ class ColorMarkerTracker(InstrumentTracker):
         # > jaw_hold_s: vuelve a apertura 0 como 1.3.23) | sin_referencia (aun no se vieron 2 blobs: apertura 0 como 1.3.23)
         self.jaw_mode = {k: None for k in self.markers}; self.jaw_held = {k: False for k in self.markers}
         self.jaw_ref = {k: None for k in self.markers}      # area (px) de UNA cinta con la pinza abierta (EMA de frames con 2 blobs)
-        self.jaw_counts = {k: {"retenida": 0, "fusion": 0, "agotada": 0, "sin_referencia": 0, "reenganche": 0, "descartado_grande": 0}
+        self.jaw_counts = {k: {"retenida": 0, "fusion": 0, "agotada": 0, "sin_referencia": 0, "reenganche": 0, "descartado_grande": 0,
+                                "descartado_borde": 0}
                            for k in self.markers}
         self._held_t0 = {k: None for k in self.markers}; self._raw = {k: None for k in self.markers}
         self._a2 = None; self._big = 0; self._reacq = False
@@ -204,7 +212,7 @@ class ColorMarkerTracker(InstrumentTracker):
         jaw_max_area_frac de la imagen no es una cinta."""
         mask = self.mask(hsv, r)
         cnts = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[-2]   # 3.x devolvia 3 valores
-        self._a2 = None; self._big = 0; self._reacq = False; self._far = None
+        self._a2 = None; self._big = 0; self._reacq = False; self._far = None; self._border = 0
         if name is not None:
             self.mask_frac[name] = cv2.countNonZero(mask) / float(mask.size)
             self.blobs[name] = []
@@ -218,10 +226,25 @@ class ColorMarkerTracker(InstrumentTracker):
         blobs.sort(key=lambda b: -b[0])
         if name is not None:
             self.blobs[name] = [(a_, p_, cv2.boundingRect(c_)) for a_, p_, c_ in blobs[:3]]
+        bpx = int(self.jaw.get("border_px", 0) or 0)
+        if bpx > 0 and blobs:                            # 1.3.45: objetos que entran por el borde (no son la cinta)
+            hh, ww = mask.shape[:2]; rects = [cv2.boundingRect(b[2]) for b in blobs]
+            borde = [r_ for r_ in rects if r_[0] < bpx or r_[1] < bpx or r_[0] + r_[2] > ww - bpx or r_[1] + r_[3] > hh - bpx]
+            if borde:
+                mg = float(self.jaw.get("border_margin_frac", 0.0)) * hh
+                def junto(r_):
+                    return any(r_[0] < q[0] + q[2] + mg and q[0] - mg < r_[0] + r_[2] and r_[1] < q[1] + q[3] + mg and q[1] - mg < r_[1] + r_[3]
+                               for q in borde)
+                keep = [b for b, r_ in zip(blobs, rects) if not junto(r_)]
+                mx = float(self.jaw["max_area_frac"]) * mask.size
+                self._big = sum(1 for b in blobs if b not in keep and mx > 0 and b[0] > mx)   # se siguen contando como grandes
+                self._border = len(blobs) - len(keep); blobs = keep
+                if not blobs:
+                    return None
         max_a = float(self.jaw["max_area_frac"]) * mask.size
         # candidato principal desde min_area/2: una pareja de cintas finas (2 x 3 px) cuenta si JUNTAS llegan a min_area
         cands = [b for b in blobs if b[0] >= 0.5 * self.min_area and (max_a <= 0 or b[0] <= max_a)]
-        self._big = sum(1 for b in blobs if max_a > 0 and b[0] > max_a)
+        self._big += sum(1 for b in blobs if max_a > 0 and b[0] > max_a)
         if not cands:
             return None
         prev = self._raw.get(name) if name is not None else None
@@ -361,6 +384,8 @@ class ColorMarkerTracker(InstrumentTracker):
             d = self._detect(hsv, r, second_ratio, max_jaw_px, name)
             prev = self.state[name]
             self.jaw_counts[name]["descartado_grande"] += self._big
+            self.jaw_counts[name]["descartado_borde"] += int(self._border > 0)
+            self.border_now[name] = self._border > 0
             if d is None:
                 self.lost[name] += 1
                 self.area_total[name] = None
