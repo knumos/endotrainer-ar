@@ -1,5 +1,7 @@
 """1.3.44: contacto con los organos de contexto, alertas y puntaje (plan_cavidad_colecisto.md rev. 2, §2.5) e
-integracion con Tissue3D / Sim3D / LapRenderer (estas ultimas se omiten sin taichi/moderngl)."""
+integracion con Tissue3D / Sim3D / LapRenderer (estas ultimas se omiten sin taichi/moderngl).
+1.3.45 (revision de Anat): D2 medial (x 0,062-0,065, y 0,084-0,106), pesos nuevos, energia en hueca una vez por episodio,
+falciforme (lamina) y energia junto al duodeno critico 12."""
 import copy
 import hashlib
 import importlib.util
@@ -14,6 +16,8 @@ from endotrainer.sim3d.contexto_contacto import ContactoContexto, contacto_cfg
 
 HAVE = bool(importlib.util.find_spec("taichi")) and bool(importlib.util.find_spec("moderngl"))
 DT = 1 / 30
+D2 = (0.063, 0.092, 0.05)                       # 1.3.45: D2 baja por x 0,062-0,065 (Anat)
+FUERA_D2 = np.array([0.063, 0.092, 0.07])       # sobre D2, fuera de todo organo
 
 
 def cfg_on():
@@ -37,8 +41,8 @@ class Base(unittest.TestCase):
     def setUp(self):
         self.c = cfg_on(); self.ctx = CX.Contexto(self.c, "test"); self.ev = []
         self.cc = ContactoContexto(self.ctx, self.c, event=lambda k, now, **kw: self.ev.append((k, kw)))
-        # duodeno D2 fuera del campo (x > 0,1), colon transverso, higado S4b/S5 (cara inferior)
-        self.duo = lambda pen: punto_pen(self.cc, "Duodeno", pen, (0.112, 0.074, 0.05))
+        # duodeno D2 fuera del campo (1.3.45: x 0,063, caudal a la huella y > 0,07), colon transverso, higado S4b/S5
+        self.duo = lambda pen: punto_pen(self.cc, "Duodeno", pen, D2)
         self.colon = lambda pen: punto_pen(self.cc, "Colon", pen, (0.06, 0.135, 0.07))
         self.hig = lambda pen: punto_pen(self.cc, "Hígado: cara inferior", pen, (0.03, -0.03, 0.08))
 
@@ -79,23 +83,60 @@ class Contacto(Base):
         self.hold(self.colon(-0.002), 0, 0.5, cautery=True)
         self.assertEqual(self.cc.report()["energia_por_clase"], {"hueca": 1})
 
-    def test_energia_maximo_una_por_segundo_por_mano(self):
-        self.hold(self.colon(0.0005), 0, 3.05, cautery=True)
-        self.assertEqual(sum(self.cc.energia), 3)                  # t = 0,15 / 1,15 / 2,15 s
+    def test_energia_hueca_una_vez_por_episodio(self):             # 1.3.45: antes cada 1 s (3 s = -36)
+        t = self.hold(self.colon(0.0005), 0, 3.05, cautery=True)
+        self.assertEqual(sum(self.cc.energia), 1); self.assertEqual(self.pen(), 12)
+        for i in range(4):                                         # toques de pedal sin salir de la zona termica
+            t = self.hold(self.colon(0.0005), t, 0.3, cautery=False); t = self.hold(self.colon(0.0005), t, 0.5, cautery=True)
+        self.assertEqual(sum(self.cc.energia), 1)
+        t = self.hold(np.array([0.06, 0.135, 0.07]), t, 0.3)       # sale; vuelve antes del cooldown (1,5 s): mismo aviso
+        t = self.hold(self.colon(0.0005), t, 0.5, cautery=True)
+        self.assertEqual(sum(self.cc.energia), 1)
+        t = self.hold(np.array([0.06, 0.135, 0.07]), t, 2.0)       # sale > cooldown y vuelve: episodio nuevo
+        self.hold(self.colon(0.0005), t, 0.5, cautery=True)
+        self.assertEqual(sum(self.cc.energia), 2); self.assertEqual(self.pen(), 24)
+        self.assertEqual([k for k, _ in self.ev].count("contexto_energia"), 2)
 
-    def test_lesion_higado_solido_4_y_umbral(self):
+    def test_energia_solido_sigue_maximo_una_por_segundo(self):    # las demas clases no cambian
+        self.hold(self.hig(0.0005), 0, 3.05, cautery=True)
+        self.assertEqual(sum(self.cc.energia), 3)                  # t = 0,15 / 1,15 / 2,15 s
+        self.assertEqual(self.pen(), 15)
+
+    def test_energia_hueca_por_segundo_si_se_desactiva(self):      # interruptor del JSON (comportamiento 1.3.44)
+        c = copy.deepcopy(self.c); c["contexto_cfg"]["contacto"]["energia_hueca_por_episodio"] = False
+        cc = ContactoContexto(self.ctx, c)
+        p = self.colon(0.0005)
+        for i in range(int(round(3.05 / DT))):
+            cc.evaluar("derecha", p, True, i * DT)
+        self.assertEqual(sum(cc.energia), 3)
+
+    def test_falciforme_ligamento_1_y_2(self):                      # 1.3.45: lamina nueva
+        k = org_idx(self.cc, "Ligamento falciforme"); self.assertEqual(self.cc.clases[k], "ligamento")
+        pr = self.cc.organos[k]["primitivas"][0]
+        o, u, v = (np.asarray(pr[x], float) for x in ("o", "u", "v"))
+        n = np.cross(u, v); n /= np.linalg.norm(n)
+        q = o + 0.5 * u + 0.15 * v                                 # dentro de la lamina, lejos del redondo
+        p = q + n * (pr["e"] + self.cc.c["radio_punta_m"] - 0.0015)  # la punta entra 1,5 mm
+        self.assertLess(self.cc.g.sdf(p[None])[0, k] - self.cc.c["radio_punta_m"], 0)
+        self.hold(p, 0, 1.0, cautery=True)
+        r = self.cc.report()
+        self.assertEqual(r["energia_por_clase"].get("ligamento"), 1)
+        self.assertEqual(r["lesiones_por_clase"], {})                # 2,4 mm de espesor: nunca llega al umbral de 4 mm
+        self.assertEqual(self.pen(), 2)
+
+    def test_lesion_higado_solido_3_y_umbral(self):
         self.hold(self.hig(0.0035), 0, 1.0)                        # solido: umbral 4 mm -> 3,5 mm es contacto
         self.assertEqual(self.pen(), 0)
         self.cc.reset(); self.hold(self.hig(0.0045), 10, 1.0)
-        self.assertEqual(self.pen(), 4)
+        self.assertEqual(self.pen(), 3)                            # 1.3.45: -3 (antes -4)
 
     def test_un_episodio_y_cooldown(self):                          # §2.5 (6)
         t = self.hold(self.duo(0.004), 0, 3.0)                     # presion sostenida 3 s: un solo episodio
         self.assertEqual(sum(self.cc.lesiones), 1)
-        t = self.hold(np.array([0.112, 0.074, 0.06]), t, 0.2)       # sale (d > 0)
+        t = self.hold(FUERA_D2, t, 0.2)       # sale (d > 0)
         t = self.hold(self.duo(0.004), t, 0.5)                     # vuelve: 3,2 s desde la anterior -> nueva
         self.assertEqual(sum(self.cc.lesiones), 2)
-        t = self.hold(np.array([0.112, 0.074, 0.06]), t, 0.1)
+        t = self.hold(FUERA_D2, t, 0.1)
         self.hold(self.duo(0.004), t, 0.5)                         # ~0,6 s desde la anterior (< 1,5 s): no cuenta
         self.assertEqual(sum(self.cc.lesiones), 2)
 
@@ -111,7 +152,7 @@ class Contacto(Base):
             for j in range(3):
                 self.cc.evaluar("derecha", self.duo(0.005), False, t); t += DT
             for j in range(6):
-                self.cc.evaluar("derecha", np.array([0.112, 0.074, 0.06]), False, t); t += DT
+                self.cc.evaluar("derecha", FUERA_D2, False, t); t += DT
         self.assertEqual(sum(self.cc.contactos), 0); self.assertEqual(sum(self.cc.lesiones), 0)
 
     def test_precedencia_critica_suprime(self):                     # §2.5 (8)
@@ -175,10 +216,32 @@ class Puntaje(unittest.TestCase):
                                            "energia": {"Colon transverso y flexura hepática": 1},
                                            "lesiones_por_clase": {"hueca": 1, "solido": 1}, "energia_por_clase": {"hueca": 1}}
         b = summarize(rep)
-        self.assertEqual(a["seguridad"] - b["seguridad"], 6 + 4 + 12)
-        self.assertIn("−22", b["contexto_linea"]); self.assertTrue(any("Energía sobre Colon" in t for t in b["consejos"]))
+        self.assertEqual(a["seguridad"] - b["seguridad"], 6 + 3 + 12)
+        self.assertIn("−21", b["contexto_linea"]); self.assertTrue(any("Energía sobre Colon" in t for t in b["consejos"]))
         self.assertTrue(any(l.startswith("Contexto:") for l in b["lineas"]))
         self.assertEqual(COLUMNS[-1], "alumno")                    # sin columnas nuevas en progreso.csv
+
+    def test_epiplon_mecanico_0_energia_3(self):
+        from endotrainer.sim3d.scoring import contexto_penalizacion
+        cx = {"lesiones_por_clase": {"grasa": 2, "ligamento": 1, "pared": 1}, "energia_por_clase": {"grasa": 1, "ligamento": 1, "pared": 1}}
+        self.assertEqual(contexto_penalizacion(cx)[0], 0 * 2 + 1 + 2 + 3 + 2 + 3)
+
+    def test_energia_junto_al_duodeno_critico_12(self):            # 1.3.45: corrige la incoherencia -6 vs -12
+        from endotrainer.sim3d.scoring import summarize
+        base = summarize(copy.deepcopy(self.REP))
+        def seg(por_tipo, n):
+            rep = copy.deepcopy(self.REP); rep["diseccion_3d"]["energia_cerca_critica"] = n
+            if por_tipo is not None:
+                rep["diseccion_3d"]["energia_cerca_critica_por_tipo"] = por_tipo
+            return base["seguridad"] - summarize(rep)["seguridad"]
+        self.assertEqual(seg({"intestino": 1}, 1), 12)
+        self.assertEqual(seg({"biliar": 1}, 1), 6)
+        self.assertEqual(seg({"intestino": 1, "arteria": 1}, 2), 18)
+        self.assertEqual(seg(None, 1), 6)                          # informes antiguos sin desglose: 6 como antes
+        rep = copy.deepcopy(self.REP); rep["procedimiento"] = "pelvis"
+        rep["diseccion_3d"]["energia_cerca_critica"] = 1; rep["diseccion_3d"]["energia_cerca_critica_por_tipo"] = {"intestino": 1}
+        a = copy.deepcopy(rep); del a["diseccion_3d"]["energia_cerca_critica_por_tipo"]
+        self.assertEqual(summarize(a)["seguridad"], summarize(rep)["seguridad"])   # otros procedimientos: sin pesos por tipo
 
 
 class PrecedenciaTissue(unittest.TestCase):
@@ -216,7 +279,7 @@ class Integracion(unittest.TestCase):
         except Exception as e:  # noqa
             raise unittest.SkipTest(f"sin contexto OpenGL/taichi: {e!r}")
 
-    def test_apagado_como_v1_3_43(self):
+    def test_apagado_como_v1_3_43(self):          # 1.3.45: salvo el recorte del duodeno critico (golden actualizado)
         from endotrainer.sim3d.app3d import proc_cfg
         sim = self._sim({"contexto": "off"})
         try:
@@ -266,7 +329,7 @@ class Integracion(unittest.TestCase):
         sim = self._sim({"contexto": "on"})
         try:
             T = sim.tissue; cc = T.ctx_contacto
-            p = punto_pen(cc, "Duodeno", 0.004, (0.112, 0.074, 0.05))
+            p = punto_pen(cc, "Duodeno", 0.004, D2)
             for i in range(15):
                 T.step(DT, {"derecha": {"pos": p, "jaw": "ABIERTA", "cautery": False}})
             rep = sim.report(); d = rep["diseccion_3d"]
@@ -275,6 +338,24 @@ class Integracion(unittest.TestCase):
             s_on = summarize(copy.deepcopy(rep)); rep2 = copy.deepcopy(rep); del rep2["diseccion_3d"]["contexto"]
             self.assertEqual(summarize(rep2)["seguridad"] - s_on["seguridad"], 6)
             T.reset(); self.assertEqual(sum(cc.lesiones), 0)
+        finally:
+            sim.renderer.release()
+
+    def test_energia_junto_al_duodeno_critico_en_tissue(self):        # 1.3.45: el informe trae el tipo de critica
+        from endotrainer.sim3d.scoring import summarize
+        sim = self._sim({"contexto": "off"})
+        try:
+            T = sim.tissue
+            duo = next(s for s in T.scene.structures if s["name"].startswith("Duodeno"))
+            self.assertLessEqual(max(p[0] for p in duo["pts"]), 0.059 + 1e-9); self.assertEqual(duo["radius"], 0.006)
+            p = np.asarray(duo["pts"][1], float) + np.array([0, -(duo["radius"] + 0.002), 0.002])   # en la grasa, a ~2 mm
+            for i in range(20):
+                T.step(DT, {"derecha": {"pos": p, "jaw": "CERRADA", "cautery": True}})
+            d = sim.report()["diseccion_3d"]
+            self.assertGreaterEqual(d["energia_cerca_critica"], 1)
+            self.assertEqual(d["energia_cerca_critica_por_tipo"].get("intestino", 0), d["energia_cerca_critica"])
+            rep = sim.report(); a = copy.deepcopy(rep); del a["diseccion_3d"]["energia_cerca_critica_por_tipo"]
+            self.assertEqual(summarize(a)["seguridad"] - summarize(rep)["seguridad"], 6 * d["energia_cerca_critica"])
         finally:
             sim.renderer.release()
 

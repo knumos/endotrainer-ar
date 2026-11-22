@@ -1,4 +1,5 @@
 """1.3.44: contexto anatomico de la colecistectomia (geometria, caja, oclusion, datos) - solo numpy.
+1.3.45: revision anatomica de Anat (clase Revision1345).
 Plan: plan_cavidad_colecisto.md rev. 2 (aprobado por Oswaldo el 22 nov 2026)."""
 import json
 import os
@@ -75,10 +76,12 @@ class Datos(unittest.TestCase):
             txt = f.read()
         self.assertIn("### 1.3.44", txt); self.assertIn("--contexto on", txt); self.assertIn("EXTERIORES", txt)
 
-    def test_pesos_aprobados(self):
-        pz = CX.datos()["contexto_cfg"]["contacto"]["penalizaciones"]
-        self.assertEqual(pz["lesion"], {"hueca": 6, "solido": 4, "ligamento": 2, "grasa": 2, "pared": 2})
-        self.assertEqual(pz["energia"], {"hueca": 12, "solido": 5, "ligamento": 3, "grasa": 3, "pared": 3})
+    def test_pesos_aprobados(self):               # 1.3.45: revision de Anat aprobada por Oswaldo
+        cc = CX.datos()["contexto_cfg"]["contacto"]; pz = cc["penalizaciones"]
+        self.assertEqual(pz["lesion"], {"hueca": 6, "solido": 3, "ligamento": 1, "grasa": 0, "pared": 2})
+        self.assertEqual(pz["energia"], {"hueca": 12, "solido": 5, "ligamento": 2, "grasa": 3, "pared": 3})
+        self.assertIs(cc["energia_hueca_por_episodio"], True)
+        self.assertEqual(cfg_proc()["energia_cerca_critica_pesos"], {"intestino": 12})
 
 
 class Caja(unittest.TestCase):
@@ -129,6 +132,71 @@ class Geometria(unittest.TestCase):
     def test_vena_cava_no_visible(self):
         nombres = [o["nombre"] for o in CX.Contexto(cfg_on(), "test").organos]
         self.assertFalse(any("cava" in n for n in nombres))
+
+
+class Revision1345(unittest.TestCase):
+    """1.3.45: revision anatomica de Anat (hallazgos_ctx1344.md), aprobada por Oswaldo el 22 nov 2026."""
+    def setUp(self):
+        self.c = cfg_on(); self.ctx = CX.Contexto(self.c, "test")
+        self.org = {o["nombre"]: o for o in self.c["contexto"]}
+
+    def test_lamina_sdf_exacto(self):
+        pr = {"tipo": "lamina", "o": [0.01, 0.02, 0.03], "u": [0.03, 0.0, 0.01], "v": [0.0, 0.04, 0.0], "e": 0.001}
+        o, uh, vh, nh, Lu, Lv, e = CX.lamina_base(pr)
+        A, B = np.meshgrid(np.linspace(0, Lu, 241), np.linspace(0, Lv, 241))      # rectangulo muestreado (fuerza bruta)
+        R = o + A.reshape(-1, 1) * uh + B.reshape(-1, 1) * vh
+        P = np.random.default_rng(1).uniform([-0.02, -0.01, 0.0], [0.06, 0.07, 0.06], (300, 3))
+        bruto = np.sqrt(((P[:, None] - R[None]) ** 2).sum(2)).min(1) - e
+        self.assertLess(np.abs(CX.sdf_lamina(P, pr) - bruto).max(), 2.5e-4)       # error de muestreo de la fuerza bruta
+        self.assertAlmostEqual(float(CX.sdf_lamina((o + 0.5 * Lu * uh + 0.5 * Lv * vh)[None], pr)[0]), -e)
+
+    def test_falciforme_lamina_pasa_la_prueba_de_malla(self):
+        f = self.org["Ligamento falciforme"]; self.assertEqual(f["primitivas"][0]["tipo"], "lamina")
+        k = [o["nombre"] for o in self.ctx.organos].index("Ligamento falciforme")
+        for preset in ("test", "baja", "ultra"):
+            self.assertLessEqual(CX.max_error_malla(CX.Contexto(self.c, preset), k), 0.0015, preset)
+        self.assertEqual(f["clase"], "ligamento")
+
+    def test_duodeno_d1_corto_d2_medial_y_piloro(self):
+        d1, d2 = self.org["Duodeno D1-D2 (contexto)"]["primitivas"]
+        largo = sum(np.linalg.norm(np.diff(np.asarray(d1["pts"]), axis=0), axis=1))
+        self.assertLess(largo + 0.027, 0.07)                                       # D1 ~6 cm hasta la flexura (x 0,059)
+        xs = [p[0] for p in d2["pts"]]; self.assertTrue(0.059 <= min(xs) and max(xs) <= 0.065, xs)
+        self.assertLessEqual(max(d2["r"]), 0.0095)
+        est = self.org["Estómago: antro y píloro"]["primitivas"][0]
+        self.assertEqual(est["r"][1], 0.0075); self.assertLess(est["r"][1], min(est["r"][0], est["r"][2]))   # anillo pilorico
+
+    def test_duodeno_critico_recortado_sin_subir_el_radio(self):
+        duo = next(s for s in self.c["structures"] if s["name"] == "Duodeno (no-go térmico)")
+        xs = [p[0] for p in duo["pts"]]
+        self.assertEqual((min(xs), max(xs)), (0.032, 0.059)); self.assertEqual(duo["radius"], 0.006)
+
+    def test_flexura_hepatica_fuera_del_higado(self):
+        col = self.org["Colon transverso y flexura hepática"]["primitivas"][0]
+        self.assertIn([0.15, 0.092, 0.018], col["pts"])
+        ax = np.concatenate([np.asarray(col["pts"][i]) + np.linspace(0, 1, 30)[:, None] * np.subtract(col["pts"][i + 1], col["pts"][i])
+                             for i in range(len(col["pts"]) - 1)])
+        for n in ("Hígado: lóbulo derecho lateral", "Hígado: cara inferior S4b/S5 y borde libre"):
+            self.assertGreater(CX.sdf_organo(ax, self.org[n]).min(), 0.0, n)       # el eje del colon no entra al higado
+
+    def test_rouviere_sobre_el_caudado(self):
+        h = {(o, s): g for o, s, g in CX.holguras(self.c, self.ctx)}
+        g = h[("Hígado: proceso caudado y S6 (surco de Rouvière)", "Surco de Rouvière (referencia R4U)")]
+        self.assertLess(abs(g), 0.002)                                             # antes flotaba a >= 4 cm del higado
+
+    def test_s4b_s5_toca_la_placa_y_redondo_hacia_la_pared(self):
+        h = {(o, s): g for o, s, g in CX.holguras(self.c, self.ctx)}
+        self.assertLess(h[("Hígado: cara inferior S4b/S5 y borde libre", "Placa cística / lecho hepático (no-go: sangra si se profundiza)")], 0.001)
+        red = self.org["Ligamento redondo (borde libre del falciforme)"]["primitivas"][0]["pts"]
+        self.assertTrue(red[-1][2] > red[0][2] and red[-1][1] > red[0][1])         # hacia la pared anterior / ombligo
+        self.assertTrue(all(p[0] < 0 for p in red))                                 # a la izquierda del triangulo
+
+    def test_epiplon_mayor_sobre_el_transverso_y_fondo(self):
+        ep = self.org["Epiplón mayor"]["primitivas"][0]
+        self.assertEqual(ep["z0"], 0.03); self.assertGreaterEqual(ep["y1"] - ep["y0"], 0.03)
+        self.assertEqual(max(self.org["Fondo vesicular sobre el hígado (pieza)"]["primitivas"][0]["r"]), 0.0105)
+        vci = self.org["Vena cava inferior (referencia)"]
+        self.assertFalse(vci.get("visible", True)); self.assertGreater(vci["primitivas"][0]["pts"][0][0], 0.015)   # lateral a la porta
 
 
 class Oclusion(unittest.TestCase):
