@@ -34,9 +34,12 @@ Tejido volumetrico XPBD neo-Hookeano en GPU (Taichi: CUDA → Vulkan → CPU), r
 - Collar ArUco 360° (APROXIMADO): imprime `docs/imprimir/collar_pinzas_aruco.pdf` al 100 % en papel mate: marcadores de 3 mm, tira directamente sobre el vástago de 5 mm cerca de la punta (circunferencia 15,7 mm), sin cilindro aparte. Necesita buena luz y enfoque; sin ID vuelve a color + tamaño. IDs 4-7 izquierda y 8-11 derecha; la hoja del suelo sigue con 0-3. Ver `docs/GUIA_PRIMER_USO.md`.
 - Controles: `u` = cursor on/off (con camara y pinzas fisicas arranca SIEMPRE apagado y, si lo enciendes, el HUD avisa `el RATÓN controla la pinza…`; con `--test` encendido; `mouse.enabled` solo cuenta con `--test` o sin tracking); con el cursor encendido: clic izq = cerrar, der = energia, rueda = traccion; `t` = cambia la mano del raton (izquierda/derecha), `m` = espejo, `v` = AR/virtual (en virtual el HUD avisa: la superposición no sigue la cámara), `d` = panel de depuración de colores, `[` `]` optica 30°, `,` `.` horizonte, `+` `-` avance, `o` opacidad, `r` reset, `j` informe, `q` salir.
 - Anastomosis: la mano izquierda (porta) clava la aguja en la serosa a 3-5 mm del borde y la mantiene hasta atravesar la pared (cabo A y luego B); la mano derecha toma el hilo y tensa. El HUD muestra tension (N), aposicion, borde mesenterico (zona de riesgo de fuga), profundidad y alertas (punto superficial, pared posterior, tension excesiva/corte, cabo equivocado).
+- **Salida por GPU (opcional, 1.3.43):** `pip install glfw` en el entorno 3D y `--display glfw` (o `display: {backend: glfw}` en `config.yaml`). Abre una ventana OpenGL nativa: el render y el HUD se presentan desde la GPU sin leer cada fotograma a la CPU. Por defecto sigue la ventana OpenCV; sin `glfw` instalado (o si la ventana no se puede crear) vuelve sola a OpenCV con un aviso. No hay tecla para cambiar en caliente: se elige al arrancar. Mismas teclas y ratón; `s`, la grabación con overlay y la tarjeta final leen del FBO propio de la ventana.
 - Pruebas 3D: `.venv3d/bin/python -m unittest tests.test_sim3d tests.test_sim3d_m2` (se omiten sin taichi). Holguras anatomicas: `python tools/check_anatomy3d.py vats tamis`. Fuentes: `docs/REFERENCES.md`.
 
 ## Version web (iPad y escritorio) — `web/index.html`
+> **CONGELADA desde 1.3.43 (decisión de Oswaldo):** la versión web queda descartada para las próximas versiones. El código se conserva tal cual (no se borra), pero no se regenera ni se actualiza: `web/index.html` sigue con los datos de 1.3.41. Los tests de paridad web que fallan solo por cambios del escritorio se omiten con ese motivo. Se reconsiderará cuando el simulador de PC esté más sólido.
+
 Una sola pagina autocontenida (sin dependencias ni internet): mismos modos 1-6, pasos, leyenda, alertas, choque, bisel 30°/horizonte, opacidad, tracking de dos manos, diseccion con el dedo y resumen de sesion descargable (JSON + PNG). Se dibuja con la misma geometria que Python (comprobado por tests).
 
 **Importante (camara en iPad):** Safari solo da acceso a la camara (getUserMedia) en paginas servidas por **HTTPS** o desde **localhost**. Si abres `index.html` desde la app Archivos (file://) la pagina funciona, pero lo normal es que la camara quede **bloqueada** y solo veas el modo Demo.
@@ -162,6 +165,35 @@ Verde = trayectoria / zona segura · Amarillo = objetivos (puntos, estaciones, m
 La anatomia es **esquematica y aproximada** (posiciones, trayectos y grosores elegidos para la practica en box-trainer, no anatomia real ni a escala). Revisar (1.3.0): estaciones JES y JSCCR, variabilidad de la cólica derecha, holgura tráquea/recurrente, trayecto del conducto torácico, nivel de ligadura de la VMI, nervios hipogástricos. Revisar: relaciones de ureter / vasos iliacos / nervio obturador en el modo pelvico y el 6; posiciones de AP, bronquio, recurrente y frenico en VATS; arco no-go de pared anterior en TAMIS; textos de los pasos.
 
 ## Changelog
+### 1.3.43 (lo seleccionado de la 1.3.42 de Oswaldo; defaults como en 1.3.41; web congelada)
+Base: 1.3.41. De la versión modificada por Oswaldo (que se llamó 1.3.42 y no se publicó) solo entra lo recomendado en la revisión; todo lo nuevo queda **apagado por defecto**.
+- **Ventana GPU opcional (GLFW + ModernGL):** el render 3D, el postproceso (mismo shader que la ventana OpenCV, espejo hecho en la GPU) y el HUD se dibujan en la GPU y se presentan sin `glReadPixels` + `imshow` por fotograma. El HUD, el panel `g` y el panel de depuración usan las mismas funciones de dibujo de siempre, convertidas en una capa RGBA que se mezcla en la GPU (misma imagen que OpenCV, ±3 niveles).
+  - **Cómo activarla:** `pip install glfw` (en Windows: `.venv3d\Scripts\pip install glfw`) y arrancar con `--display glfw` (p. ej. `run3d_windows.bat pelvis --display glfw`) o poner en `config.yaml` `display: {backend: glfw}`. La opción de la línea de comandos manda sobre `config.yaml`. Opcional: `display: {vsync: true}`. **No hay tecla para cambiarla en caliente.**
+  - **Por defecto: OpenCV**, como siempre. Sin `glfw` instalado, o si la ventana no se puede crear, vuelve a OpenCV con un aviso en la consola.
+  - **Corregido respecto a la 1.3.42:** las capturas se leían de la pantalla después de `swap_buffers`, cuando el contenido es indefinido. Ahora se dibuja en un FBO propio que se copia a la pantalla antes del swap, y la tecla `s`, la grabación con overlay y la tarjeta final leen de ese FBO. REC y avisos van solo a la pantalla, no a la captura, igual que con OpenCV.
+  - El postproceso es el mismo que el de OpenCV: no entra el atajo de la 1.3.42 que saltaba la profundidad de campo y cambiaba la imagen.
+  - **Ritmo de la física igual que en 1.3.41:** un paso por cada fotograma nuevo de la cámara, no a 60 Hz fijos. Sin fotograma nuevo no se simula ni se redibuja; la ventana sigue atendiendo teclado y ratón.
+  - El informe añade `tracking.salida`: `backend`, `fps_pantalla`, `fps_camara` y `fotogramas_gpu`.
+- **`Camera.read_latest()`** (lectura sin bloqueo) y **`VisionWorker.poll()` / `try_submit()`:** se usan en el bucle GPU. `tracking.vision_worker` sigue **OFF** por defecto.
+- **Cámara:** opciones `camera.auto_exposure`, `camera.exposure`, `camera.auto_wb`, `camera.wb_temperature` y `camera.open_params` (FOURCC, tamaño y fps al abrir; OpenCV ≥ 4.6). Todas **OFF**: sin la clave, el driver queda como siempre (ver `config.yaml.example`).
+- **Profundidad (fix ×1,41):**
+  - Con una sola cinta visible y sin fusión (modo de mordaza `retenida`, `agotada` o `sin_referencia`), el área ya no se divide entre 2; antes alejaba la punta ×1,41 (+5-8 cm).
+  - En ese caso se congela la última profundidad válida. Si no la hay, se usa el área de una cinta.
+- **Ports menores:**
+  - Vértices de superficie cacheados por topología (agarre y disección).
+  - `_ray_lens` vectorizado en el eje del vástago, con el mismo resultado.
+  - Informes de sesión 2D con nombre único (sufijo `_1`, `_2`… si coincide el instante).
+  - Umbrales de mordaza por mano en `config.yaml`: `grasp.por_mano: {izquierda: [cierre, apertura], derecha: [...]}`. Si están invertidos se ordenan con aviso. Se descartan junto con los globales cuando son de píxeles y está activo `jaw_scale_norm`.
+  - Asistente de colores: parche de 7×7 px al hacer clic (antes 13×13), para cintas finas.
+- **Colisión CSR (experimental, OFF):** `sim3d_gpu.fisica_perf.colision_csr: on` hace que cada vértice pruebe solo los segmentos de estructuras cercanos a su posición de reposo. Si el vértice sale de esa zona, se prueban todos. Da posiciones idénticas bit a bit a la fuerza bruta (test incluido). Queda apagado hasta la revisión de EndoPhys.
+- **No entra de la 1.3.42:**
+  - defaults encendidos ni los tests reescritos;
+  - física a 60 Hz;
+  - cambios de color (`strong_merge_ratio`, `pre_blur 0`, saltar la búsqueda completa);
+  - la ventana angular local del vástago;
+  - `save_grasp_calibration` con `safe_dump` (perdía los comentarios);
+  - el rastreo sin cintas ni YOLO.
+- **Versión web CONGELADA** (decisión de Oswaldo): no se regenera ni se borra. `web/index.html` sigue en 1.3.41. Los tests de paridad web que fallan solo por cambios del escritorio se omiten con ese motivo.
 ### 1.3.41 (notas de EndoSec sobre la migración de config.yaml)
 - **Arranques simultáneos:** antes de reescribir, la versión se comprueba con lo que hay en ese momento en el archivo (no con lo leído al arrancar). Si otro arranque ya lo migró, no se hace otra copia ni se rota nada (aviso «lo migró otro arranque»); si cambió a otra versión, no se toca.
 - **Copias:** además de las 3 más nuevas se conserva siempre la más antigua (la de antes de la migración).

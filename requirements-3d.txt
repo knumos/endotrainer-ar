@@ -5,3 +5,5 @@ opencv-contrib-python>=4.8
 numpy>=1.26,<3
 PyYAML>=6.0
 Pillow>=10
+# Opcional (1.3.43): ventana GPU nativa (--display glfw). Sin glfw se usa la ventana OpenCV.
+# glfw>=2.5

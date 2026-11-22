@@ -17,8 +17,9 @@ TARGETS = [("izquierda", "punta IZQUIERDA (cinta CIAN)"), ("derecha", "punta DER
 CLICK_MAX_HUE_DEV = 12     # un clic con tono a > 12 unidades de la mediana de los clics no es la misma cinta
 
 
-def sample_hsv(frame, x, y, k=6):
-    """Mediana HSV del parche alrededor del clic EN EL FRAME QUE SE VEIA AL HACER CLIC (o None)."""
+def sample_hsv(frame, x, y, k=3):
+    """Mediana HSV del parche alrededor del clic EN EL FRAME QUE SE VEIA AL HACER CLIC (o None).
+    1.3.43 (de la 1.3.42): k=3 (parche 7x7 en vez de 13x13) para que en cintas finas de 3-5 px no domine el fondo."""
     hsv = cv2.cvtColor(frame if frame.ndim == 3 else cv2.cvtColor(frame, cv2.COLOR_GRAY2BGR), cv2.COLOR_BGR2HSV)
     p = hsv[max(0, y - k):y + k + 1, max(0, x - k):x + k + 1].reshape(-1, 3)
     return np.median(p, 0) if len(p) else None
@@ -267,7 +268,7 @@ def _grab_thumbs(indices, backend_name="auto"):
 
 
 def run_wizard(config_path="config.yaml", camera=None):
-    from endotrainer.core.camera import Camera
+    from endotrainer.core.camera import Camera, camera_kwargs
     from endotrainer.localcfg import ensure_config
     ensure_config(config_path)        # parte de la plantilla completa, no de un config vacio
     cfg = {}
@@ -289,7 +290,8 @@ def run_wizard(config_path="config.yaml", camera=None):
     cam = None
     while not (wz.done or wz.cancel):
         if wz.stage != "camera" and cam is None:
-            cam = Camera(wz.camera, cc.get("width", 1280), cc.get("height", 720), cc.get("fps", 30), cc.get("backend", "auto"), False)
+            cam = Camera(wz.camera, cc.get("width", 1280), cc.get("height", 720), cc.get("fps", 30), cc.get("backend", "auto"), False,
+                         **camera_kwargs(cc))   # 1.3.43: exposicion / balance de blancos solo si se configuran
         frame = cam.read() if cam else np.zeros((cc.get("height", 720), cc.get("width", 1280), 3), np.uint8)
         cv2.imshow(WIN, wz.render(frame))
         k = cv2.waitKey(15)

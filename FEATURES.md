@@ -40,6 +40,9 @@
 - Colon: anastomosis termino-terminal de colon. Nudo de cirujano en todas las anastomosis.
 
 
+## 1.3.43 (sobre 1.3.41)
+- Ventana GPU opcional (`--display glfw`, `pip install glfw`; defecto OpenCV) con lectura bajo demanda desde un FBO propio; `Camera.read_latest`, `VisionWorker.poll/try_submit`; fix de profundidad ×1,41 con una cinta; opciones de exposición/balance de blancos (OFF); colisión CSR tras `fisica_perf.colision_csr` (OFF); ports menores de la 1.3.42 de Oswaldo. Versión web congelada (sin actualizar).
+
 ## 1.3.41 (sobre 1.3.40)
 - Migración de `config.yaml`: versión comprobada en el texto releído (arranques simultáneos), la copia `.bak` más antigua nunca se rota, y un Ctrl+C justo tras el reemplazo no borra la copia.
 

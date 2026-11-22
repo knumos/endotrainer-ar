@@ -9,7 +9,7 @@ from endotrainer.core.alerts import AlertManager
 from endotrainer.core.suture import SutureMonitor
 from endotrainer.tracking.thread import ThreadDetector
 from endotrainer.core.anatomy import draw_structure
-from endotrainer.core.camera import Camera, ScoringClock, synthetic_frame
+from endotrainer.core.camera import Camera, ScoringClock, synthetic_frame, camera_kwargs
 from endotrainer.core.storage import private_dir, private_png
 from endotrainer.core.drawing import Canvas
 from endotrainer.core.geometry import bevel_transform, REF_W, REF_H, HALF
@@ -372,7 +372,8 @@ def run(cfg, camera_index=None, test=False):
     cc = cfg.get("camera", {})
     cam = Camera(cc.get("index", 0) if camera_index is None else camera_index, cc.get("width", 1280),
                  cc.get("height", 720), cc.get("fps", 30), cc.get("backend", "auto"), test,
-                 cc.get("max_failures", 15), cc.get("reopen_interval_s", 2.0), fourcc=cc.get("fourcc", "MJPG"))
+                 cc.get("max_failures", 15), cc.get("reopen_interval_s", 2.0), fourcc=cc.get("fourcc", "MJPG"),
+                 **camera_kwargs(cc))   # 1.3.43: exposicion / balance de blancos solo si se configuran (OFF por defecto)
     st = State(cfg)
     shots = cfg.get("screenshots_dir", "screenshots"); private_dir(shots)
     from endotrainer.core.recorder import sessions_dir

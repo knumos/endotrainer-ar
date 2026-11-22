@@ -104,6 +104,30 @@ class VisionWorker:
             self._cond.notify_all()
         return res
 
+    def poll(self):
+        """1.3.42 (bucle desacoplado >30 FPS): recoge el resultado listo SIN bloquear (o None si aun corre)."""
+        with self._cond:
+            if self._err is not None:
+                e, self._err = self._err, None
+                raise VisionWorkerError(f"error en el hilo de vision: {e!r}") from e
+            if self._has_result:
+                res, self._result, self._has_result = self._result, None, False
+                self.returned += 1
+                return res
+            return None
+
+    def try_submit(self, job):
+        """1.3.42 (bucle desacoplado): entrega job si el hilo esta libre (NO bloquea). Devuelve True si se acepto."""
+        with self._cond:
+            if self._stopping or not self._thread.is_alive():
+                raise VisionWorkerError("VisionWorker parado")
+            if self._busy or self._job is not None:
+                return False
+            self._seq += 1; job = dict(job); job["seq"] = self._seq
+            self._job = job; self._busy = True; self.submitted += 1
+            self._cond.notify_all()
+            return True
+
     def info(self):
         v = sorted(self.vision_ms)
         return {"hilo": True, "enviados": self.submitted, "completados": self.completed, "devueltos": self.returned,

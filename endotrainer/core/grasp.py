@@ -13,7 +13,7 @@ OCCLUSION_HOLD_S = 0.3     # APROXIMADO; tambien es el tope maximo permitido
 class GraspMonitor:
     def __init__(self, cfg):
         self.cfg = dict(cfg)
-        self.thr = {}          # mano -> (cierre, apertura) tras calibrar
+        self.thr = {}          # mano -> (cierre, apertura) tras calibrar (o desde config.yaml grasp.por_mano)
         self.avisos = []
         c_, o_ = float(self.cfg["close_threshold"]), float(self.cfg["open_threshold"])
         if c_ >= o_:           # umbrales al reves (copiados invertidos a config.yaml): la pinza leeria ABIERTA/CERRADA al reves
@@ -21,6 +21,20 @@ class GraspMonitor:
             if c_ == o_:
                 self.cfg["open_threshold"] = c_ * 1.5 + 1e-6
             self.avisos.append(f"grasp: close_threshold ({c_}) >= open_threshold ({o_}); se usan ordenados")
+        pm = self.cfg.get("por_mano")
+        if isinstance(pm, dict):
+            for hand, pair in pm.items():
+                if isinstance(pair, (list, tuple)) and len(pair) == 2:
+                    try:
+                        lo, hi = float(pair[0]), float(pair[1])
+                    except (TypeError, ValueError):
+                        continue
+                    if lo >= hi:
+                        lo, hi = min(lo, hi), max(lo, hi)
+                        if lo == hi:
+                            hi = lo * 1.5 + 1e-6
+                        self.avisos.append(f"grasp.por_mano.{hand}: invertidos; se usan ordenados")
+                    self.thr[str(hand)] = (lo, hi)
         self.debounce = max(0.0, float(self.cfg.get("close_debounce_s", DEBOUNCE_S)))
         self.hold_s = min(OCCLUSION_HOLD_S, max(0.0, float(self.cfg.get("occlusion_hold_s", OCCLUSION_HOLD_S))))
         self.reset()

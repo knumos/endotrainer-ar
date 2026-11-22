@@ -49,9 +49,18 @@ class Session:
             raise ValueError("A frame is required for an explicitly requested image")
         private_dir(outdir)
         rep = self.report(st, alerts)
-        stem = os.path.join(outdir, datetime.now().strftime("session_%Y%m%d_%H%M%S_%f"))
-        with private_open(stem + ".json") as f:
-            json.dump(rep, f, ensure_ascii=False, indent=2)
+        base = os.path.join(outdir, datetime.now().strftime("session_%Y%m%d_%H%M%S_%f"))
+        stem = base
+        for n in range(100):
+            cand = base if n == 0 else f"{base}_{n}"
+            try:
+                with private_open(cand + ".json") as f:
+                    json.dump(rep, f, ensure_ascii=False, indent=2)
+                stem = cand
+                break
+            except FileExistsError:
+                if n == 99:
+                    raise
         if with_image:
             private_png(stem + ".png", summary_image(frame, rep, st))
         print("Sesion guardada:", stem + (".json /.png" if with_image else ".json (sin imagen)"))

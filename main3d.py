@@ -34,6 +34,9 @@ ap.add_argument("--menu", action="store_true", help="abre el menu grafico de pro
 ap.add_argument("--alumno", default=None, help="nombre o iniciales del alumno (si falta se pregunta; tambien config.yaml: alumno)")
 ap.add_argument("--render-d", choices=["off", "auto", "on"], help="opcion D (mejoras visuales): interruptor maestro; off gana sobre config.yaml")
 ap.add_argument("--gl-timers", action="store_true", help="timers GL por pasada + desglose CPU del render (informe, tecla g, CSV)")
+ap.add_argument("--display", choices=["opencv", "glfw"], default=None,
+                help="salida de video: opencv (defecto) o glfw (ventana OpenGL nativa, opcional: pip install glfw); "
+                     "tambien config.yaml display.backend")
 a = ap.parse_args()
 if a.niveles:
     from endotrainer.sim3d.niveles import format_levels
@@ -109,7 +112,7 @@ try:
         if not alumno:
             alumno = menu3d.ask_alumno("")
     while True:   # tarjeta final: N = siguiente recomendado, R = repetir, Q/Esc = cerrar
-        res = app3d.run_live(cfg, a.camera, a.test, a.preset, a.backend, a.calib, a.virtual, proc, alumno=alumno) or {}
+        res = app3d.run_live(cfg, a.camera, a.test, a.preset, a.backend, a.calib, a.virtual, proc, alumno=alumno, display=a.display) or {}
         if res.get("action") not in ("next", "repeat") or res.get("procedure") not in ap._option_string_actions["--proc"].choices:
             break
         proc = res["procedure"]; a.proc = proc

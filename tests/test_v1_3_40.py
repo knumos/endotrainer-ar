@@ -190,8 +190,8 @@ class TestSec(Base):
 
     def test_version(self):
         import json, endotrainer
-        self.assertEqual(endotrainer.__version__, "1.3.41")
-        self.assertEqual(json.load(open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8"))["version"], "1.3.41")
+        self.assertEqual(endotrainer.__version__, "1.3.43")
+        self.assertEqual(json.load(open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8"))["version"], "1.3.43")
 
 
 if __name__ == "__main__":
