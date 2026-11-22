@@ -91,6 +91,10 @@ def summarize(rep, history=None):
             tips.append("Desgarro junto a estructura crítica: tracción más suave y contratracción con la otra mano.")
         if sb:
             tips.append(f"{sb} sangrado(s) sin coagular: coagula (pedal) antes de seguir.")
+        cx_ = d.get("contexto")
+        if cx_:                                # 1.3.44: contexto anatomico encendido (si no, ni la clave existe)
+            pctx, s["contexto_linea"], ctips = contexto_penalizacion(cx_)
+            pen += pctx; tips.extend(ctips)
     else:
         per = d.get("por_punto", []); n, plan = d.get("puntos", 0), max(1, d.get("plan", 1))
         trans = sum(p["transmural"] for p in per); kn = d.get("nudo") or {}
@@ -130,6 +134,28 @@ def summarize(rep, history=None):
     return s
 
 
+def contexto_penalizacion(cx):
+    """1.3.44: penalizacion por los organos de contexto (pesos de shared/sim3d_contexto.json, aprobados el 22 nov 2026).
+    Devuelve (puntos, linea del resumen, consejos). El contacto suave no puntua; los suprimidos (manda la regla de las
+    criticas) tampoco."""
+    from .contexto import datos
+    from .contexto_contacto import contacto_cfg
+    pz = contacto_cfg(datos())["penalizaciones"]
+    les, en = cx.get("lesiones_por_clase") or {}, cx.get("energia_por_clase") or {}
+    pts = float(sum(pz["lesion"].get(c, 0) * n for c, n in les.items()) + sum(pz["energia"].get(c, 0) * n for c, n in en.items()))
+    nl, ne = sum(les.values()), sum(en.values())
+    linea = (f"Contexto: lesiones {nl} · energía sobre órganos {ne} · contactos {sum((cx.get('contactos') or {}).values())}"
+             f" · −{pts:g} puntos de seguridad")
+    tips = []
+    if en:
+        org = ", ".join(k.split(":")[0].split(" (")[0] for k in (cx.get("energia") or {}))
+        tips.append(f"Energía sobre {org}: activa la energía solo con la punta en el tejido a disecar (lesión térmica de víscera).")
+    if les:
+        org = ", ".join(k.split(":")[0].split(" (")[0] for k in (cx.get("lesiones") or {}))
+        tips.append(f"Presión excesiva sobre {org}: separa con la pinza abierta y sin empujar la punta contra el órgano.")
+    return pts, linea, tips
+
+
 def _levels(s, proc, cfg, d, history):
     """Nivel, % por ganglio, movilizacion, umbral y 'Siguiente recomendado' (columnas nuevas del CSV)."""
     from . import niveles
@@ -167,6 +193,8 @@ def _lines(s, rep):
     else:
         L.append(f"Puntos {s['puntos']}/{s['plan']} (transmurales {s['transmurales']}) · tensión máx {s['tension_max_N']} N · aposición {s['aposicion_mm']} mm")
         L.append(f"Nudo {s['nudo'] or '-'} · seguro: {s['nudo_seguro'] or '-'} · hilo roto: {s['hilo_roto']}")
+    if s.get("contexto_linea"):
+        L.append(s["contexto_linea"] + " (APROXIMADO)")
     if s["choques_puerto"] != "":
         L.append(f"Choques en el puerto: {s['choques_puerto']}")
     if s.get("siguiente_recomendado"):

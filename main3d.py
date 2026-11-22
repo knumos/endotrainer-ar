@@ -37,12 +37,17 @@ ap.add_argument("--gl-timers", action="store_true", help="timers GL por pasada +
 ap.add_argument("--display", choices=["opencv", "glfw"], default=None,
                 help="salida de video: opencv (defecto) o glfw (ventana OpenGL nativa, opcional: pip install glfw); "
                      "tambien config.yaml display.backend")
+ap.add_argument("--contexto", choices=["on", "off"], default=None,
+                help="1.3.44: organos de contexto alrededor del campo (colecistectomia): contacto que puntua, aspecto realista "
+                     "y halo de criticas. APAGADO por defecto; tambien config.yaml contexto: on")
 a = ap.parse_args()
 if a.niveles:
     from endotrainer.sim3d.niveles import format_levels
     print("\n".join(format_levels())); sys.exit(0)
 from endotrainer.localcfg import load_config   # noqa: E402  (crea config.yaml desde la plantilla si falta)
 cfg = load_config(a.config)
+if a.contexto:                          # 1.3.44: la CLI gana sobre config.yaml
+    cfg["contexto"] = a.contexto
 if a.render_d or a.gl_timers:          # opcion D: la CLI se aplica sobre sim3d_gpu.render_d de config.yaml
     _sg = cfg["sim3d_gpu"] = dict(cfg.get("sim3d_gpu") or {})
     _rd = _sg["render_d"] = dict(_sg.get("render_d") or {})

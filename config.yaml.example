@@ -27,6 +27,11 @@ camera:
 display:
   backend: opencv
   # vsync: false
+# 1.3.44: contexto anatomico de la colecistectomia 3D (higado, duodeno, estomago, colon, epiplon, peritoneo): el contacto
+# con ellos genera alertas que cuentan en el puntaje, aspecto realista y halo en las criticas en alerta. APAGADO por
+# defecto; la opcion --contexto on|off de main3d.py manda sobre esto. Con el contexto, el puntaje va a progreso_contexto.csv.
+# contexto: on
+# contexto_halo: true      # false = sin halo de las criticas (solo banners de alerta)
 start_mode: 0
 # Contenido compartido (anatomia, modos, pasos, colores, umbrales de alerta, diseccion): shared/endotrainer_data.json
 # Aqui solo ajustes de esta maquina; se puede sobrescribir alerts:/overlays:/colors_rgb: si hace falta.

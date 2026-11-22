@@ -497,6 +497,16 @@ class Sim3D:
         self.c["fisica_perf"], _fpa = fisica_perf_cfg((local_cfg.get("sim3d_gpu") or {}).get("fisica_perf"))
         for _m in _fpa:
             print("[aviso]", _m)
+        # 1.3.44: contexto anatomico (organos alrededor del campo, contacto que puntua, aspecto realista, halo). APAGADO por
+        # defecto (--contexto on / config.yaml contexto: on). Apagado: self.c intacto (imagen y puntaje de v1.3.43).
+        from . import contexto as _cx
+        self.contexto_on = bool(_cx.pedido(local_cfg) and _cx.disponible(procedure))
+        self.contexto_aviso = "" if self.contexto_on or not _cx.pedido(local_cfg) else \
+            f"contexto anatómico no disponible en {procedure} (solo colecistectomía en la 1.3.44)"
+        if self.contexto_aviso:
+            print("[aviso]", self.contexto_aviso)
+        if self.contexto_on:
+            self.c = _cx.aplicar(self.c, procedure, local_cfg)
         self.active = backend.init([backend_name] if backend_name else self.c["backend_order"], verbose=verbose)
         from .tissue import Tissue3D
         from .render_gl import LapRenderer
@@ -1206,6 +1216,10 @@ class Sim3D:
         if dev:
             dev_lines.append(f"Endotrainer 3D v{__version__}  ·  {self.active.upper()}  ·  {T.scene.preset} {T.scene.n_tets} tets  ·  {T.substeps} subpasos")
             dev_lines.append(f"Pose: {self.last_pose_src}")
+            _cc = getattr(T, "ctx_contacto", None)
+            if _cc is not None:
+                _ms = _cc.ms[-120:] or [0.0]
+                dev_lines.append(f"Contexto ON · {T.contexto.n_tris} tris · contacto {float(np.median(_ms)):.3f} ms · suprimidos {_cc.suprimidos}")
         if hasattr(T, "hud_lines"):
             lines += T.hud_lines()
             cut = float((getattr(T, "a", None) or {}).get("cheese_N") or 0)
@@ -1402,7 +1416,18 @@ class Sim3D:
                 report_key(self.procedure): self.tissue.report(), "tracking": self.tracking_report(),
                 **({"render_d": self.renderer.render_d_report()} if getattr(self.renderer, "rd_on", False) else {}),
                 **({"aviso_gpu": self.gl_aviso} if getattr(self, "gl_aviso", None) else {}),     # Optimus: GL fuera de la NVIDIA
+                **({"contexto": self.contexto_report()} if getattr(self, "contexto_on", False) else {}),   # 1.3.44
                 "_nota": "Métricas de entrenamiento APROXIMADAS; no validadas clínicamente."}
+
+    def contexto_report(self):
+        """1.3.44: escena de contexto (organos, triangulos, build_ms, halo, optica virtual propia, caja)."""
+        T = self.tissue; cx = getattr(T, "contexto", None)
+        out = {"activo": True, "halo": bool((self.c.get("contexto_cfg") or {}).get("halo", True)),
+               "caja": {k: v for k, v in (self.c.get("caja") or {}).items() if not k.startswith("_")},
+               "virtual_scope": {k: v for k, v in self.c.get("virtual_scope", {}).items() if not k.startswith("_")}}
+        if cx is not None:
+            out.update(cx.informe())
+        return out
 
     def occ_report(self):
         """Oclusion de la pinza real (feat/oclusion-pinza): config efectiva y frames con oclusor por mano."""
@@ -2474,7 +2499,11 @@ def save_report(sim, out_dir=None, incomplete=None):
         from .niveles import read_history
         if getattr(sim, "alumno", None):
             rep["alumno"] = sim.alumno
-        summ = summarize(rep, read_history(os.path.join(out_dir, "progreso.csv")))
+        # 1.3.44: con el contexto encendido el puntaje no es comparable con el de siempre -> CSV aparte
+        csv_name = "progreso_contexto.csv" if rep.get("contexto") else "progreso.csv"
+        summ = summarize(rep, read_history(os.path.join(out_dir, csv_name)))
+        if csv_name != "progreso.csv":
+            summ["lineas"] = [ln.replace("sessions/progreso.csv", "sessions/" + csv_name) for ln in summ["lineas"]]
         rep["resumen"] = {k: v for k, v in summ.items() if k != "lineas"}
     except Exception as e:      # noqa  (el resumen nunca debe impedir guardar el informe)
         summ = None; rep["resumen_error"] = repr(e)
@@ -2482,5 +2511,5 @@ def save_report(sim, out_dir=None, incomplete=None):
         json.dump(rep, f, indent=1, ensure_ascii=False, default=float)
     print("Informe:", p)
     if summ:
-        print("Progreso:", append_csv(summ, os.path.join(out_dir, "progreso.csv")), "· puntuación", summ["puntuacion"])
+        print("Progreso:", append_csv(summ, os.path.join(out_dir, csv_name)), "· puntuación", summ["puntuacion"])
     return summ

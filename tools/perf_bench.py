@@ -177,7 +177,8 @@ def fisica_perf_arg(txt):
     return out
 
 
-def run_case(preset, modo, segundos, backend_name, w=1280, h=720, perfil=None, gl_timers=False, kprof=False, fisica_perf=None):
+def run_case(preset, modo, segundos, backend_name, w=1280, h=720, perfil=None, gl_timers=False, kprof=False, fisica_perf=None,
+             contexto=None):
     if kprof:
         activar_perfil_kernels()
     from endotrainer.sim3d.app3d import Sim3D, synthetic_box_frame, OPEN, CLOSED
@@ -185,6 +186,8 @@ def run_case(preset, modo, segundos, backend_name, w=1280, h=720, perfil=None, g
     lc = {"sim3d_gpu": {"render_d": perfil_render_d(perfil, gl_timers)}} if (perfil or gl_timers) else None
     if fisica_perf:
         lc = lc or {"sim3d_gpu": {}}; lc["sim3d_gpu"]["fisica_perf"] = fisica_perf_arg(fisica_perf)
+    if contexto:                                  # 1.3.44: --ab-contexto off,on (lo mismo que --contexto de main3d.py)
+        lc = lc or {}; lc["contexto"] = contexto
     sim = Sim3D(w, h, preset, backend_name, local_cfg=lc, verbose=False, procedure={**MODOS, **MODOS_EXTRA}[modo])
     sim._adapt = lambda: None                     # subpasos fijos: medimos el preset tal cual
     R0, t0 = sim.scope.pose(); raw = synthetic_box_frame(sim, R0, t0, w, h)
@@ -230,7 +233,62 @@ def run_case(preset, modo, segundos, backend_name, w=1280, h=720, perfil=None, g
             "vram_usada_mb": round(vram_pk - (vram0 or 0), 0) if vram0 is not None else None,
             **render_d_info(sim, perfil), **etapas_info(sim),
             **({"fisica_perf": dict(sim.c.get("fisica_perf") or {})} if fisica_perf else {}),
+            **(contexto_info(sim, contexto) if contexto else {}),
             **(perfil_kernels(n) if kprof else {})}
+
+
+def contexto_info(sim, contexto):
+    """1.3.44: estado del contexto del caso y coste de la deteccion de contacto (ms por llamada, por punta)."""
+    cc = getattr(sim.tissue, "ctx_contacto", None)
+    out = {"contexto": contexto, "contexto_activo": cc is not None}
+    if cc is not None:
+        ms = list(cc.ms)
+        out.update(contexto_tris=sim.tissue.contexto.n_tris, contexto_build_ms=sim.tissue.contexto.build_ms,
+                   contacto_ms_mediana=round(pct(ms, 50), 4) if ms else None, contacto_ms_p95=round(pct(ms, 95), 4) if ms else None,
+                   contacto_llamadas=len(ms))
+    return out
+
+
+def ab_contexto_deltas(res):
+    """--ab-contexto off,on: por (modo, preset) medias de los pares y delta on - off de render/fisica/frame (ms) y fps,
+    mas gl_contexto/gl_halo (con --gl-timers) y contacto_ms. Criterios del plan rev. 2 §5 (LOQ, RTX 5060): delta render
+    <= 0,5 ms, contacto <= 0,2 ms; en otra maquina se reporta sin veredicto de LOQ."""
+    out = []
+    keys = sorted({(r.get("modo"), r.get("preset")) for r in res if "error" not in r and r.get("contexto")})
+    avg = lambda v: round(sum(v) / len(v), 3) if v else None
+    for m, p in keys:
+        g = lambda c, k: [r[k] for r in res if r.get("modo") == m and r.get("preset") == p and "error" not in r
+                          and r.get("contexto") == c and r.get(k) is not None]
+        row = {"modo": m, "preset": p, "pares": min(len(g("off", "frame_ms_medio")), len(g("on", "frame_ms_medio")))}
+        for k in ("render_ms_medio", "fisica_ms_medio", "frame_ms_medio", "fps_total_medio", "fps_total_p1"):
+            a_, b_ = avg(g("off", k)), avg(g("on", k))
+            row[k] = {"off": a_, "on": b_, "delta": None if a_ is None or b_ is None else round(b_ - a_, 3)}
+        gl = {}
+        for k in ("gl_contexto", "gl_halo", "gl_tejido", "gl_estaticas"):
+            v = [((r.get("gl_ms") or {}).get(k) or {}).get("medio") for r in res if r.get("modo") == m and r.get("preset") == p
+                 and r.get("contexto") == "on" and "error" not in r]
+            v = [x for x in v if x is not None]
+            if v:
+                gl[k] = avg(v)
+        row["gl_ms_on"] = gl
+        row["contacto_ms_mediana"] = avg(g("on", "contacto_ms_mediana")); row["contexto_tris"] = (g("on", "contexto_tris") or [None])[0]
+        dr = row["render_ms_medio"]["delta"]
+        row["criterio_plan"] = {"delta_render_ms_<=0.5": None if dr is None else dr <= 0.5,
+                                "contacto_ms_<=0.2": None if row["contacto_ms_mediana"] is None else row["contacto_ms_mediana"] <= 0.2,
+                                "nota": "criterios definidos para la LOQ (RTX 5060, CUDA); en otra maquina son orientativos"}
+        out.append(row)
+    return out
+
+
+def texto_ab_contexto(ab):
+    L = ["", "A/B CONTEXTO (1.3.44: off = v1.3.43; on = organos de contexto + aspecto realista + halo)"]
+    for r in ab:
+        f = lambda k: r[k]
+        L.append(f"  {r['modo']:<10}{r['preset']:<8} pares {r['pares']} · render {f('render_ms_medio')['off']} -> {f('render_ms_medio')['on']} ms "
+                 f"(Δ {f('render_ms_medio')['delta']}) · física Δ {f('fisica_ms_medio')['delta']} ms · frame Δ {f('frame_ms_medio')['delta']} ms · "
+                 f"fps {f('fps_total_medio')['off']} -> {f('fps_total_medio')['on']} · contacto {r['contacto_ms_mediana']} ms · "
+                 f"{r['contexto_tris']} tris" + (" · " + " ".join(f"{k} {v}" for k, v in r["gl_ms_on"].items()) if r["gl_ms_on"] else ""))
+    return "\n".join(L)
 
 
 def perfil_kernels(frames):
@@ -373,7 +431,10 @@ def main():
     ap.add_argument("--caso", help=argparse.SUPPRESS)      # interno: preset:modo -> JSON por stdout
     ap.add_argument("--ab-render-d", metavar="PERFIL_A,PERFIL_B",
                     help="opcion D: A/B intercalado (perfiles off, auto, on, solo:<efecto>), p. ej. off,auto")
-    ap.add_argument("--repeticiones", type=int, default=3, help="pares A/B por caso (con --ab-render-d)")
+    ap.add_argument("--repeticiones", type=int, default=3, help="pares A/B por caso (con --ab-render-d o --ab-contexto)")
+    ap.add_argument("--ab-contexto", metavar="off,on", help="1.3.44: pares A/B intercalados contexto apagado/encendido "
+                    "(solo modos con contexto: colecisto)")
+    ap.add_argument("--contexto", choices=["on", "off"], help=argparse.SUPPRESS)   # interno: contexto del subproceso
     ap.add_argument("--gl-timers", action="store_true", help="timers GL por pasada (columnas gl_ms en el JSON)")
     ap.add_argument("--perfil", help=argparse.SUPPRESS)     # interno: perfil D del subproceso
     ap.add_argument("--perfil-fisica", action="store_true",
@@ -386,7 +447,7 @@ def main():
         p, m = a.caso.split(":")
         try:
             r = run_case(p, m, a.segundos, a.backend, perfil=a.perfil, gl_timers=a.gl_timers, kprof=a.kprof,
-                         fisica_perf=a.fisica_perf)
+                         fisica_perf=a.fisica_perf, contexto=a.contexto)
         except Exception as e:   # noqa
             r = {"preset": p, "modo": m, "error": repr(e)}
         print("@@RESULT@@" + json.dumps(r, default=float)); return 0
@@ -400,15 +461,18 @@ def main():
     for pf in perfiles:
         if pf:
             perfil_render_d(pf)               # valida antes de lanzar subprocesos
-    reps = max(1, a.repeticiones) if a.ab_render_d else 1
-    runs = [(m, p, pf, False) for m in modos for p in presets for _ in range(reps) for pf in perfiles]   # A,B,A,B... intercalados
+    ctxs = [x.strip() for x in a.ab_contexto.split(",") if x.strip()] if a.ab_contexto else [None]
+    if a.ab_contexto and (sorted(ctxs) != ["off", "on"] or a.ab_render_d):
+        ap.error("--ab-contexto espera exactamente off,on (y no se combina con --ab-render-d)")
+    reps = max(1, a.repeticiones) if (a.ab_render_d or a.ab_contexto) else 1
+    runs = [(m, p, pf, False, cx) for m in modos for p in presets for _ in range(reps) for pf in perfiles for cx in ctxs]   # A,B,A,B...
     if a.perfil_fisica:                       # al final: el profiler no perturba los pares A/B
-        runs += [(m, presets[0], perfiles[0], True) for m in modos]
+        runs += [(m, presets[0], perfiles[0], True, ctxs[0]) for m in modos]
     total = len(runs); i = 0
-    for m, p, pf, kp in runs:
+    for m, p, pf, kp, cx in runs:
         i += 1
         seg = min(a.segundos, 15.0) if kp else a.segundos
-        print(f"[{i}/{total}] {m} · calidad {p}" + (f" · D {pf}" if pf else "") + (" · perfil kernels" if kp else "")
+        print(f"[{i}/{total}] {m} · calidad {p}" + (f" · D {pf}" if pf else "") + (" · perfil kernels" if kp else "") + (f" · contexto {cx}" if cx else "")
               + f" ({seg:.0f} s + arranque)...", flush=True)
         cmd = [sys.executable, os.path.abspath(__file__), "--caso", f"{p}:{m}", "--segundos", str(seg)]
         if kp:
@@ -419,6 +483,8 @@ def main():
             cmd += ["--backend", a.backend]
         if pf:
             cmd += ["--perfil", pf]
+        if cx:
+            cmd += ["--contexto", cx]
         if a.gl_timers:
             cmd += ["--gl-timers"]
         try:
@@ -433,15 +499,17 @@ def main():
     medidos = [r for r in res if not r.get("perfil_fisica")]
     ver = veredicto([r for r in medidos if (r.get("render_d") or {}).get("perfil") in (None, perfiles[0])], sis)
     ab = ab_deltas(medidos, perfiles) if a.ab_render_d else None
+    abc = ab_contexto_deltas(medidos) if a.ab_contexto else None
     os.makedirs(a.salida, exist_ok=True); stamp = datetime.now().strftime("%Y%m%d_%H%M")
     base = os.path.join(a.salida, f"rendimiento_{stamp}")
-    txt = texto(sis, res, ver, a.segundos, ab)
+    txt = texto(sis, res, ver, a.segundos, ab) + (texto_ab_contexto(abc) if abc else "")
     with open(base + ".txt", "w", encoding="utf-8") as f_txt:
         f_txt.write(txt)
     with open(base + ".json", "w", encoding="utf-8") as f_json:
         json.dump({"sistema": sis, "resultados": res, "veredicto": ver, "segundos_por_caso": a.segundos,
                    "umbral": {"fps_medio": OBJ_FPS, "fps_p1": OBJ_P1, "nota": "APROXIMADO"},
-                   **({"render_d": {"perfiles": perfiles, "repeticiones": reps, "deltas": ab}} if ab is not None else {})},
+                   **({"render_d": {"perfiles": perfiles, "repeticiones": reps, "deltas": ab}} if ab is not None else {}),
+                   **({"contexto_ab": {"repeticiones": reps, "deltas": abc}} if abc is not None else {})},
                   f_json, indent=1, ensure_ascii=False)
     print("\n" + txt + f"\n\nInforme: {base}.txt / .json")
     return 0
