@@ -70,11 +70,16 @@ class Datos(unittest.TestCase):
 
     def test_version_y_changelog(self):
         import endotrainer
-        self.assertEqual(endotrainer.__version__, "1.3.44")
-        self.assertEqual(shared.data()["version"], "1.3.44")
+        self.assertEqual(endotrainer.__version__, "1.3.45")
+        self.assertEqual(shared.data()["version"], "1.3.45")
         with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
             txt = f.read()
         self.assertIn("### 1.3.44", txt); self.assertIn("--contexto on", txt); self.assertIn("EXTERIORES", txt)
+        self.assertIn("### 1.3.45", txt); self.assertIn("golden", txt.split("### 1.3.45")[1].split("### 1.3.44")[0])
+        for pmid in ("29494012", "32681224", "15938598", "15376204", "8044385", "16966035"):     # citas de Anat
+            self.assertIn(pmid, txt)
+        with open(os.path.join(ROOT, "FEATURES.md"), encoding="utf-8") as f:
+            self.assertIn("## 1.3.45", f.read())
 
     def test_pesos_aprobados(self):               # 1.3.45: revision de Anat aprobada por Oswaldo
         cc = CX.datos()["contexto_cfg"]["contacto"]; pz = cc["penalizaciones"]

@@ -125,8 +125,8 @@ class TestVersionYDefaults(unittest.TestCase):
         from endotrainer.sim3d.app3d import LIVE_JAW_DEFAULTS
         from endotrainer.sim3d.fisica_perf import FISICA_PERF_DEFAULT
         from endotrainer.tracking.vision_worker import vision_worker_on
-        self.assertEqual(endotrainer.__version__, "1.3.44")
-        self.assertEqual(json.load(open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8"))["version"], "1.3.44")
+        self.assertEqual(endotrainer.__version__, "1.3.45")
+        self.assertEqual(json.load(open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8"))["version"], "1.3.45")
         self.assertEqual(LIVE_JAW_DEFAULTS, {"jaw_robust": False, "jaw_scale_norm": False})
         self.assertEqual(FISICA_PERF_DEFAULT["normales_kernel"], "off"); self.assertFalse(vision_worker_on({}))
 

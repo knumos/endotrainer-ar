@@ -40,6 +40,23 @@
 - Colon: anastomosis termino-terminal de colon. Nudo de cirujano en todas las anastomosis.
 
 
+## 1.3.45 (sobre 1.3.44)
+- Revisión anatómica de Anat del contexto de la colecistectomía, aprobada por Oswaldo:
+  - Duodeno con píloro, D1 de ≈ 6 cm y D2 medial (x 0,062–0,065). StatPearls, PMID 29494012.
+  - Caudado/S6 bajo el surco de Rouvière. Péré 2020, PMID 32681224.
+  - S4b/S5 en contacto con la placa cística. PMID 29083749.
+  - Flexura hepática fuera del hígado. Polychronidis 2005, PMID 15938598.
+  - Redondo hacia la pared anterior, más el falciforme como primitiva `lamina` con SDF exacto.
+  - Epiplón mayor sobre el transverso y epiplón menor.
+  - Fondo de r 10,5 mm y VCI oculta reubicada.
+- Duodeno crítico del núcleo recortado a x 0,032–0,059 (r 6 mm). **Cambia la vista sin contexto:** golden de colecistectomía actualizado.
+- Puntaje del contexto:
+  - Hígado −3/−5, ligamento −1/−2, epiplón 0/−3, pared −2/−3.
+  - Energía en hueca −12 una vez por episodio.
+  - Energía junto al duodeno crítico −12 (peso por tipo de crítica; también con el contexto apagado).
+  - Literatura: PMID 15376204, 8044385, 10737583, 16966035, 37856971.
+- Web congelada; `sim3d_gpu` se trata como solo escritorio en el test de la web.
+
 ## 1.3.44 (sobre 1.3.43)
 - Contexto anatómico de la colecistectomía (`--contexto on`, APAGADO por defecto): hígado, ligamento redondo, duodeno, antro, colon, epiplón y peritoneo procedurales en la caja Medclimber (32 × 26 × 37 cm exteriores); el contacto con ellos genera alertas que cuentan en el puntaje (lesión mecánica / energía por clase de órgano, precedencia de las críticas, zona de exclusión), aspecto realista con shader propio, halo de las críticas en alerta y óptica virtual umbilical con test de oclusión. `perf_bench --ab-contexto off,on`. Apagado: imagen y puntaje idénticos a 1.3.43. Cámara: verificación del FOURCC/FPS real con reintentos y aviso de cámara lenta. Web congelada.
 
