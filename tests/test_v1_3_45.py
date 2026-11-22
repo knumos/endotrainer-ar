@@ -179,3 +179,148 @@ class SinPinzas(unittest.TestCase):
             self.assertTrue(any("borde" in w for w in rep["tracking"]["hsv_avisos"]))
         finally:
             sim.renderer.release()
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 3) Cronometro de sesion, HUD compacto y coste del HUD en la salida GPU (GLFW)
+class Cronometro(unittest.TestCase):
+    def test_formato(self):
+        from endotrainer.sim3d.scoring import fmt_tiempo
+        for seg, txt in ((0, "00:00"), (59.9, "00:59"), (61, "01:01"), (133.6, "02:13"), (3599.9, "59:59"),
+                         (3600, "1:00:00"), (3725, "1:02:05"), (None, "00:00"), (-3, "00:00")):
+            self.assertEqual(fmt_tiempo(seg), txt, seg)
+
+    def test_tarjeta_resumen_con_tiempo(self):
+        from endotrainer.sim3d.scoring import summarize, render_summary
+        rep = {"procedimiento": "colecistectomia", "titulo": "Colecistectomía", "duracion_s": 133.6, "diseccion_3d": {}}
+        s = summarize(rep)
+        self.assertEqual(s["tiempo"], "02:13"); self.assertEqual(s["duracion_s"], 133.6)
+        self.assertIn("tiempo 02:13 (133.6 s)", s["lineas"][0])
+        out = render_summary(np.zeros((360, 640, 3), np.uint8), s)
+        self.assertEqual(out.shape, (360, 640, 3))
+
+
+class HudCompacto(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from endotrainer.sim3d import app3d
+        try:
+            cls.sim = app3d.Sim3D(640, 360, "test", "cpu", verbose=False, procedure="colecistectomia")
+        except Exception as e:  # noqa
+            raise unittest.SkipTest(f"sin GL/taichi: {e!r}")
+        cls.raw = np.full((360, 640, 3), (40, 50, 70), np.uint8)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.sim.renderer.release()
+
+    def _captura(self):
+        sim = self.sim; got = []
+        orig = sim.hud.draw
+        sim.hud.draw = lambda out, lines, *a, **k: (got.append(list(lines)), orig(out, lines, *a, **k))[1]
+        try:
+            img = sim.frame(self.raw, self.now)
+        finally:
+            sim.hud.draw = orig
+        return img, got[-1]
+
+    def setUp(self):
+        self.now = 1.0
+        self.sim.show_help = False; self.sim.show_gl = False
+
+    def test_cronometro_coincide_con_duracion_s(self):
+        from endotrainer.sim3d.scoring import fmt_tiempo, summarize
+        sim = self.sim
+        sim.frame(self.raw, self.now)
+        sim.t_start -= 3725.0                       # > 1 h: h:mm:ss
+        _, lines = self._captura()
+        rep = sim.report(); t = fmt_tiempo(rep["duracion_s"])
+        self.assertRegex(t, r"^1:02:0\d$")
+        self.assertIn(t, sim.hud.compact_head)
+        self.assertTrue(any(isinstance(l, str) and l.startswith(f"Tiempo {t}") for l in lines))
+        self.assertEqual(summarize(rep)["tiempo"], t)
+        sim.t_start += 3725.0
+
+    def test_compacto_por_defecto_y_detalle_con_h(self):
+        from endotrainer.sim3d.app3d import HUD
+        sim = self.sim
+        _, lines = self._captura()
+        self.assertTrue(sim.hud.compact)
+        comp = sim.hud.compact_lines(lines)
+        head = comp[0]
+        for frag in ("Colecistectomía", "Paso 1/", "puntaje"):
+            self.assertIn(frag, head)
+        self.assertRegex(head, r"\d\d:\d\d")
+        bars = [c for c in comp if HUD.is_bars(c)]
+        self.assertEqual(len(bars), 1, "todas las barras como chips en una sola fila envuelta")
+        names = " ".join(c[0] for c in bars[0][2])
+        for frag in ("CVS: anterior", "Grasa retirada", "Referencias: cístico"):
+            self.assertIn(frag, names)
+        self.assertLess(len(comp), len(lines))
+        self.assertTrue(comp[-1].endswith("h = detalle"))
+        sim.show_help = True
+        _, lines_h = self._captura()
+        self.assertFalse(sim.hud.compact)
+        self.assertTrue(any("q salir y resumen" in l for l in lines_h if isinstance(l, str)))
+
+    def test_compacto_conserva_alertas_criticas(self):
+        from endotrainer.sim3d.app3d import HUD
+        h = HUD(); h.compact_head = "cab"
+        lines = ["titulo", "agarres 0 · desgarros 0", "PELIGRO: Colédoco a 0.5 mm", "AVISO: hoja girada",
+                 "izquierda: CERRADA + ENERGÍA · AGARRANDO · apertura retenida (falta 1 cinta)", "derecha: ?", "h = ayuda"]
+        comp = h.compact_lines(lines)
+        self.assertEqual(comp[0], "cab")
+        self.assertIn("PELIGRO: Colédoco a 0.5 mm", comp); self.assertIn("AVISO: hoja girada", comp)
+        self.assertNotIn("agarres 0 · desgarros 0", comp)
+        self.assertEqual(comp[-1], "Izq CERRADA + ENERGÍA · AGARRANDO · Der ? · h = detalle")
+
+    def test_compacto_ocupa_menos_y_letra_escalada(self):
+        from endotrainer.sim3d.app3d import HUD
+        lines = ["Nivel 1 · Colecistectomía laparoscópica · visión crítica de seguridad (CVS) · lado X · Paso 1/6",
+                 "Tiempo 02:13 · puntaje orientativo 61/100 (seguridad 100)", "Fase: visión crítica",
+                 ("bars", "CVS:", [("anterior 6%", 6, "low"), ("posterior 0%", 0, "low")]),
+                 ("bars", "", [("Grasa retirada 0%", 0, "low")]), "agarres 0 · desgarros 0 · energía 0.0s",
+                 ("bars", "Referencias:", [("cístico 6%", 6, "low")]), "izquierda: ABIERTA", "h = ayuda"]
+        area = {}
+        for comp in (False, True):
+            h = HUD(); h.compact = comp; h.compact_head = "Nivel 1 · Colecistectomía laparoscópica · Paso 1/6 · 02:13 · puntaje 61"
+            img = np.full((720, 1280, 3), 200, np.uint8)
+            h.draw(img, lines, None, None, "Paso 1/6: tracción")
+            dark = (img[:600].max(axis=2) < 150)
+            ys, xs = np.nonzero(dark)
+            area[comp] = (ys.max() + 1) * (xs.max() + 1)
+        self.assertLess(area[True], 0.6 * area[False])
+        if HUD().font is not None:
+            h = HUD(); h.compact = True
+            h.draw(np.zeros((1440, 2560, 3), np.uint8), lines, None, None, "x")
+            self.assertEqual(h._lay[0][6], 26)          # letra del compacto escalada: 13 px a 720p, 26 a 1440p
+
+    def test_salida_gpu_reutiliza_la_capa_del_hud(self):
+        """HUD lento en la LOQ: la capa RGBA (dos lienzos de pantalla completa + array_equal) se rehacia en CADA
+        frame. Ahora solo cuando cambia el contenido: con panel g abierto y sin cambios, una capa por segundo."""
+        from unittest import mock
+        from endotrainer.sim3d.window_gl import PresentTarget
+        sim = self.sim; sim.show_gl = True
+        sim.frame(self.raw, 1.0)
+        pt = PresentTarget(sim.renderer.ctx, 640, 360); sim.gl_out = pt
+        try:
+            with mock.patch.object(sim.tissue, "step", lambda *a, **k: None):
+                sim.frame(self.raw, 1.05)
+                n0 = getattr(sim, "hud_capas", 0)
+                for i in range(10):
+                    sim.frame(self.raw, 1.05)
+                self.assertLessEqual(getattr(sim, "hud_capas", 0) - n0, 1)
+                a = pt.read_bgr()
+                sim._gl_hud_prev = None             # forzar capa nueva: misma imagen
+                sim.frame(self.raw, 1.05)
+                b = pt.read_bgr()
+                self.assertLessEqual(int(np.abs(a.astype(int) - b).max()), 2)
+        finally:
+            sim.gl_out = None; pt.release(); sim.show_gl = False
+
+    def test_panel_g_texto_refrescado_una_vez_por_segundo(self):
+        sim = self.sim
+        a = sim.gl_panel_lines(); b = sim.gl_panel_lines()
+        self.assertIs(a[0], b[0])
+        sim._glp_c = (sim._glp_c[0] - 1.1,) + sim._glp_c[1:]
+        self.assertIsNot(sim.gl_panel_lines()[0], a[0])
