@@ -26,8 +26,9 @@ REF = {"hemicolectomia_der": ["Tronco de Henle", "A. ileocólica", "Uréter dcho
 CRANEAL_DER = {"hemicolectomia_der": ((0, -1, 0), (1, 0, 0)), "gastrectomia_distal": ((0, -1, 0), (1, 0, 0)),
                "ivor_abdominal": ((0, -1, 0), (1, 0, 0)), "colecistectomia": ((0, -1, 0), (1, 0, 0)),
                "apendicectomia": ((0, -1, 0), (1, 0, 0)), "hemicolectomia_izq": ((0, -1, 0), (1, 0, 0)),
-               "resection_anterior_baja": ((0, -1, 0), (1, 0, 0)), "vats": ((0, 1, 0), (0, 0, -1)),
-               "ivor_toracica": ((0, 1, 0), (0, 0, 1)), "pelvis": ((-1, 0, 0), (0, -1, 0))}
+               "resection_anterior_baja": ((0, -1, 0), (1, 0, 0)), "vats": ((0, 1, 0), (-1, 0, 0)),
+               "ivor_toracica": ((0, 1, 0), (1, 0, 0)), "pelvis": ((-1, 0, 0), (0, -1, 0))}
+TORAX = ("vats", "ivor_toracica")     # en el torax lateral la segunda flecha es ANTERIOR (la derecha va hacia la camara)
 
 
 def main(argv=None):
@@ -68,7 +69,7 @@ def main(argv=None):
             W, H = c["field_m"]; o = np.array([W / 2, H / 2, 0.0]); cx, cy = a.w - 130, 150
             d.ellipse([cx - 95, cy - 95, cx + 95, cy + 95], fill=(20, 20, 20))
             cr, de = CRANEAL_DER[proc]
-            for vec, lab, col in ((cr, "craneal", (255, 120, 120)), (de, "der. paciente", (120, 200, 255))):
+            for vec, lab, col in ((cr, "craneal", (255, 120, 120)), (de, "anterior" if proc in TORAX else "der. paciente", (120, 200, 255))):
                 v = pr(o + 0.015 * np.asarray(vec, float)) - pr(o); n = np.linalg.norm(v)
                 if n < 3:
                     d.text((cx - 60, cy + (30 if lab == "craneal" else 55)), f"{lab}: hacia la cámara", font=F, fill=col)
