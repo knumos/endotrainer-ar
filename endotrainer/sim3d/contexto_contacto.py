@@ -5,8 +5,9 @@ vectorizados para las puntas del frame (decenas de microsegundos). Eventos (por 
   contexto_contacto          penetracion >= umbral_contacto durante >= permanencia (no puntua: apartar es normal)
   contexto_lesion_mecanica   penetracion >= umbral de la clase (hueca 3 mm, solido/ligamento 4 mm, grasa/pared 6 mm)
   contexto_energia           energia con la punta dentro o a < thermal_spread_m de la superficie (>= permanencia).
-                             1.3.45: en viscera hueca cuenta UNA vez por episodio (la punta debe salir de la zona termica
-                             del organo y pasar cooldown_s para rearmar); en las demas clases, como antes, max. 1/s por mano
+                             1.3.45: en viscera hueca cuenta UNA vez por episodio; el episodio termina cuando la punta
+                             pasa >= cooldown_s fuera de la zona termica del organo (salidas breves = mismo episodio);
+                             en las demas clases, como antes, max. 1/s por mano
 Precedencia: si en ese instante la mano esta en invasion critica (nivel 2) o con energia cerca de una critica, el evento
 de contexto se registra como suprimido y NO puntua (nunca doble penalizacion). Zona de exclusion: la huella del campo
 hasta la superficie de la losa + margen (ahi mandan las reglas de siempre). Umbrales/pesos: PROPUESTA aprobada por
@@ -110,7 +111,7 @@ class ContactoContexto:
         self.contactos = [0] * n; self.lesiones = [0] * n; self.energia = [0] * n; self.suprimidos = 0
         self._t_in = {}; self._epi = {}; self._lesion_epi = set(); self._last = {}; self._t_en = {}; self._last_en = {}
         self._en_epi = {}                       # 1.3.45: (mano, organo hueco) -> t del aviso del episodio en curso
-        self._en_last_org = {}
+        self._en_fuera = {}                     # (mano, organo hueco) -> t en que salio de la zona termica
         self.ultimo = {}                       # mano -> (organo, penetracion_m, punta) del ultimo paso (render: hundimiento)
 
     def excluida(self, p):
@@ -118,7 +119,7 @@ class ContactoContexto:
         return x0 <= p[0] <= x1 and y0 <= p[1] <= y1 and p[2] <= z1
 
     def salir(self, hand):
-        for d in (self._t_in, self._epi, self._t_en, self._en_epi):
+        for d in (self._t_in, self._epi, self._t_en, self._en_epi, self._en_fuera):
             for k in [k for k in d if k[0] == hand]:
                 d.pop(k, None)
         self._lesion_epi = {k for k in self._lesion_epi if k[0] != hand}
@@ -158,16 +159,21 @@ class ContactoContexto:
                         self._banner(f"LESIÓN DE {nm.split(':')[0].upper()} (presión {pen[k] * 1000:.0f} mm)", now, 1.5)
             # --- energia sobre el organo (dentro o a < thermal_spread de la superficie, sostenido)
             ts = float((self.cfg.get("clear") or {}).get("thermal_spread_m", 0.003))
+            if key in self._en_epi:          # fin del episodio de energia en hueca: >= cooldown_s fuera de la zona termica
+                if d[k] < ts:
+                    self._en_fuera.pop(key, None)
+                elif now - self._en_fuera.setdefault(key, now) >= float(self.c["cooldown_s"]):
+                    self._en_epi.pop(key, None); self._en_fuera.pop(key, None)
             if cautery and d[k] < ts:
                 self._t_en.setdefault(key, now)
                 epi = cl == "hueca" and bool(self.c.get("energia_hueca_por_episodio", True))
                 listo = now - self._t_en[key] >= dwell and now - self._last_en.get(hand, -1e9) >= float(self.c["energia_cada_s"])
                 if epi:                      # una vez por episodio: no se repite mientras siga en la zona termica
-                    listo = listo and key not in self._en_epi and now - self._en_last_org.get(key, -1e9) > float(self.c["cooldown_s"])
+                    listo = listo and key not in self._en_epi
                 if listo:
                     self._last_en[hand] = now
                     if epi:
-                        self._en_epi[key] = now; self._en_last_org[key] = now
+                        self._en_epi[key] = now
                     if suprimir:
                         self.suprimidos += 1
                     else:
@@ -176,8 +182,6 @@ class ContactoContexto:
                     ev.append(self._emit("contexto_energia", now, hand, k, pen[k], suprimir))
             else:
                 self._t_en.pop(key, None)
-                if d[k] >= ts:               # salio de la zona termica del organo: termina el episodio de energia
-                    self._en_epi.pop(key, None)
         j = int(np.argmax(pen)) if len(pen) else -1
         self.ultimo[hand] = (j, float(pen[j]), p.copy()) if j >= 0 and pen[j] > 0 and self.organos[j].get("semirrigido") else None
         self.ms.append((time.perf_counter() - t0) * 1000)
