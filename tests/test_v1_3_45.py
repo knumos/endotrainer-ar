@@ -91,11 +91,18 @@ class Orientacion(unittest.TestCase):
         self.assertEqual(off["virtual_scope"]["trocar"], self.c["virtual_scope"]["trocar"])
 
     def test_otros_modos_sin_giro(self):
-        for proc in ("pelvis", "hemicolectomia_der", "apendicectomia", "gastrectomia_distal"):
-            self.assertEqual(AR.hoja_giro_deg(cfg_proc(proc)), 0.0, proc)
+        """Revision de orientacion de Anat (1.3.45): giro de la hoja por procedimiento."""
+        esperado = {"colecistectomia": 180.0, "hemicolectomia_der": 180.0, "gastrectomia_distal": 180.0, "ivor_abdominal": 180.0,
+                    "pelvis": 90.0, "apendicectomia": 0.0, "hemicolectomia_izq": 0.0, "resection_anterior_baja": 0.0,
+                    "vats": 0.0, "ivor_toracica": 0.0, "tamis": 0.0}
+        for proc, g in esperado.items():
+            self.assertEqual(AR.hoja_giro_deg(cfg_proc(proc)), g, proc)
         self.assertEqual(AR.hoja_giro_deg(self.c), 180.0)
-        with self.assertRaises(ValueError):
-            AR.hoja_giro_deg({"hoja_giro_deg": 90})
+        for g in (0, 90, 180, 270, 360, -90):
+            AR.hoja_giro_deg({"hoja_giro_deg": g})
+        for g in (45, 100.5):
+            with self.assertRaises(ValueError):
+                AR.hoja_giro_deg({"hoja_giro_deg": g})
 
     def test_imagen_sintetica_coherente_con_la_hoja(self):
         from endotrainer.sim3d import app3d
@@ -324,3 +331,103 @@ class HudCompacto(unittest.TestCase):
         self.assertIs(a[0], b[0])
         sim._glp_c = (sim._glp_c[0] - 1.1,) + sim._glp_c[1:]
         self.assertIsNot(sim.gl_panel_lines()[0], a[0])
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 4) Revision de orientacion de Anat (orientacion_1345.md, test_orientacion_propuesta.py): todos los procedimientos con la
+#    hoja canonica. Pantalla: x a la derecha, y hacia ABAJO; 'arriba(A, B)' = A por encima de B. Quiralidad: det = +1.
+EJES = {"pelvis": "I,L,A", "colecistectomia": "R,I,A", "hemicolectomia_der": "R,I,A", "apendicectomia": "R,I,A",
+        "gastrectomia_distal": "R,I,A", "ivor_abdominal": "R,I,A",
+        # 1.3.45: espejo en los datos (antes L,I,A / L,I,A / A,S,L / A,I,R: det -1, imagen especular)
+        "hemicolectomia_izq": "R,I,A", "resection_anterior_baja": "R,I,A", "vats": "P,S,L", "ivor_toracica": "A,S,R"}
+CASOS_ANAT = {
+    "colecistectomia": [("arriba", "Base del segmento 4", "Duodeno"), ("izq", "Vesícula: cuerpo", "A. hepática común")],
+    "hemicolectomia_der": [("arriba", "Tronco de Henle", "A. ileocólica"), ("izq", "Uréter dcho.", "V. mesentérica superior"),
+                           ("izq", "V. mesentérica superior", "A. mesentérica superior")],
+    "gastrectomia_distal": [("arriba", "Ganglio 1", "Páncreas"), ("der", "A. esplénica", "A. hepática común")],
+    "ivor_abdominal": [("arriba", "Pilar diafragmático derecho", "Arcada gastroepiploica"), ("der", "A. esplénica", "A. hepática común")],
+    "apendicectomia": [("arriba", "A. ilíaca común/externa der.", "Pared cecal"), ("der", "Pared cecal", "A. ileocólica")],
+    "hemicolectomia_izq": [("arriba", "A. sigmoidea", "A. cólica izquierda"), ("der", "Aorta", "Uréter izq.")],
+    "resection_anterior_baja": [("arriba", "Fascia presacra", "A. mesentérica inferior"), ("der", "Aorta", "Uréter izq."),
+                                ("der", "Nervio hipogástrico der.", "Nervio hipogástrico izq.")],
+    "vats": [("arriba", "Cayado aórtico", "Bronquio principal izq."), ("izq", "N. frénico", "N. vago izq.")],
+    "ivor_toracica": [("arriba", "Cayado de la ácigos", "Pericardio"), ("der", "Tráquea", "Aorta descendente")],
+    "pelvis": [("arriba_extremo", "A. iliaca externa", None), ("der", "A. iliaca externa", "N. obturador")],
+}
+_AX = dict(R=(1, 0, 0), L=(-1, 0, 0), A=(0, 1, 0), P=(0, -1, 0), S=(0, 0, 1), I=(0, 0, -1))
+
+
+def _mid(c, nombre):
+    for s in c.get("structures", []):
+        if s["name"].startswith(nombre):
+            return np.asarray(s["pts"], float).mean(0)
+    for n in c.get("nodes", []):
+        if n["name"].startswith(nombre):
+            return np.asarray(n["c"], float)
+    raise KeyError(nombre)
+
+
+def _end(c, nombre, i):
+    return np.asarray(next(s for s in c["structures"] if s["name"].startswith(nombre))["pts"][i], float)
+
+
+def _pant(c, p):
+    """Pantalla (x der., y abajo) con la hoja canonica: giro 0 -> (x, -y); 180 -> (-x, y); 90 -> (-y, -x); 270 -> (y, x)."""
+    x, y = p[0], p[1]
+    return {0.0: (x, -y), 180.0: (-x, y), 90.0: (-y, -x), 270.0: (y, x)}[AR.hoja_giro_deg(c)]
+
+
+class OrientacionTodos(unittest.TestCase):
+    def _check(self, c, rel, a, b):
+        if rel == "arriba_extremo":
+            return _pant(c, _end(c, a, -1))[1] < _pant(c, _end(c, a, 0))[1]
+        pa, pb = _pant(c, _mid(c, a)), _pant(c, _mid(c, b))
+        return {"arriba": pa[1] < pb[1], "izq": pa[0] < pb[0], "der": pa[0] > pb[0]}[rel]
+
+    def _quiralidad(self, c, ejes):
+        B = np.stack([np.array(_AX[k], float) for k in ejes.split(",")], 1)
+        o = np.array(_pant(c, np.zeros(3))); sx = np.array(_pant(c, np.array([1.0, 0, 0]))) - o
+        sy = np.array(_pant(c, np.array([0, 1.0, 0]))) - o
+        S = np.array([[sx[0], sy[0], 0], [-sx[1], -sy[1], 0], [0, 0, 1.0]])
+        return round(float(np.linalg.det(B) * np.linalg.det(S)))
+
+    def test_diez_procedimientos(self):
+        ok = 0
+        for proc, casos in CASOS_ANAT.items():
+            c = cfg_proc(proc)
+            with self.subTest(proc=proc):
+                for k in casos:
+                    self.assertTrue(self._check(c, *k), (proc, k))
+                self.assertEqual(self._quiralidad(c, EJES[proc]), 1, proc)
+                ok += 1
+        self.assertEqual(ok, 10)
+
+    def test_espejo_en_los_datos_documentado(self):
+        for proc in ("hemicolectomia_izq", "resection_anterior_baja", "vats", "ivor_toracica"):
+            c = cfg_proc(proc)
+            self.assertIn("espejo", c["_orientacion_1345"].lower()); self.assertIn("1.3.45", c["_mapa"])
+        self.assertIn("DERECHA a IZQUIERDA del paciente en litotomía", cfg_proc("tamis")["_mapa"])
+
+    def test_optica_virtual_coherente_con_la_hoja(self):
+        """Sin hoja (optica virtual) se ve igual que con la hoja canonica: craneal y derecha del paciente donde manda el giro."""
+        for proc in ("colecistectomia", "hemicolectomia_der", "gastrectomia_distal", "ivor_abdominal", "pelvis",
+                     "hemicolectomia_izq", "resection_anterior_baja", "apendicectomia"):
+            c = cfg_proc(proc); W, H = c["field_m"]
+            R, t = AR.VirtualScope(c).pose(); K, _ = AR.intrinsics(W_IMG, H_IMG)
+            o = np.array([W / 2, H / 2, 0.005])
+            for e in (np.array([0.01, 0, 0]), np.array([0, 0.01, 0])):
+                q = proyecta(K, R, t, [o, o + e]); dv = q[1] - q[0]
+                ds = np.array(_pant(c, o + e)) - np.array(_pant(c, o))
+                cosang = float(dv @ ds / np.linalg.norm(dv) / np.linalg.norm(ds))
+                self.assertGreater(cosang, 0.7, (proc, e, dv, ds))
+
+    def test_pelvis_giro_90_con_el_registrador_real(self):
+        """Hoja canonica impresa + cv2.aruco/solvePnP con hoja_giro_deg 90: lo caudal de la iliaca externa ARRIBA."""
+        c = cfg_proc("pelvis")
+        img, K = imagen_hoja(c)
+        reg, R, t = pose_desde_hoja(c, img, K)
+        a = next(s for s in c["structures"] if s["name"].startswith("A. iliaca externa"))
+        q = proyecta(K, R, t, [a["pts"][0], a["pts"][-1]])
+        self.assertLess(q[1][1], q[0][1] - 50)
+        self.assertLess(abs(reg.rotation_deg), 5.0)
+        self.assertFalse(getattr(reg, "warning", None))

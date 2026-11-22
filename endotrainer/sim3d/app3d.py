@@ -1766,10 +1766,12 @@ def synthetic_box_frame(sim, R, tv, w, h, sheet_img=None):
         return img
     c = sim.c; dpm = sheet_img.shape[1] / 0.297
     W, H = c["field_m"]
-    # pixel de la hoja (u,v) -> mundo (x,y): x = u/dpm - (0.1485 - W/2), y = (0.105 + H/2) - v/dpm
-    A = np.array([[1 / dpm, 0, -(0.1485 - W / 2)], [0, -1 / dpm, 0.105 + H / 2], [0, 0, 1]])
-    if hoja_giro_deg(c) == 180.0:                  # 1.3.45: hoja girada media vuelta respecto al campo (ar.girar_campo)
-        A = np.array([[-1.0, 0, W], [0, -1.0, H], [0, 0, 1]]) @ A
+    # pixel de la hoja (u,v) -> hoja centrada (u/dpm - 0.1485, 0.105 - v/dpm) -> mundo: centro del campo + giro de la
+    # hoja (1.3.45, ar.girar_campo; con giro 0: x = u/dpm - (0.1485 - W/2), y = (0.105 + H/2) - v/dpm)
+    from .ar import giro_hoja_a_campo
+    S = np.array([[1 / dpm, 0, -0.1485], [0, -1 / dpm, 0.105], [0, 0, 1]])
+    Rg = np.eye(3); Rg[:2, :2] = giro_hoja_a_campo(hoja_giro_deg(c)); Rg[:2, 2] = (W / 2, H / 2)
+    A = Rg @ S
     Hw = sim.K @ np.column_stack([R[:, 0], R[:, 1], tv])
     M = Hw @ A
     sheet = cv2.cvtColor(sheet_img, cv2.COLOR_GRAY2BGR)
