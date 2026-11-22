@@ -1288,6 +1288,9 @@ class Sim3D:
         for w_ in getattr(self, "color_live_warn", {}).values():
             if w_:
                 lines.append("AVISO: " + w_)
+        _cam_av = getattr(getattr(self, "cam", None), "aviso_formato", None)
+        if isinstance(_cam_av, str) and _cam_av:   # 1.3.44: la camara siguio lenta tras los reintentos de formato
+            lines.append("AVISO: " + _cam_av)
         if self.c.get("aviso_hud"):                # aviso fijo sin malla 3D (TAMIS: pared anterior fuera del campo, R11.4)
             lines.append(self.c["aviso_hud"])
         if not self.mouse.get("enabled", True):

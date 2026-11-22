@@ -20,6 +20,8 @@ camera:
   # auto_wb: 0
   # wb_temperature: 4600
   # open_params: true   # pide FOURCC/tamano/fps al abrir (OpenCV >= 4.6; algunos drivers lo necesitan para MJPG)
+  # verificar_formato: true   # 1.3.44: tras abrir verifica el FOURCC real y los FPS de ~1 s; si fallan, reintenta
+  # reintentos_formato: 3     #          con otras secuencias (params, FOURCC antes/despues del tamano, reabrir)
 # 1.3.43: salida de video del simulador 3D. opencv (defecto) | glfw (ventana OpenGL nativa, render y HUD en GPU;
 # requiere `pip install glfw`; sin el paquete vuelve a OpenCV). La opcion --display de main3d.py manda sobre esto.
 display:
