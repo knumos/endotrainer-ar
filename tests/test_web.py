@@ -19,13 +19,35 @@ def embedded_data():
     return json.loads(m.group(1).replace("<\\/", "</"))
 
 
+WEB_CONGELADA = ("version web CONGELADA desde 1.3.43 (decision de Oswaldo): web/index.html no se regenera; "
+                 "solo difiere por la version del escritorio")
+
+
+def _only_version_differs():
+    """1.3.43: True si el JSON embebido es el compartido salvo la clave version (cambio solo del escritorio)."""
+    emb, sh = dict(embedded_data()), dict(shared.data())
+    return emb.get("version") != sh.get("version") and {k: v for k, v in emb.items() if k != "version"} == \
+        {k: v for k, v in sh.items() if k != "version"}
+
+
 class TestWebBuild(unittest.TestCase):
     def test_build_not_stale(self):
         self.assertTrue(os.path.exists(build_web.OUT), "falta web/index.html: python tools/build_web.py")
-        self.assertEqual(open(build_web.OUT, encoding="utf-8").read(), build_web.build(),
+        html = open(build_web.OUT, encoding="utf-8").read()
+        if html != build_web.build() and _only_version_differs():
+            from unittest.mock import patch
+            data = dict(shared.data(), version=embedded_data()["version"])
+            read = build_web.read
+            with patch.object(build_web, "read", side_effect=lambda p: json.dumps(data, ensure_ascii=False, indent=1) if p == build_web.DATA else read(p)):
+                same = html == build_web.build()
+            if same:
+                self.skipTest(WEB_CONGELADA)
+        self.assertEqual(html, build_web.build(),
                          "web/index.html desactualizado (fuentes o shared JSON cambiaron): python tools/build_web.py")
 
     def test_embedded_json_equals_shared(self):
+        if _only_version_differs():
+            self.skipTest(WEB_CONGELADA)
         self.assertEqual(embedded_data(), shared.data())
 
     def test_version_is_literal_html_text(self):
