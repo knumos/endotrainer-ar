@@ -59,7 +59,8 @@ def main(argv=None):
     base = proc_cfg("colecistectomia")
     shot("off", False)
     shot("on", True)
-    shot("on_optica_global", True, scope=base["virtual_scope"])
+    from endotrainer import shared
+    shot("on_optica_global", True, scope=shared.data()["sim3d_gpu"]["virtual_scope"])   # 1.3.45: optica global (craneal) de sim3d_gpu
     # halo: punta derecha a ~1 mm del coledoco (critica) durante 10 pasos
     ch = [s for s in base["structures"] if s["name"].startswith("Conducto hepático común")][0]
     p = np.asarray(ch["pts"][1], float) + np.array([0.0, 0.0, ch["radius"] + 0.001])

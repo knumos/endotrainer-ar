@@ -8,7 +8,7 @@ from collections import deque
 
 from endotrainer import shared, __version__
 from . import backend
-from .ar import ArucoRegistrar, CollarTracker, VirtualScope, intrinsics, pixel_ray, display_to_source, sheet_object_points
+from .ar import ArucoRegistrar, CollarTracker, VirtualScope, intrinsics, pixel_ray, display_to_source, sheet_object_points, hoja_giro_deg
 
 WINDOW = "Endotrainer 3D (GPU)"
 OPEN, CLOSED = "ABIERTA", "CERRADA"
@@ -1630,6 +1630,8 @@ def synthetic_box_frame(sim, R, tv, w, h, sheet_img=None):
     W, H = c["field_m"]
     # pixel de la hoja (u,v) -> mundo (x,y): x = u/dpm - (0.1485 - W/2), y = (0.105 + H/2) - v/dpm
     A = np.array([[1 / dpm, 0, -(0.1485 - W / 2)], [0, -1 / dpm, 0.105 + H / 2], [0, 0, 1]])
+    if hoja_giro_deg(c) == 180.0:                  # 1.3.45: hoja girada media vuelta respecto al campo (ar.girar_campo)
+        A = np.array([[-1.0, 0, W], [0, -1.0, H], [0, 0, 1]]) @ A
     Hw = sim.K @ np.column_stack([R[:, 0], R[:, 1], tv])
     M = Hw @ A
     sheet = cv2.cvtColor(sheet_img, cv2.COLOR_GRAY2BGR)

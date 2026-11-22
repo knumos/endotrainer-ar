@@ -64,7 +64,7 @@ class Datos(unittest.TestCase):
         on = CX.aplicar(c, "colecistectomia")
         self.assertEqual(json.dumps(c, sort_keys=True, default=str), antes)
         self.assertTrue(on["contexto_activo"]); self.assertNotIn("contexto_activo", c)
-        self.assertNotEqual(on["virtual_scope"]["trocar"], c["virtual_scope"]["trocar"])
+        self.assertEqual(on["virtual_scope"]["trocar"], c["virtual_scope"]["trocar"])    # 1.3.45: la misma optica umbilical
         self.assertEqual(on["colors"]["grasa"], c["colors"]["grasa"])          # la grasa del campo no cambia de color
         self.assertNotEqual(on["colors"]["biliar"], c["colors"]["biliar"])     # criticas en color realista
 

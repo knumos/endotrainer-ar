@@ -5659,6 +5659,36 @@
     "title": "Colecistectomía laparoscópica · visión crítica de seguridad (CVS) antes de ligar cístico y arteria (APROXIMADO)",
     "engine": "tissue",
     "side": "abdomen superior derecho",
+    "hoja_giro_deg": 180,
+    "_hoja_giro_deg": "1.3.45 (bug real de Oswaldo, LOQ 22 nov 2026): con la hoja ArUco canonica (ID 0 arriba-izq.) el campo salia con lo caudal (duodeno, colon) ARRIBA y el higado ABAJO, porque la hoja pone +y del mundo arriba en la imagen y este modo usa y = craneal -> caudal visto desde el ombligo. Con 180 la hoja se gira media vuelta respecto al campo: higado/craneal arriba y lateral (vesicula, derecha del paciente) a la izquierda, como en quirofano. Afecta al campo deformable Y al contexto (misma pose).",
+    "virtual_scope": {
+     "trocar": [
+      0.05,
+      0.16,
+      0.15
+     ],
+     "aim": [
+      0.05,
+      0.12,
+      -0.02
+     ],
+     "optic_deg": 30,
+     "phi_deg": 0,
+     "roll_deg": 0,
+     "trocars_tools": {
+      "izquierda": [
+       0.1,
+       -0.06,
+       0.11
+      ],
+      "derecha": [
+       0.0,
+       -0.06,
+       0.11
+      ]
+     },
+     "_nota": "1.3.45: optica virtual umbilical (caudal) mirando a craneal, coherente con hoja_giro_deg 180 (la vista sin hoja y con la hoja canonica coinciden). Trocares de trabajo craneales: mano izquierda por el subcostal lateral (entra por la izquierda de la pantalla), derecha por el epigastrio (medial, entra por la derecha). APROXIMADO."
+    },
     "nivel": 1,
     "track": "básicos benignos",
     "fat_thickness_m": 0.022,

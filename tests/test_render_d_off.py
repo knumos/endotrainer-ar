@@ -25,9 +25,11 @@ FS_MESH_SOMBRA_1329 = "634b93b650f01da9e6afb24ad46e13876437c80d200b46b20343bd71c
 # 1.3.45: colecistectomia actualizada A PROPOSITO (aprobado por Oswaldo): el duodeno critico del nucleo se recorta a
 # x 0,032-0,059 (r 6 mm) por la revision anatomica de Anat. Con el duodeno de 1.3.44 la imagen da exactamente el hash
 # anterior (eb528815...), asi que el cambio se debe solo a ese recorte. Pelvis sin cambios.
+# 1.3.45 (2.a vez, bug de orientacion de la LOQ): la colecistectomia usa ahora la optica virtual umbilical (trocar caudal,
+# higado arriba) coherente con hoja_giro_deg 180, asi que la escena del golden se ve desde el otro lado (aeca1ed1 -> 49811708).
 GOLDEN_GL = ("llvmpipe (LLVM 19.1.7, 256 bits)", "Mesa 25.0.7")
 GOLDEN_1329 = {"pelvis": "f9310e05a7787ad994b92ed92c52a978ca1664572a78e649bfb34314f28bbb64",
-               "colecistectomia": "aeca1ed1d00efa0251c3a4e861de6299d6c5880836edaf47c5632159c7a22265"}
+               "colecistectomia": "498117080c5fc62081a163f112cf5c6dbbba9f2f02aa67e00d4653fc85fdd60d"}
 
 # anclas de inyeccion de FS_MESH (diseno D §2.3): si alguien edita FS_MESH, falla aqui y no en silencio
 ANCLAS = ["if (dot(n, V) < 0.0) n = -n;", "base = mix(base, vec3(0.42, 0.02, 0.03), clamp(vb, 0.0, 1.0));",

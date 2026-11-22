@@ -13,15 +13,37 @@ def intrinsics(w, h, hfov_deg=70.0, calib=None):
     return np.array([[f, 0, w / 2], [0, f, h / 2], [0, 0, 1.0]]), np.zeros(5)
 
 
+def hoja_giro_deg(cfg):
+    """1.3.45: giro (grados, 0 o 180) del campo respecto a la hoja ArUco. Con 0 (por defecto, todos los modos hasta 1.3.44)
+    el borde de la hoja de los ID 0-1 (arriba en la imagen) es +y del mundo. Los modos vistos desde la optica umbilical
+    con y = craneal -> caudal (colecistectomia) necesitan 180: asi lo craneal (y pequena) queda ARRIBA y lo lateral
+    (x grande, derecha del paciente) a la IZQUIERDA de la pantalla, como en quirofano, con la hoja canonica
+    (ID 0 arriba-izq.)."""
+    g = float(cfg.get("hoja_giro_deg", 0) or 0) % 360.0
+    if g not in (0.0, 180.0):
+        raise ValueError(f"hoja_giro_deg debe ser 0 o 180 (es {g})")
+    return g
+
+
+def girar_campo(P, cfg):
+    """Aplica el giro de la hoja (180 grados alrededor del centro del campo, eje z) a puntos (..., 3) del mundo."""
+    P = np.array(P, float)
+    if hoja_giro_deg(cfg) == 180.0:
+        W, H = cfg["field_m"]
+        P[..., 0] = W - P[..., 0]; P[..., 1] = H - P[..., 1]
+    return P
+
+
 def sheet_object_points(cfg):
-    """{id: (4,3) esquinas TL,TR,BR,BL en coordenadas del mundo (m)}"""
+    """{id: (4,3) esquinas TL,TR,BR,BL en coordenadas del mundo (m)}. 1.3.45: con hoja_giro_deg 180 toda la hoja
+    (centros y esquinas) se gira media vuelta alrededor del centro del campo."""
     a = cfg["aruco"]; sx, sy = np.asarray(a["sheet_mm"]) / 1000.0; m = a["marker_mm"] / 1000.0
     W, H = cfg["field_m"]; ox, oy = W / 2, H / 2
     centers = {a["ids"][0]: (-sx / 2, sy / 2), a["ids"][1]: (sx / 2, sy / 2), a["ids"][2]: (sx / 2, -sy / 2), a["ids"][3]: (-sx / 2, -sy / 2)}
     out = {}
     for i, (cx, cy) in centers.items():
         c = np.array([cx + ox, cy + oy, 0.0])
-        out[i] = np.array([c + (-m / 2, m / 2, 0), c + (m / 2, m / 2, 0), c + (m / 2, -m / 2, 0), c + (-m / 2, -m / 2, 0)])
+        out[i] = girar_campo(np.array([c + (-m / 2, m / 2, 0), c + (m / 2, m / 2, 0), c + (m / 2, -m / 2, 0), c + (-m / 2, -m / 2, 0)]), cfg)
     return out
 
 
@@ -34,10 +56,12 @@ ROTATION_WARN_DEG = 45.0
 MIN_MARKERS = 3     # el eje x del campo (trocar izq. -> der.) debe verse de izquierda a derecha en la imagen
 
 
-def sheet_rotation_deg(rvec, tvec, K, centre):
-    """Angulo (grados, -180..180) con el que se ve en la imagen el eje +x del campo en su centro. 0 = hoja bien orientada
-    (ID 0 arriba-izq. ... 3 abajo-izq. vistos desde la camara del cirujano); +-180 = hoja girada media vuelta."""
-    pts = np.array([centre, centre + (0.02, 0.0, 0.0)], np.float64)
+def sheet_rotation_deg(rvec, tvec, K, centre, giro_deg=0.0):
+    """Angulo (grados, -180..180) con el que se ve en la imagen el eje +x DE LA HOJA (ID 3 -> ID 2) en su centro.
+    0 = hoja bien orientada (ID 0 arriba-izq. ... 3 abajo-izq. vistos desde la camara del cirujano); +-180 = hoja girada
+    media vuelta. 1.3.45: con hoja_giro_deg 180 el +x de la hoja es el -x del campo."""
+    ex = (-0.02, 0.0, 0.0) if float(giro_deg) % 360.0 == 180.0 else (0.02, 0.0, 0.0)
+    pts = np.array([centre, centre + ex], np.float64)
     pr, _ = cv2.projectPoints(pts, rvec, tvec, K, None)
     d = pr.reshape(-1, 2)[1] - pr.reshape(-1, 2)[0]
     return float(math.degrees(math.atan2(-d[1], d[0])))
@@ -58,7 +82,7 @@ class ArucoRegistrar:
         self.held = False; self.held_frames = 0      # frames con 1..min_markers-1 marcadores (pose anterior conservada)
         self.full_res = False       # True si el collar (marcadores de 3 mm) necesita la deteccion a resolucion completa
         self.detect_min_w = int(a.get("detect_half_from_px", DETECT_HALF_FROM_PX))
-        W, H = cfg["field_m"]; self._centre = np.array([W / 2, H / 2, 0.0])
+        W, H = cfg["field_m"]; self._centre = np.array([W / 2, H / 2, 0.0]); self.giro = hoja_giro_deg(cfg)
         self.rvec = self.tvec = None; self.lost = 999; self.n_seen = 0; self.reproj = None
         self.warning = None; self.rotation_deg = None; self.rejected = 0; self.accepted = 0; self.last_rejected_reproj = None
 
@@ -109,7 +133,7 @@ class ArucoRegistrar:
                         self.lost += 1
                         return self.rvec is not None
                     self.reproj = rep; self.accepted += 1
-                    self.rotation_deg = sheet_rotation_deg(r, t, self.K, self._centre)
+                    self.rotation_deg = sheet_rotation_deg(r, t, self.K, self._centre, self.giro)
                     self.warning = (None if abs(self.rotation_deg) <= ROTATION_WARN_DEG else
                                     f"Hoja ArUco girada ~{abs(round(self.rotation_deg / 90.0)) * 90:.0f}°: ID 0 arriba-izq., 1 arriba-der., 2 abajo-der., 3 abajo-izq. (vista de la cámara)")
                     if self.rvec is None or self.lost > self.hold:
