@@ -1,0 +1,102 @@
+{
+ "_nota": "1.3.44: datos SOLO de escritorio del contexto anatomico 3D (plan_cavidad_colecisto.md rev. 2, aprobado por Oswaldo el 22 nov 2026). Archivo aparte de endotrainer_data.json para no tocar la version web CONGELADA. Geometria, umbrales y pesos APROXIMADOS (docentes, no validados clinicamente). Ejes del campo: x medial->lateral, y craneal->caudal, z hacia la optica (m).",
+ "caja": {
+  "modelo": "Medclimber T3306 (Amazon MX ASIN B0DG8C3153)",
+  "exterior_cm": [32, 26, 37],
+  "pared_cm": 0.5,
+  "_fuente": "Ficha del fabricante en Amazon MX (imagen 'Diseño plegable'): armada 32 x 26 x 37 cm, plegada 32 x 26 x 5 cm. Son medidas EXTERIORES; no hay medida interior publicada: la huella util = exterior - 2 x pared_cm es PROVISIONAL. Se asume el lado de 32 cm paralelo al eje x del campo (lado largo de la hoja ArUco).",
+  "optica": {"modelo": "endoscopio USB 1080p (1920x1080), 30 grados, enfoque manual, 8 LED", "diametro_mm": 10, "largo_mm": 200},
+  "pinzas": {"modelos": ["Maryland curva", "grasper fenestrado recto", "tijera curva", "portaagujas"], "diametro_mm": 5, "largo_mm": 330}
+ },
+ "contexto_cfg": {
+  "activo": "off",
+  "_activo": "OFF por defecto en la 1.3.44: --contexto on (main3d.py) o 'contexto: on' en config.yaml. Apagado = imagen y puntaje identicos a v1.3.43.",
+  "halo": true,
+  "_halo": "Aspecto realista: las criticas ya no se distinguen por color; halo temporal (amarillo nivel 1, rojo nivel 2) solo mientras la punta esta cerca. config.yaml contexto_halo: false lo apaga.",
+  "atenuacion_m": [0.11, 0.17],
+  "hundimiento": {"radio_m": 0.012, "max_m": 0.004},
+  "detalle_por_preset": {"test": 0, "baja": 0, "media": 1, "alta": 2, "ultra": 2},
+  "contacto": {
+   "umbral_contacto_m": 0.001,
+   "permanencia_s": 0.15,
+   "radio_punta_m": 0.0012,
+   "cooldown_s": 1.5,
+   "energia_cada_s": 1.0,
+   "exclusion_margen_m": 0.003,
+   "umbrales_lesion_m": {"hueca": 0.003, "solido": 0.004, "ligamento": 0.004, "grasa": 0.006, "pared": 0.006},
+   "penalizaciones": {
+    "lesion": {"hueca": 6, "solido": 3, "ligamento": 1, "grasa": 0, "pared": 2},
+    "energia": {"hueca": 12, "solido": 5, "ligamento": 2, "grasa": 3, "pared": 3}
+   },
+   "energia_hueca_por_episodio": true,
+   "_penalizaciones": "1.3.45 (revision de Anat, aprobada por Oswaldo el 22 nov 2026): higado/capsula -3 mecanica y -5 energia; ligamento -1/-2; epiplon 0/-3; pared -2/-3; hueca -6/-12, la energia en hueca UNA vez por episodio (antes cada 1 s). El contacto suave no puntua. Se suman a la penalizacion de seguridad solo si el informe trae la clave contexto. APROXIMADOS (docentes, no validados)."
+  },
+  "materiales": {
+   "higado": {"color": [0.42, 0.12, 0.09]},
+   "serosa": {"color": [0.84, 0.52, 0.46]},
+   "colon": {"color": [0.80, 0.55, 0.45]},
+   "epiplon": {"color": [0.90, 0.72, 0.36]},
+   "peritoneo": {"color": [0.80, 0.55, 0.50]},
+   "ligamento": {"color": [0.86, 0.74, 0.60]},
+   "vesicula": {"color": [0.34, 0.46, 0.40]}
+  }
+ },
+ "procedures": {
+  "colecistectomia": {
+   "colors_realista": {
+    "biliar": [0.70, 0.66, 0.42],
+    "vesicula": [0.34, 0.46, 0.40],
+    "referencia": [0.34, 0.11, 0.08],
+    "intestino": [0.84, 0.52, 0.46],
+    "nogo": [0.42, 0.12, 0.09],
+    "arteria": [0.88, 0.64, 0.60],
+    "vena": [0.40, 0.25, 0.40],
+    "ganglio": [0.78, 0.55, 0.42]
+   },
+   "virtual_scope_contexto": {"trocar": [0.05, 0.16, 0.15], "aim": [0.05, 0.12, -0.02], "optic_deg": 30, "phi_deg": 0, "roll_deg": 0,
+    "_nota": "Optica umbilical (caudal, dentro de la huella de la caja) mirando a craneal; los trocares de trabajo siguen craneales (epigastrio / subcostal) como en quirofano. El campo queda a <= 20 grados del eje, igual que con la optica global. Solo con el contexto encendido."},
+   "contexts_intended": [
+    ["Duodeno D1-D2 (contexto)", "Duodeno (no-go térmico)"],
+    ["Fondo vesicular sobre el hígado (pieza)", "Vesícula: cuerpo y fondo (pieza, tracción a craneal)"],
+    ["Hígado: lóbulo derecho lateral", "Placa cística / lecho hepático (no-go: sangra si se profundiza)"],
+    ["Hígado: cara inferior S4b/S5 y borde libre", "Placa cística / lecho hepático (no-go: sangra si se profundiza)"],
+    ["Hígado: cara inferior S4b/S5 y borde libre", "Base del segmento 4 (referencia R4U)"],
+    ["Hígado: cara inferior S4b/S5 y borde libre", "Conducto hepático derecho (no-go)"],
+    ["Hígado: proceso caudado y S6 (surco de Rouvière)", "Surco de Rouvière (referencia R4U)"]
+   ],
+   "contexto": [
+    {"nombre": "Hígado: cara inferior S4b/S5 y borde libre", "clase": "solido", "material": "higado", "semirrigido": true,
+     "primitivas": [{"tipo": "elipsoide", "c": [0.071, -0.04, 0.0], "r": [0.079, 0.044, 0.034], "corte": {"n": [0, 0, -1], "d": 0.002}}]},
+    {"nombre": "Hígado: lóbulo derecho lateral", "clase": "solido", "material": "higado", "semirrigido": true,
+     "primitivas": [{"tipo": "elipsoide", "c": [0.155, 0.0, -0.004], "r": [0.045, 0.06, 0.028], "corte": {"n": [0, 0, -1], "d": 0.002}}]},
+    {"nombre": "Hígado: proceso caudado y S6 (surco de Rouvière)", "clase": "solido", "material": "higado", "semirrigido": true,
+     "primitivas": [{"tipo": "elipsoide", "c": [0.12, 0.048, -0.004], "r": [0.03, 0.025, 0.01], "corte": {"n": [0, 0, -1], "d": 0.002}}]},
+    {"nombre": "Hígado: lóbulo izquierdo (S2/S3)", "clase": "solido", "material": "higado", "semirrigido": true,
+     "primitivas": [{"tipo": "elipsoide", "c": [-0.058, -0.035, 0.0], "r": [0.045, 0.045, 0.022], "corte": {"n": [0, 0, -1], "d": 0.002}}]},
+    {"nombre": "Ligamento redondo (borde libre del falciforme)", "clase": "ligamento", "material": "ligamento",
+     "primitivas": [{"tipo": "capsulas", "pts": [[-0.01, -0.004, 0.02], [-0.008, 0.008, 0.036], [-0.006, 0.018, 0.052]], "r": [0.0045, 0.005, 0.0055]}]},
+    {"nombre": "Ligamento falciforme", "clase": "ligamento", "material": "peritoneo",
+     "primitivas": [{"tipo": "lamina", "o": [-0.01, -0.004, 0.02], "u": [0.004, 0.022, 0.032], "v": [0.0, -0.055, 0.02], "e": 0.0012}]},
+    {"nombre": "Fondo vesicular sobre el hígado (pieza)", "clase": "pieza", "material": "vesicula",
+     "primitivas": [{"tipo": "capsulas", "pts": [[0.0995, 0.0085, 0.0175], [0.112, 0.0, 0.0215], [0.124, -0.009, 0.025]], "r": [0.008, 0.0095, 0.0105]}]},
+    {"nombre": "Duodeno D1-D2 (contexto)", "clase": "hueca", "material": "serosa",
+     "primitivas": [{"tipo": "capsulas", "pts": [[0.032, 0.066, 0.0163], [0.016, 0.073, 0.018], [0.002, 0.08, 0.0185]], "r": [0.006, 0.0075, 0.0085]},
+                    {"tipo": "capsulas", "pts": [[0.059, 0.07, 0.017], [0.062, 0.084, 0.0155], [0.064, 0.096, 0.0145], [0.065, 0.106, 0.0135]], "r": [0.006, 0.008, 0.009, 0.0095]}]},
+    {"nombre": "Estómago: antro y píloro", "clase": "hueca", "material": "serosa",
+     "primitivas": [{"tipo": "capsulas", "pts": [[0.002, 0.08, 0.0185], [-0.004, 0.0805, 0.019], [-0.012, 0.08, 0.021], [-0.04, 0.072, 0.022], [-0.072, 0.048, 0.024]],
+                     "r": [0.0085, 0.0075, 0.012, 0.019, 0.022]}]},
+    {"nombre": "Colon transverso y flexura hepática", "clase": "hueca", "material": "colon",
+     "primitivas": [{"tipo": "capsulas", "pts": [[0.17, 0.138, 0.016], [0.165, 0.12, 0.017], [0.15, 0.092, 0.018], [0.12, 0.108, 0.018], [0.07, 0.132, 0.017], [-0.03, 0.14, 0.015]],
+                     "r": [0.018, 0.019, 0.019, 0.019, 0.018, 0.017], "haustras": {"amp": 0.0012, "paso": 0.022}}]},
+    {"nombre": "Epiplón mayor", "clase": "grasa", "material": "epiplon",
+     "primitivas": [{"tipo": "placa", "x0": -0.1, "x1": 0.12, "y0": 0.124, "y1": 0.158, "z0": 0.03, "amp": 0.003}]},
+    {"nombre": "Epiplón menor (pars flaccida)", "clase": "grasa", "material": "epiplon", "opcional": true,
+     "primitivas": [{"tipo": "placa", "x0": -0.045, "x1": -0.006, "y0": 0.008, "y1": 0.055, "z0": 0.004, "amp": 0.0015}]},
+    {"nombre": "Peritoneo parietal posterior (suelo)", "clase": "pared", "material": "peritoneo",
+     "primitivas": [{"tipo": "placa", "x0": -0.1, "x1": 0.2, "y0": -0.085, "y1": 0.158, "z0": -0.002, "amp": 0.0015}]},
+    {"nombre": "Vena cava inferior (referencia)", "clase": "hueca", "material": "peritoneo", "visible": false,
+     "primitivas": [{"tipo": "capsulas", "pts": [[0.03, 0.09, -0.008], [0.028, -0.04, -0.008]], "r": [0.011, 0.011]}]}
+   ]
+  }
+ }
+}

@@ -17,6 +17,16 @@ COLUMNS = ["fecha", "procedimiento", "duracion_s", "puntuacion", "seguridad", "p
 LEVEL_COLUMNS = COLUMNS[COLUMNS.index("nivel"):]
 
 
+def fmt_tiempo(seg):
+    """1.3.45: cronometro de sesion: mm:ss, h:mm:ss a partir de una hora (segundos truncados, como un reloj)."""
+    try:
+        t = max(0, int(float(seg or 0)))
+    except (TypeError, ValueError):
+        t = 0
+    h, r = divmod(t, 3600); m, x = divmod(r, 60)
+    return f"{h}:{m:02d}:{x:02d}" if h else f"{m:02d}:{x:02d}"
+
+
 def summarize(rep, history=None):
     """rep = Sim3D.report(). Devuelve dict con COLUMNS + 'consejos' (lista) + 'lineas' (texto de la pantalla final).
     history: filas previas de progreso.csv (niveles.read_history) para la regla de N sesiones seguidas del
@@ -38,7 +48,7 @@ def summarize(rep, history=None):
         s.update(alertas_criticas=inv, energia_cerca_critica=th, desgarros=tears, desgarros_junto_critica=tc,
                  sangrados_sin_coagular=sb, grasa_retirada_pct=d.get("grasa_retirada_pct", 0),
                  ganglios_expuestos=len(d.get("ganglios_expuestos", {})))
-        pen += 12 * inv + 6 * th + 8 * tc + 2 * max(0, tears - tc) + 5 * sb
+        pen += 12 * inv + energia_critica_penalizacion(d, cfg) + 8 * tc + 2 * max(0, tears - tc) + 5 * sb
         ncvs, nkeep = d.get("ligaduras_antes_de_cvs", 0), d.get("grasa_preservar_avisos", 0)    # G5 / G7 (solo modos que los tienen)
         pen += float((cfg.get("cvs_gate") or {}).get("penalty", 10)) * ncvs + float(cfg.get("keep_fat_penalty", 5)) * nkeep
         expo = list((d.get("exposicion_ganglios") or {}).values())
@@ -91,6 +101,10 @@ def summarize(rep, history=None):
             tips.append("Desgarro junto a estructura crítica: tracción más suave y contratracción con la otra mano.")
         if sb:
             tips.append(f"{sb} sangrado(s) sin coagular: coagula (pedal) antes de seguir.")
+        cx_ = d.get("contexto")
+        if cx_:                                # 1.3.44: contexto anatomico encendido (si no, ni la clave existe)
+            pctx, s["contexto_linea"], ctips = contexto_penalizacion(cx_)
+            pen += pctx; tips.extend(ctips)
     else:
         per = d.get("por_punto", []); n, plan = d.get("puntos", 0), max(1, d.get("plan", 1))
         trans = sum(p["transmural"] for p in per); kn = d.get("nudo") or {}
@@ -126,8 +140,42 @@ def summarize(rep, history=None):
         tips.append("Sin errores relevantes: repite buscando menor tiempo." if prog >= 80 else "Sesión segura: sigue avanzando en la tarea.")
     s["consejos"] = tips
     s["_titulo"] = rep.get("titulo") or proc
+    s["tiempo"] = fmt_tiempo(s["duracion_s"])     # 1.3.45: mismo valor que duracion_s (tarjeta y HUD)
     s["lineas"] = _lines(s, rep)
     return s
+
+
+def energia_critica_penalizacion(d, cfg):
+    """6 por aviso de energia cerca de una critica; 1.3.45: peso por tipo de critica si el procedimiento trae
+    energia_cerca_critica_pesos (colecistectomia: intestino 12, coherente con la energia sobre viscera hueca)."""
+    th = d.get("energia_cerca_critica", 0); pesos = cfg.get("energia_cerca_critica_pesos") or {}
+    por = d.get("energia_cerca_critica_por_tipo") or {}
+    if not pesos or not por:
+        return 6 * th
+    extra = sum((float(pesos.get(k, 6)) - 6) * n for k, n in por.items())
+    return 6 * th + extra
+
+
+def contexto_penalizacion(cx):
+    """1.3.44: penalizacion por los organos de contexto (pesos de shared/sim3d_contexto.json, aprobados el 22 nov 2026).
+    Devuelve (puntos, linea del resumen, consejos). El contacto suave no puntua; los suprimidos (manda la regla de las
+    criticas) tampoco."""
+    from .contexto import datos
+    from .contexto_contacto import contacto_cfg
+    pz = contacto_cfg(datos())["penalizaciones"]
+    les, en = cx.get("lesiones_por_clase") or {}, cx.get("energia_por_clase") or {}
+    pts = float(sum(pz["lesion"].get(c, 0) * n for c, n in les.items()) + sum(pz["energia"].get(c, 0) * n for c, n in en.items()))
+    nl, ne = sum(les.values()), sum(en.values())
+    linea = (f"Contexto: lesiones {nl} · energía sobre órganos {ne} · contactos {sum((cx.get('contactos') or {}).values())}"
+             f" · −{pts:g} puntos de seguridad")
+    tips = []
+    if en:
+        org = ", ".join(k.split(":")[0].split(" (")[0] for k in (cx.get("energia") or {}))
+        tips.append(f"Energía sobre {org}: activa la energía solo con la punta en el tejido a disecar (lesión térmica de víscera).")
+    if les:
+        org = ", ".join(k.split(":")[0].split(" (")[0] for k in (cx.get("lesiones") or {}))
+        tips.append(f"Presión excesiva sobre {org}: separa con la pinza abierta y sin empujar la punta contra el órgano.")
+    return pts, linea, tips
 
 
 def _levels(s, proc, cfg, d, history):
@@ -149,7 +197,7 @@ def _levels(s, proc, cfg, d, history):
 
 
 def _lines(s, rep):
-    L = [f"RESUMEN · {rep.get('titulo') or s['procedimiento']} · {s['duracion_s']} s",
+    L = [f"RESUMEN · {rep.get('titulo') or s['procedimiento']} · tiempo {s.get('tiempo') or fmt_tiempo(s['duracion_s'])} ({s['duracion_s']} s)",
          f"Puntuación orientativa {s['puntuacion']}/100   (seguridad {s['seguridad']} · progreso {s['progreso']})   APROXIMADO"]
     if "diseccion_3d" in rep:
         L.append(f"Alertas críticas {s['alertas_criticas']} · energía cerca {s['energia_cerca_critica']} · desgarros {s['desgarros']} · sangrados sin coagular {s['sangrados_sin_coagular']}")
@@ -167,6 +215,8 @@ def _lines(s, rep):
     else:
         L.append(f"Puntos {s['puntos']}/{s['plan']} (transmurales {s['transmurales']}) · tensión máx {s['tension_max_N']} N · aposición {s['aposicion_mm']} mm")
         L.append(f"Nudo {s['nudo'] or '-'} · seguro: {s['nudo_seguro'] or '-'} · hilo roto: {s['hilo_roto']}")
+    if s.get("contexto_linea"):
+        L.append(s["contexto_linea"] + " (APROXIMADO)")
     if s["choques_puerto"] != "":
         L.append(f"Choques en el puerto: {s['choques_puerto']}")
     if s.get("siguiente_recomendado"):
@@ -310,7 +360,8 @@ def render_summary(img, summary):
         F = lambda z, b=False: _font(max(10, int(z * k)), b)
         rgb = lambda c: (c[2], c[1], c[0])
         x = card[0] + sc(40); y = card[1] + sc(28)
-        title = f"RESUMEN · {s.get('_titulo') or s.get('procedimiento', '')} · {s.get('duracion_s', '')} s"
+        title = (f"RESUMEN · {s.get('_titulo') or s.get('procedimiento', '')} · tiempo "
+                 f"{s.get('tiempo') or fmt_tiempo(s.get('duracion_s', 0))} ({s.get('duracion_s', '')} s)")
         d.text((x, y), title, font=F(24, True), fill=(240, 240, 240)); y += sc(46)
         d.text((x, y), f"{s.get('puntuacion', 0)}", font=F(96, True), fill=(255, 255, 255))
         sw = d.textlength(f"{s.get('puntuacion', 0)}", font=F(96, True))

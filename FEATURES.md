@@ -40,6 +40,44 @@
 - Colon: anastomosis termino-terminal de colon. Nudo de cirujano en todas las anastomosis.
 
 
+## 1.3.45 (sobre 1.3.44)
+- Revisión anatómica de Anat del contexto de la colecistectomía, aprobada por Oswaldo:
+  - Duodeno con píloro, D1 de ≈ 6 cm y D2 medial (x 0,062–0,065). StatPearls, PMID 29494012.
+  - Caudado/S6 bajo el surco de Rouvière. Péré 2020, PMID 32681224.
+  - S4b/S5 en contacto con la placa cística. PMID 29083749.
+  - Flexura hepática fuera del hígado. Polychronidis 2005, PMID 15938598.
+  - Redondo hacia la pared anterior, más el falciforme como primitiva `lamina` con SDF exacto.
+  - Epiplón mayor sobre el transverso y epiplón menor.
+  - Fondo de r 10,5 mm y VCI oculta reubicada.
+- Duodeno crítico del núcleo recortado a x 0,032–0,059 (r 6 mm). **Cambia la vista sin contexto:** golden de colecistectomía actualizado.
+- Puntaje del contexto:
+  - Hígado −3/−5, ligamento −1/−2, epiplón 0/−3, pared −2/−3.
+  - Energía en hueca −12 una vez por episodio.
+  - Energía junto al duodeno crítico −12 (peso por tipo de crítica; también con el contexto apagado).
+  - Literatura: PMID 15376204, 8044385, 10737583, 16966035, 37856971.
+- Tras la prueba en la LOQ (v1.3.44-prueba):
+  - Orientación corregida: con la hoja canónica (ID 0 arriba a la izquierda), el hígado queda arriba (`hoja_giro_deg` 180 en colecistectomía; óptica virtual umbilical; golden actualizado).
+  - Pinzas fantasma corregidas: se descartan los objetos del color de la cinta que tocan el borde de la imagen, con un aviso.
+  - Cronómetro de sesión mm:ss en el HUD y en la tarjeta de resumen (= `duracion_s`), con puntaje orientativo en vivo.
+  - HUD compacto por defecto (chips, alertas, `h` = detalle completo), letra escalada a la resolución y panel `g` compacto.
+  - Capa del HUD de la ventana GLFW cacheada por contenido: en la caja, de 7,6 a 0,8 ms.
+- Revisión de orientación de Anat con la hoja canónica:
+  - Giro de la hoja 180 en colecistectomía, hemicolectomía derecha, gastrectomía distal e Ivor abdominal (óptica virtual umbilical propia).
+  - Pelvis con giro 90 (`hoja_giro_deg` 0/90/180/270).
+  - Espejo en los datos para hemicolectomía izquierda, RAB y VATS (x → W − x) y para Ivor torácica (y → H − y).
+  - Apendicectomía, TAMIS (x de derecha a izquierda del paciente en litotomía) y anastomosis sin cambios.
+  - Vista 2D de la web congelada sin reflejar (paridad 2D/3D rota en esos 4 modos, aceptado).
+  - Trocares APROXIMADOS.
+  - Literatura:
+    - Gill 2011 (PMID 21638184): manipular la imagen en box cambia el rendimiento; no se refleja la imagen.
+    - Miura 2019 (PMID 31182748): la imagen especular es de lo más difícil en cirugía colorrectal laparoscópica.
+    - Watanaskul 2023 (PMID 36244050): la posición en TAMIS varía con la localización de la lesión.
+  - Propuesta no aplicada: tecla `m` como espejo de datos.
+- Web congelada; `sim3d_gpu` se trata como solo escritorio en el test de la web.
+
+## 1.3.44 (sobre 1.3.43)
+- Contexto anatómico de la colecistectomía (`--contexto on`, APAGADO por defecto): hígado, ligamento redondo, duodeno, antro, colon, epiplón y peritoneo procedurales en la caja Medclimber (32 × 26 × 37 cm exteriores); el contacto con ellos genera alertas que cuentan en el puntaje (lesión mecánica / energía por clase de órgano, precedencia de las críticas, zona de exclusión), aspecto realista con shader propio, halo de las críticas en alerta y óptica virtual umbilical con test de oclusión. `perf_bench --ab-contexto off,on`. Apagado: imagen y puntaje idénticos a 1.3.43. Cámara: verificación del FOURCC/FPS real con reintentos y aviso de cámara lenta. Web congelada.
+
 ## 1.3.43 (sobre 1.3.41)
 - Ventana GPU opcional (`--display glfw`, `pip install glfw`; defecto OpenCV) con lectura bajo demanda desde un FBO propio; `Camera.read_latest`, `VisionWorker.poll/try_submit`; fix de profundidad ×1,41 con una cinta; opciones de exposición/balance de blancos (OFF); colisión CSR tras `fisica_perf.colision_csr` (OFF); ports menores de la 1.3.42 de Oswaldo. Versión web congelada (sin actualizar).
 

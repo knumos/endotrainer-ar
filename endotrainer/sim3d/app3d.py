@@ -1,6 +1,6 @@
 """Bucle del simulador 3D principal: camara USB -> registro ArUco (o laparoscopio virtual) -> puntas y estado de
 mordazas (marcadores de color, o raton) -> tejido XPBD en GPU -> render laparoscopico -> HUD, alertas, informe."""
-import json, math, os, time
+import json, math, os, re, time
 from datetime import datetime
 import numpy as np
 import cv2
@@ -8,7 +8,7 @@ from collections import deque
 
 from endotrainer import shared, __version__
 from . import backend
-from .ar import ArucoRegistrar, CollarTracker, VirtualScope, intrinsics, pixel_ray, display_to_source, sheet_object_points
+from .ar import ArucoRegistrar, CollarTracker, VirtualScope, intrinsics, pixel_ray, display_to_source, sheet_object_points, hoja_giro_deg
 
 WINDOW = "Endotrainer 3D (GPU)"
 OPEN, CLOSED = "ABIERTA", "CERRADA"
@@ -185,16 +185,68 @@ def tension_state(frac):
 from endotrainer.core.hud import HUD_MS_EVERY  # noqa: E402  (1.3.34, perf 1.4: refresco del texto de ms)
 
 
+class _Fuentes(dict):
+    """1.3.45: fuentes TTF por tamano, cargadas al pedirlas (el HUD escala la letra con la resolucion)."""
+    def __init__(self, path):
+        super().__init__(); self.path = path
+
+    def __missing__(self, size):
+        from PIL import ImageFont
+        f = ImageFont.truetype(self.path, int(size)); self[size] = f
+        return f
+
+
+def fmt_tiempo(seg):
+    """1.3.45: cronometro de sesion mm:ss (h:mm:ss a partir de una hora)."""
+    from .scoring import fmt_tiempo as _f
+    return _f(seg)
+
+
 class HUD:
+    # 1.3.45: HUD compacto por defecto (Oswaldo: tapaba demasiado). Lineas que SIEMPRE se ven en el compacto
+    COMPACT_KEEP = ("AVISO", "PELIGRO", "Cerca:", "Mordazas SIN CALIBRAR", "CALIBRAR MORDAZAS", "CVS: LOGRADA", "Fase:",
+                    "Siguiente:")
+
     def __init__(self, panel=False):
         self.panel = panel          # fisica-perf B (hud_panel): una mezcla para todo el panel de lineas
+        self.compact = False        # 1.3.45: lo fija Sim3D en cada frame (tecla h / d = detalle completo)
+        self.compact_head = None    # linea de cabecera del compacto (procedimiento · paso · cronometro · puntaje)
+        self.compact_keep = ()      # lineas extra que el compacto no debe ocultar (p. ej. aviso_hud de TAMIS)
         try:
-            from PIL import ImageFont
+            from PIL import ImageFont   # noqa: F401
             cands = ["C:/Windows/Fonts/segoeui.ttf", "/System/Library/Fonts/Supplemental/Arial.ttf",
                      "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"]
-            self.font = {s: ImageFont.truetype(next(p for p in cands if os.path.exists(p)), s) for s in (16, 20, 28)}
+            self.font = _Fuentes(next(p for p in cands if os.path.exists(p)))
+            for z in (16, 20, 28):
+                self.font[z]
         except Exception:
             self.font = None
+
+    def compact_lines(self, lines):
+        """1.3.45: bloque compacto a partir de las lineas completas (los tests y el informe siguen viendo las mismas
+        lineas): cabecera (procedimiento, paso, cronometro, puntaje, alertas criticas), fase, TODAS las filas de chips
+        unidas en una (se envuelven al ancho), avisos/peligros, estado de las pinzas en una linea y "h = detalle"."""
+        lines = list(lines or [])
+        head = self.compact_head or (lines[0] if lines and isinstance(lines[0], str) else "")
+        out, chips, hands = [head], [], []
+        for it in lines[1:]:
+            if self.is_bars(it):
+                lab = (it[1] or "").strip().rstrip(":")
+                for i, c in enumerate(it[2]):
+                    chips.append(((f"{lab}: " if lab and i == 0 else "") + c[0], c[1], c[2]))
+                continue
+            if not isinstance(it, str):
+                continue
+            m = re.match(r"^(izquierda|derecha): (.*)$", it)
+            if m:
+                st = m.group(2).split(" · apertura")[0].split(" · giro")[0]
+                hands.append(("Izq " if m.group(1) == "izquierda" else "Der ") + st)
+            elif it.startswith(self.COMPACT_KEEP) or "NO LIGAR" in it or it in self.compact_keep:
+                out.append(it)
+        if chips:
+            out.insert(1 + sum(1 for l in out[1:] if l.startswith("Fase:")), ("bars", "", chips))
+        out.append(" · ".join(hands + ["h = detalle"]))
+        return out
 
     def _text_width(self, s, size=16):
         """Ancho en px de una cadena (aprox. si no hay TTF)."""
@@ -272,7 +324,7 @@ class HUD:
         cx = x + label_w
         for name, pct, state in chips:
             self._put(img, name, cx, y, size, (235, 235, 235))
-            bx = cx + self._text_width(name, size) + 6; by0 = y + 5; by1 = y + 14
+            bx = cx + self._text_width(name, size) + 6; by0 = y + int(round(size * 0.31)); by1 = y + int(round(size * 0.88))
             col = self.STATE_BGR.get(state, self.STATE_BGR["info"])
             cv2.rectangle(img, (bx, by0), (bx + self.BAR_W, by1), (70, 70, 70), -1)
             fw = int(round(self.BAR_W * max(0.0, min(100.0, float(pct))) / 100.0))
@@ -291,19 +343,20 @@ class HUD:
         """Clave hashable del contenido del HUD (las filas de chips llevan listas)."""
         return tuple((it[0], it[1], tuple(tuple(c) for c in it[2])) if HUD.is_bars(it) else it for it in (lines or []))
 
-    def _layout(self, h, w, lines, banner, hint, row_h, size):
+    def _layout(self, h, w, lines, banner, hint, row_h, size, hint_size=16, banner_size=28):
         """1.3.34 (perf 1.4): envoltura de lineas, chips y tamano del panel. Solo depende del texto y del tamano del
-        frame: se cachea (el HUD cambia pocas veces por segundo; antes se recalculaba todo en cada frame)."""
-        key = (h, w, self._key(lines), bool(banner), hint)
+        frame: se cachea (el HUD cambia pocas veces por segundo; antes se recalculaba todo en cada frame).
+        1.3.45: tamanos de letra escalados a la resolucion y modo compacto en la clave."""
+        key = (h, w, self._key(lines), bool(banner), hint, row_h, size, hint_size, banner_size, self.BAR_W, self.compact)
         c = self.__dict__.get("_lay")
         if c is not None and c[0] == key:
             return c[1]
         hint_lines, hint_h = [], 0
         if hint:
-            hint_lines = self._wrap_lines([hint], max(40, w - 28), size)
-            hint_h = 6 + 20 * len(hint_lines)
-        banner_h = 56 if banner else 0
-        max_panel_w = min(w - 16, max(420, int(w * 0.50)))
+            hint_lines = self._wrap_lines([hint], max(40, w - 28), hint_size)
+            hint_h = 6 + (hint_size + 4) * len(hint_lines)
+        banner_h = banner_size + 28 if banner else 0
+        max_panel_w = (min(w - 16, max(360, int(w * 0.42))) if self.compact else min(w - 16, max(420, int(w * 0.50))))
         wrapped = []        # str o ("__row__", label_w, label, chips)
         for it in (lines or []):
             if self.is_bars(it):
@@ -331,8 +384,14 @@ class HUD:
         1.3.34 (perf 1.4): layout cacheado por contenido (_layout) y, en el panel compacto, los pixeles de texto de
         todo el panel cacheados (_text_panel); el oscurecido sigue siendo solo la ROI del panel."""
         h, w = img.shape[:2]
-        row_h, size = 22, 16
-        hint_lines, hint_h, wrapped, has_rows, y1, x1 = self._layout(h, w, lines, banner, hint, row_h, size)
+        k = h / 720.0                              # 1.3.45: letra un poco mas chica y escalada a la resolucion
+        if self.compact:
+            lines = self.compact_lines(lines)
+            size = max(11, int(round(13 * k))); row_h = size + 5; self.BAR_W = max(14, int(round(size * 1.6)))
+        else:
+            size = max(12, int(round(15 * k))); row_h = size + 6; self.BAR_W = max(20, int(round(size * 2.1)))
+        hint_size = max(12, int(round(15 * k))); banner_size = max(18, int(round(26 * k)))
+        hint_lines, hint_h, wrapped, has_rows, y1, x1 = self._layout(h, w, lines, banner, hint, row_h, size, hint_size, banner_size)
         if hint:
             r = img[h - hint_h:h]
             r[:] = cv2.addWeighted(np.full_like(r, (60, 40, 0)), 0.7, r, 0.3, 0)
@@ -354,7 +413,7 @@ class HUD:
             if banner:
                 cv2.putText(img, shared_ascii(banner), (w // 2 - 300, h - 40 - hint_h), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 255), 2, cv2.LINE_AA)
             for i, s in enumerate(hint_lines):
-                cv2.putText(img, shared_ascii(s), (12, h - hint_h + 16 + 20 * i), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 200), 1, cv2.LINE_AA)
+                cv2.putText(img, shared_ascii(s), (12, h - hint_h + 16 + (hint_size + 4) * i), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 200), 1, cv2.LINE_AA)
             return img
         # El panel compacto solo es identico al camino por linea si el texto cabe en el interlineado.
         if has_rows or not (self.panel and self._text_panel(img, wrapped, 16, 14, row_h, size, (240, 240, 240))):
@@ -367,13 +426,13 @@ class HUD:
                 else:
                     self._text(img, s, 16, yy, size, (240, 240, 240))
         if banner:
-            tw = self.font[28].getlength(banner)
+            tw = self.font[banner_size].getlength(banner)
             by1 = h - 30 - hint_h
-            by0 = by1 - 48
+            by0 = by1 - banner_size - 20
             cv2.rectangle(img, (int(w / 2 - tw / 2 - 14), by0), (int(w / 2 + tw / 2 + 14), by1), (0, 0, 150), -1)
-            self._text(img, banner, int(w / 2 - tw / 2), by0 + 4, 28, (255, 255, 255))
+            self._text(img, banner, int(w / 2 - tw / 2), by0 + 4, banner_size, (255, 255, 255))
         for i, s in enumerate(hint_lines):
-            self._text(img, s, 12, h - hint_h + 3 + 20 * i, 16, (210, 255, 255))
+            self._text(img, s, 12, h - hint_h + 3 + (hint_size + 4) * i, hint_size, (210, 255, 255))
         return img
 
     def _mask(self, s, size):
@@ -497,6 +556,16 @@ class Sim3D:
         self.c["fisica_perf"], _fpa = fisica_perf_cfg((local_cfg.get("sim3d_gpu") or {}).get("fisica_perf"))
         for _m in _fpa:
             print("[aviso]", _m)
+        # 1.3.44: contexto anatomico (organos alrededor del campo, contacto que puntua, aspecto realista, halo). APAGADO por
+        # defecto (--contexto on / config.yaml contexto: on). Apagado: self.c intacto (imagen y puntaje de v1.3.43).
+        from . import contexto as _cx
+        self.contexto_on = bool(_cx.pedido(local_cfg) and _cx.disponible(procedure))
+        self.contexto_aviso = "" if self.contexto_on or not _cx.pedido(local_cfg) else \
+            f"contexto anatómico no disponible en {procedure} (solo colecistectomía en la 1.3.44)"
+        if self.contexto_aviso:
+            print("[aviso]", self.contexto_aviso)
+        if self.contexto_on:
+            self.c = _cx.aplicar(self.c, procedure, local_cfg)
         self.active = backend.init([backend_name] if backend_name else self.c["backend_order"], verbose=verbose)
         from .tissue import Tissue3D
         from .render_gl import LapRenderer
@@ -583,7 +652,7 @@ class Sim3D:
         markers, self.color_warnings = sanitize_markers(markers or {})
         for w_ in self.color_warnings:
             print("[aviso color]", w_)
-        self._mask_hist = {}; self.color_live_warn = {}
+        self._mask_hist = {}; self.color_live_warn = {}; self._border_hist = {}
         self.tracker = ColorMarkerTracker(markers, t.get("min_area", 80), t.get("trail_len", 40), t.get("smoothing", 0.5), t.get("hold_frames", 5),
                                           one_euro=t.get("one_euro"), **tracker_kwargs(t))
         # base compartida -> umbrales adimensionales si jaw_scale_norm -> config local de la maquina (mismo merge que la app 2D)
@@ -642,6 +711,9 @@ class Sim3D:
             med = float(np.median(h))
             self.color_live_warn[k] = (f"color {k} marca el {100 * med:.0f} % de la imagen (fondo/piel, no la cinta): recalibra con --setup"
                                        if len(h) >= 10 and med > MASK_MAX_FRAC else None)
+            hb = self._border_hist.setdefault(k, deque(maxlen=30)); hb.append(bool(getattr(self.tracker, "border_now", {}).get(k)))
+            if self.color_live_warn[k] is None and len(hb) >= 10 and sum(hb) > len(hb) / 2:    # 1.3.45
+                self.color_live_warn[k] = f"color {k}: objeto fijo en el borde de la imagen (no es la pinza), descartado"
 
     def _collar_reliable(self, seen, tips):
         """Ventana de COLLAR_WINDOW frames por mano con la pinza a la vista: se ignora el collar si su lado medio es
@@ -716,6 +788,7 @@ class Sim3D:
                            "frames_retencion_agotada": md.get("agotada", 0), "frames_sin_referencia": md.get("sin_referencia", 0),
                            "apertura_retenida_pct": pct(md.get("retenida", 0)),
                            "reenganches": jc.get("reenganche", 0), "blobs_descartados_grandes": jc.get("descartado_grande", 0),
+                           "frames_blob_en_borde_descartado": jc.get("descartado_borde", 0),
                            "area_cinta_ref_px": None if getattr(self.tracker, "jaw_ref", {}).get(k) is None
                            else round(float(self.tracker.jaw_ref[k]), 1)})
         return out
@@ -1078,27 +1151,43 @@ class Sim3D:
         self._stage("render")
         for k_, v_ in self.renderer.last_timings.items():
             self.stage_ms.setdefault(k_, deque(maxlen=600)).append(v_)
+        # 1.3.45 (HUD lento en la LOQ: hud.medio 17.5 ms con salida GLFW vs 3.7 ms en perf_bench, que mide OpenCV):
+        # antes CADA frame se dibujaba el HUD dos veces sobre lienzos de pantalla completa (overlay_layer), se
+        # comparaba la capa entera con la anterior (np.array_equal de w*h*4 bytes) y, si cambiaba (el panel g
+        # cambiaba siempre), se subia la textura entera. Ahora la capa se rehace SOLO si cambia su contenido (clave =
+        # lineas, banner, nivel de alerta, paso, panel g refrescado 1 vez/s, tamano); si no, se reutiliza la textura.
+        rgba, dirty = None, False
         if self.try_vision_lock("HUD"):
             try:
                 n_hud = self.__dict__.get("_hud_n", 0)
+                args = self._hud_args(tools)
+                glp = self.gl_panel_lines() if self.show_gl else None
+                dbg = bool(self.debug and self.tracker is not None)
+                key = (self.w, self.h, HUD._key(args[0]), args[1], None if not args[2] else int(args[2][0]), args[3],
+                       self.hud.compact, self.hud.compact_head, self.hud.compact_keep, glp,
+                       id(self.renderer), id(self.renderer.__dict__.get("hud_tex")))   # textura nueva -> subir
+                prev = self.__dict__.get("_gl_hud_prev")
+                if dbg or prev is None or prev[0] != key:    # depuracion d: miniaturas de camara, cambia cada frame
 
-                def draw(img):
-                    self._hud_n = n_hud                # dos lienzos, un solo frame de HUD (refresco del texto de ms)
-                    self._hud(img, tools)
-                    if self.show_gl:
-                        self.gl_panel(img)
-                    if self.debug and self.tracker is not None:
-                        self.debug_overlay(img, raw)
-                    return img
-                rgba, _ = overlay_layer(draw, self.w, self.h)
+                    def draw(img):
+                        self._hud_n = n_hud                # dos lienzos, un solo frame de HUD (refresco del texto de ms)
+                        self.hud.draw(img, *args)
+                        if self.show_gl:
+                            self.gl_panel(img)
+                        if dbg:
+                            self.debug_overlay(img, raw)
+                        return img
+                    rgba, _ = overlay_layer(draw, self.w, self.h)
+                    self._gl_hud_prev = (None if dbg else key, rgba); dirty = True
+                    self.hud_capas = getattr(self, "hud_capas", 0) + 1
+                else:
+                    rgba = prev[1]
             finally:
                 self.vision_lock.release()
         else:
             rgba, _ = overlay_layer(lambda img: cv2.putText(img, "HUD OMITIDO: VISION OCUPADA", (12, 30), cv2.FONT_HERSHEY_SIMPLEX,
                                                             0.55, (0, 0, 255), 2, cv2.LINE_AA), self.w, self.h)
-        prev = self.__dict__.get("_gl_hud_prev")
-        dirty = prev is None or prev.shape != rgba.shape or not np.array_equal(prev, rgba)
-        self._gl_hud_prev = rgba
+            self._gl_hud_prev = None; dirty = True
         self.renderer.blend_hud(rgba, dirty, self.gl_out.fbo)
         self.gl_frames = getattr(self, "gl_frames", 0) + 1
         self._stage("hud")
@@ -1191,6 +1280,31 @@ class Sim3D:
         return ("bars", self.c.get("hud_nodes_label", "Ganglios: ").strip(), chips)
 
     def _hud(self, out, tools):
+        self.hud.draw(out, *self._hud_args(tools))
+
+    def _score_vivo(self):
+        """1.3.45: puntuacion orientativa en vivo (la misma de la tarjeta final, scoring.summarize) recalculada UNA vez
+        por segundo de sesion (cache por int(t)): el HUD no cambia mas de una vez por segundo por ella."""
+        T = self.tissue; k = int(getattr(T, "t", 0.0))
+        c = self.__dict__.get("_score_c")
+        if c is not None and c[0] == k:
+            return c[1]
+        v = None
+        try:
+            from .scoring import summarize
+            rep = {"procedimiento": self.procedure, "titulo": self.title, "duracion_s": float(getattr(T, "t", 0.0)),
+                   report_key(self.procedure): T.report()}
+            sm = summarize(rep)
+            v = {"puntuacion": sm.get("puntuacion"), "seguridad": sm.get("seguridad"),
+                 "alertas_criticas": sm.get("alertas_criticas") or 0}
+        except Exception:
+            v = None
+        self._score_c = (k, v)
+        return v
+
+    def _hud_args(self, tools):
+        """1.3.45: contenido del HUD (lineas, banner, alerta, paso) SIN dibujar: la salida GPU lo usa como clave de su
+        cache de capa (solo redibuja cuando cambia el texto)."""
         T = self.tissue
         worst = None
         for hand, (lvl, name, dist) in T.alert_levels.items():
@@ -1202,10 +1316,22 @@ class Sim3D:
         # Linea de titulo (entrenamiento): nivel + procedimiento + lado + paso i/n
         step_txt = f" · Paso {self.hint_i + 1}/{len(self.hints)}" if self.hints else ""
         lines = [f"{getattr(self, 'level_hud', '')}{self.title} · lado {side}{step_txt}"]
+        # 1.3.45: cronometro de sesion (mismo reloj que duracion_s del informe: tissue.t) y puntaje orientativo
+        tiempo = fmt_tiempo(round(float(getattr(T, "t", 0.0)), 1)); sv = self._score_vivo()   # = duracion_s redondeado
+        sc_txt = "" if not sv or sv.get("puntuacion") in (None, "") else f" · puntaje {sv['puntuacion']}"
+        crit = int((sv or {}).get("alertas_criticas") or 0)
+        t_line = (f"Tiempo {tiempo}" + ("" if not sc_txt else f" · puntaje orientativo {sv['puntuacion']}/100 (seguridad {sv['seguridad']})")
+                  + (f" · alertas críticas {crit}" if crit else ""))
+        self.hud.compact_head = (f"{getattr(self, 'level_hud', '')}{self.title.split(' · ')[0]}{step_txt} · {tiempo}{sc_txt}"
+                                 + (f" · críticas {crit}" if crit else ""))
         dev_lines = []; pelvis_lines = []
         if dev:
             dev_lines.append(f"Endotrainer 3D v{__version__}  ·  {self.active.upper()}  ·  {T.scene.preset} {T.scene.n_tets} tets  ·  {T.substeps} subpasos")
             dev_lines.append(f"Pose: {self.last_pose_src}")
+            _cc = getattr(T, "ctx_contacto", None)
+            if _cc is not None:
+                _ms = _cc.ms[-120:] or [0.0]
+                dev_lines.append(f"Contexto ON · {T.contexto.n_tris} tris · contacto {float(np.median(_ms)):.3f} ms · suprimidos {_cc.suprimidos}")
         if hasattr(T, "hud_lines"):
             lines += T.hud_lines()
             cut = float((getattr(T, "a", None) or {}).get("cheese_N") or 0)
@@ -1288,6 +1414,9 @@ class Sim3D:
         for w_ in getattr(self, "color_live_warn", {}).values():
             if w_:
                 lines.append("AVISO: " + w_)
+        _cam_av = getattr(getattr(self, "cam", None), "aviso_formato", None)
+        if isinstance(_cam_av, str) and _cam_av:   # 1.3.44: la camara siguio lenta tras los reintentos de formato
+            lines.append("AVISO: " + _cam_av)
         if self.c.get("aviso_hud"):                # aviso fijo sin malla 3D (TAMIS: pared anterior fuera del campo, R11.4)
             lines.append(self.c["aviso_hud"])
         if not self.mouse.get("enabled", True):
@@ -1309,18 +1438,44 @@ class Sim3D:
         elif not self.debug:
             lines.append("h = ayuda")
         hint = f"Paso {self.hint_i + 1}/{len(self.hints)}: {self.hints[self.hint_i]}   (n = siguiente · b = anterior)" if self.hints else None
-        self.hud.draw(out, lines, T.banner, worst, hint)
+        lines.insert(1, t_line)                    # al final: no desplaza las inserciones por indice de arriba
+        # 1.3.45: compacto salvo detalle (h), depuracion (d) o calibracion de mordazas en curso
+        self.hud.compact = not (self.show_help or dev or getattr(self, "jaw_cal", None) is not None
+                                or getattr(self, "jaw_cal_msg", None))
+        self.hud.compact_keep = tuple(x for x in (self.c.get("aviso_hud"),) if x)
+        return lines, T.banner, worst, hint
 
-    def gl_panel(self, out):
-        """Tecla g (opcion D, F0): media y p95 de cada pasada GL y etapa CPU del render (ultimos 120 frames)."""
+    GL_PANEL_REFRESH_S = 1.0     # 1.3.45: el texto del panel g (medias de 120 frames) se recalcula 1 vez por segundo
+
+    def gl_panel_lines(self):
+        """Lineas del panel g cacheadas GL_PANEL_REFRESH_S: antes cambiaban en CADA frame (medias moviles), lo que
+        obligaba a la salida GPU a rehacer toda la capa del HUD por frame (hud.medio 17.5 ms en la LOQ)."""
+        now = time.perf_counter(); c = self.__dict__.get("_glp_c")
+        if c is not None and now - c[0] < self.GL_PANEL_REFRESH_S:
+            return c[1], c[2]
         from .render_d import panel_lines
         r = self.renderer
         lines, ok = panel_lines(r.timers, r.preset, r.tier, r.info, r.rd, getattr(self, "gl_aviso", None))
-        h, w = out.shape[:2]; lh = 18; ph = lh * len(lines) + 8; pw = min(w, 600); y0 = max(0, h - ph - 40)
+        lines = tuple(shared_ascii(l) for l in lines)
+        self._glp_c = (now, lines, ok)
+        return lines, ok
+
+    def gl_panel(self, out):
+        """Tecla g (opcion D, F0): media y p95 de cada pasada GL y etapa CPU del render (ultimos 120 frames).
+        1.3.45: mas compacto (letra escalada a la resolucion, ancho ajustado al texto) y texto refrescado 1 vez/s."""
+        lines, ok = self.gl_panel_lines()
+        h, w = out.shape[:2]; k = h / 720.0
+        fs = 0.36 * k; lh = max(11, int(round(14 * k)))
+        key = (lines, h, w); c = self.__dict__.get("_glp_w")
+        if c is None or c[0] != key:
+            tw = max([cv2.getTextSize(l, cv2.FONT_HERSHEY_SIMPLEX, fs, 1)[0][0] for l in lines] or [100])
+            c = self._glp_w = (key, min(w, tw + 12))
+        pw = c[1]; ph = lh * len(lines) + 6
+        y0 = max(0, h - ph - int(round(40 * k)))
         roi = out[y0:y0 + ph, w - pw:w]; roi[:] = cv2.convertScaleAbs(roi, alpha=0.35)
         col = (255, 255, 255) if ok is None else ((80, 220, 80) if ok else (60, 60, 255))
         for i, l in enumerate(lines):
-            cv2.putText(out, shared_ascii(l), (w - pw + 6, y0 + 16 + i * lh), cv2.FONT_HERSHEY_SIMPLEX, 0.42,
+            cv2.putText(out, l, (w - pw + 6, y0 + lh - 2 + i * lh), cv2.FONT_HERSHEY_SIMPLEX, fs,
                         col if i == len(lines) - 1 else (240, 240, 240), 1, cv2.LINE_AA)
         return out
 
@@ -1399,7 +1554,18 @@ class Sim3D:
                 report_key(self.procedure): self.tissue.report(), "tracking": self.tracking_report(),
                 **({"render_d": self.renderer.render_d_report()} if getattr(self.renderer, "rd_on", False) else {}),
                 **({"aviso_gpu": self.gl_aviso} if getattr(self, "gl_aviso", None) else {}),     # Optimus: GL fuera de la NVIDIA
+                **({"contexto": self.contexto_report()} if getattr(self, "contexto_on", False) else {}),   # 1.3.44
                 "_nota": "Métricas de entrenamiento APROXIMADAS; no validadas clínicamente."}
+
+    def contexto_report(self):
+        """1.3.44: escena de contexto (organos, triangulos, build_ms, halo, optica virtual propia, caja)."""
+        T = self.tissue; cx = getattr(T, "contexto", None)
+        out = {"activo": True, "halo": bool((self.c.get("contexto_cfg") or {}).get("halo", True)),
+               "caja": {k: v for k, v in (self.c.get("caja") or {}).items() if not k.startswith("_")},
+               "virtual_scope": {k: v for k, v in self.c.get("virtual_scope", {}).items() if not k.startswith("_")}}
+        if cx is not None:
+            out.update(cx.informe())
+        return out
 
     def occ_report(self):
         """Oclusion de la pinza real (feat/oclusion-pinza): config efectiva y frames con oclusor por mano."""
@@ -1600,8 +1766,12 @@ def synthetic_box_frame(sim, R, tv, w, h, sheet_img=None):
         return img
     c = sim.c; dpm = sheet_img.shape[1] / 0.297
     W, H = c["field_m"]
-    # pixel de la hoja (u,v) -> mundo (x,y): x = u/dpm - (0.1485 - W/2), y = (0.105 + H/2) - v/dpm
-    A = np.array([[1 / dpm, 0, -(0.1485 - W / 2)], [0, -1 / dpm, 0.105 + H / 2], [0, 0, 1]])
+    # pixel de la hoja (u,v) -> hoja centrada (u/dpm - 0.1485, 0.105 - v/dpm) -> mundo: centro del campo + giro de la
+    # hoja (1.3.45, ar.girar_campo; con giro 0: x = u/dpm - (0.1485 - W/2), y = (0.105 + H/2) - v/dpm)
+    from .ar import giro_hoja_a_campo
+    S = np.array([[1 / dpm, 0, -0.1485], [0, -1 / dpm, 0.105], [0, 0, 1]])
+    Rg = np.eye(3); Rg[:2, :2] = giro_hoja_a_campo(hoja_giro_deg(c)); Rg[:2, 2] = (W / 2, H / 2)
+    A = Rg @ S
     Hw = sim.K @ np.column_stack([R[:, 0], R[:, 1], tv])
     M = Hw @ A
     sheet = cv2.cvtColor(sheet_img, cv2.COLOR_GRAY2BGR)
@@ -2471,7 +2641,11 @@ def save_report(sim, out_dir=None, incomplete=None):
         from .niveles import read_history
         if getattr(sim, "alumno", None):
             rep["alumno"] = sim.alumno
-        summ = summarize(rep, read_history(os.path.join(out_dir, "progreso.csv")))
+        # 1.3.44: con el contexto encendido el puntaje no es comparable con el de siempre -> CSV aparte
+        csv_name = "progreso_contexto.csv" if rep.get("contexto") else "progreso.csv"
+        summ = summarize(rep, read_history(os.path.join(out_dir, csv_name)))
+        if csv_name != "progreso.csv":
+            summ["lineas"] = [ln.replace("sessions/progreso.csv", "sessions/" + csv_name) for ln in summ["lineas"]]
         rep["resumen"] = {k: v for k, v in summ.items() if k != "lineas"}
     except Exception as e:      # noqa  (el resumen nunca debe impedir guardar el informe)
         summ = None; rep["resumen_error"] = repr(e)
@@ -2479,5 +2653,5 @@ def save_report(sim, out_dir=None, incomplete=None):
         json.dump(rep, f, indent=1, ensure_ascii=False, default=float)
     print("Informe:", p)
     if summ:
-        print("Progreso:", append_csv(summ, os.path.join(out_dir, "progreso.csv")), "· puntuación", summ["puntuacion"])
+        print("Progreso:", append_csv(summ, os.path.join(out_dir, csv_name)), "· puntuación", summ["puntuacion"])
     return summ

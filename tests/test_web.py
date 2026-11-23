@@ -20,14 +20,20 @@ def embedded_data():
 
 
 WEB_CONGELADA = ("version web CONGELADA desde 1.3.43 (decision de Oswaldo): web/index.html no se regenera; "
-                 "solo difiere por la version del escritorio")
+                 "solo difiere por la version y la seccion sim3d_gpu del escritorio")
+
+# 1.3.45: claves del JSON compartido que la web NO lee (solo escritorio). sim3d_gpu es el simulador 3D de escritorio
+# (la web no tiene 3D: ni web/ ni tools/build_web.py la usan). Asi el recorte del duodeno critico de la colecistectomia
+# (revision de Anat) no obliga a regenerar la web congelada.
+SOLO_ESCRITORIO = ("version", "sim3d_gpu")
 
 
 def _only_version_differs():
-    """1.3.43: True si el JSON embebido es el compartido salvo la clave version (cambio solo del escritorio)."""
+    """1.3.43: True si el JSON embebido es el compartido salvo la clave version (cambio solo del escritorio).
+    1.3.45: tambien se ignora sim3d_gpu (solo escritorio)."""
     emb, sh = dict(embedded_data()), dict(shared.data())
-    return emb.get("version") != sh.get("version") and {k: v for k, v in emb.items() if k != "version"} == \
-        {k: v for k, v in sh.items() if k != "version"}
+    return emb.get("version") != sh.get("version") and {k: v for k, v in emb.items() if k not in SOLO_ESCRITORIO} == \
+        {k: v for k, v in sh.items() if k not in SOLO_ESCRITORIO}
 
 
 class TestWebBuild(unittest.TestCase):
@@ -36,7 +42,8 @@ class TestWebBuild(unittest.TestCase):
         html = open(build_web.OUT, encoding="utf-8").read()
         if html != build_web.build() and _only_version_differs():
             from unittest.mock import patch
-            data = dict(shared.data(), version=embedded_data()["version"])
+            emb = embedded_data()
+            data = dict(shared.data(), **{k: emb[k] for k in SOLO_ESCRITORIO if k in emb})
             read = build_web.read
             with patch.object(build_web, "read", side_effect=lambda p: json.dumps(data, ensure_ascii=False, indent=1) if p == build_web.DATA else read(p)):
                 same = html == build_web.build()

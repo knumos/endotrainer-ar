@@ -1,0 +1,392 @@
+"""1.3.44: contexto anatomico procedural alrededor de la zona de trabajo (plan_cavidad_colecisto.md rev. 2).
+
+Cada organo del JSON (procedures.<proc>.contexto) es una lista de PRIMITIVAS analiticas; de ellas salen a la vez la
+malla visible (una sola malla fusionada, subida una vez a la GPU) y el SDF de contacto (contexto_contacto.py), asi lo
+que se ve y lo que se detecta coinciden por construccion. Solo numpy (se prueba sin GPU). Unidades SI, mismos ejes que
+el campo: x medial->lateral, y craneal->caudal, z hacia la optica.
+
+Primitivas:
+  elipsoide  c, r (3 radios), corte opcional {n, d}: se conserva n.p <= d (cara plana, p. ej. la cara posterior)
+  capsulas   pts (polilinea), r (radio por punto), haustras opcional {amp, paso} (solo malla, |amp| <= 1,5 mm)
+  placa      x0,x1,y0,y1, z0, amp, ondas: superficie z = z0 + amp*ondas(x,y); SDF de un solo lado (debajo = dentro)
+  lamina     o (esquina), u, v (aristas; v se ortogonaliza contra u), e (semiespesor): rectangulo barrido por una esfera
+             de radio e; SDF EXACTO (1.3.45, falciforme: un elipsoide aplanado daba 3-9 mm de error malla/SDF)
+Geometria y posiciones APROXIMADAS (docentes, revisables por Anat). Sin assets externos."""
+import math
+import time
+
+import numpy as np
+
+# material -> id del shader (contexto_vis.FS_CTX)
+MATERIALES = {"higado": 1, "serosa": 2, "colon": 3, "epiplon": 4, "peritoneo": 5, "ligamento": 6, "vesicula": 7}
+LOD = {"test": 0.6, "baja": 1.0, "media": 1.4, "alta": 1.8, "ultra": 2.2}
+CLASES = ("hueca", "solido", "ligamento", "grasa", "pared", "pieza")
+
+
+# ------------------------------------------------------------------ SDF (vectorizado sobre puntos P (N,3))
+def sdf_elipsoide(P, c, r, corte=None):
+    """Aproximacion de la distancia con signo a un elipsoide (Quilez: k0*(k0-1)/k1), recortado por un semiespacio."""
+    q = (P - np.asarray(c, float)) / np.asarray(r, float)
+    k0 = np.linalg.norm(q, axis=-1); k1 = np.linalg.norm(q / np.asarray(r, float), axis=-1)
+    d = k0 * (k0 - 1.0) / np.maximum(k1, 1e-12)
+    if corte:
+        n = np.asarray(corte["n"], float); n = n / np.linalg.norm(n)
+        d = np.maximum(d, P @ n - float(corte["d"]))
+    return d
+
+
+def sdf_capsulas(P, pts, r):
+    """Cadena de capsulas de radio interpolado (cono redondeado aproximado)."""
+    pts = np.asarray(pts, float); r = np.broadcast_to(np.asarray(r, float), (len(pts),))
+    best = np.full(len(P), np.inf)
+    for i in range(len(pts) - 1):
+        a, b = pts[i], pts[i + 1]; ab = b - a
+        t = np.clip(((P - a) @ ab) / max(float(ab @ ab), 1e-12), 0.0, 1.0)
+        d = np.linalg.norm(P - (a + t[:, None] * ab), axis=1) - (r[i] + t * (r[i + 1] - r[i]))
+        best = np.minimum(best, d)
+    return best
+
+
+def placa_z(x, y, pr):
+    z0, amp = float(pr.get("z0", 0.0)), float(pr.get("amp", 0.0))
+    return z0 + amp * (0.6 * np.sin(x * 61.0 + 1.3) * np.sin(y * 47.0 + 0.4) + 0.4 * np.sin(x * 23.0 - y * 31.0))
+
+
+def sdf_placa(P, pr):
+    """Columna bajo una superficie ondulada limitada al rectangulo (debajo = dentro)."""
+    x, y, z = P[:, 0], P[:, 1], P[:, 2]
+    dz = z - placa_z(x, y, pr)
+    edge = np.max(np.stack([pr["x0"] - x, x - pr["x1"], pr["y0"] - y, y - pr["y1"]]), axis=0)
+    out = np.where((edge > 0) & (dz > 0), np.hypot(np.maximum(edge, 0), dz), np.maximum(dz, edge))
+    return out
+
+
+def lamina_base(pr):
+    """(o, u_hat, v_hat, n_hat, Lu, Lv, e) de una lamina; v se ortogonaliza contra u (Gram-Schmidt)."""
+    o = np.asarray(pr["o"], float); u = np.asarray(pr["u"], float); v = np.asarray(pr["v"], float)
+    Lu = float(np.linalg.norm(u)); uh = u / Lu
+    v = v - (v @ uh) * uh; Lv = float(np.linalg.norm(v)); vh = v / Lv
+    return o, uh, vh, np.cross(uh, vh), Lu, Lv, float(pr["e"])
+
+
+def sdf_lamina(P, pr):
+    """Distancia exacta a un rectangulo (o + a*u + b*v, 0<=a<=Lu, 0<=b<=Lv) menos el semiespesor e."""
+    o, uh, vh, nh, Lu, Lv, e = lamina_base(pr)
+    Q = P - o; a = Q @ uh; b = Q @ vh; c = Q @ nh
+    qa = np.maximum(np.maximum(-a, a - Lu), 0.0); qb = np.maximum(np.maximum(-b, b - Lv), 0.0)
+    return np.sqrt(qa * qa + qb * qb + c * c) - e
+
+
+def sdf_primitiva(P, pr):
+    t = pr["tipo"]
+    if t == "elipsoide":
+        return sdf_elipsoide(P, pr["c"], pr["r"], pr.get("corte"))
+    if t == "capsulas":
+        return sdf_capsulas(P, pr["pts"], pr["r"])
+    if t == "placa":
+        return sdf_placa(P, pr)
+    if t == "lamina":
+        return sdf_lamina(P, pr)
+    raise ValueError(f"primitiva desconocida: {t}")
+
+
+def sdf_organo(P, org):
+    P = np.atleast_2d(np.asarray(P, float))
+    return np.min([sdf_primitiva(P, pr) for pr in org["primitivas"]], axis=0)
+
+
+# ------------------------------------------------------------------ mallas
+def _normales(V, F):
+    n = np.zeros_like(V)
+    fn = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
+    for k in range(3):
+        np.add.at(n, F[:, k], fn)
+    L = np.linalg.norm(n, axis=1, keepdims=True)
+    return n / np.maximum(L, 1e-12)
+
+
+def malla_elipsoide(pr, lod=1.0):
+    nlat = max(8, int(round(18 * lod))); nlon = max(12, int(round(32 * lod)))
+    th = np.linspace(0, np.pi, nlat + 1); ph = np.linspace(0, 2 * np.pi, nlon, endpoint=False)
+    T, Ph = np.meshgrid(th, ph, indexing="ij")
+    u = np.stack([np.sin(T) * np.cos(Ph), np.sin(T) * np.sin(Ph), np.cos(T)], -1).reshape(-1, 3)
+    V = np.asarray(pr["c"], float) + u * np.asarray(pr["r"], float)
+    if pr.get("corte"):
+        n = np.asarray(pr["corte"]["n"], float); n = n / np.linalg.norm(n); s = V @ n - float(pr["corte"]["d"])
+        V = V - np.maximum(s, 0)[:, None] * n
+    F = []
+    for i in range(nlat):
+        for j in range(nlon):
+            a = i * nlon + j; b = i * nlon + (j + 1) % nlon; c_ = a + nlon; d = b + nlon
+            F += [[a, c_, b], [b, c_, d]]
+    F = np.array(F, np.int64)
+    ar = np.linalg.norm(np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]]), axis=1)
+    return V, F[ar > 1e-14]
+
+
+def malla_capsulas(pr, lod=1.0):
+    pts = np.asarray(pr["pts"], float); r = np.broadcast_to(np.asarray(pr["r"], float), (len(pts),)).astype(float)
+    seg = max(10, int(round(18 * lod))); per = max(4, int(round(10 * lod)))
+    C, R_ = [pts[0]], [r[0]]
+    for i in range(len(pts) - 1):
+        for k in range(1, per + 1):
+            t = k / per; C.append(pts[i] + t * (pts[i + 1] - pts[i])); R_.append(r[i] + t * (r[i + 1] - r[i]))
+    C = np.array(C); R_ = np.array(R_)
+    tg = np.gradient(C, axis=0); tg /= np.maximum(np.linalg.norm(tg, axis=1, keepdims=True), 1e-12)
+    ref = np.array([0, 0, 1.0]); V = []
+    a0 = np.cross(tg[0], ref) if abs(tg[0] @ ref) < 0.95 else np.cross(tg[0], [1.0, 0, 0])
+    a0 /= np.linalg.norm(a0); frames = []
+    for i in range(len(C)):                  # marcos por transporte paralelo (sin giros bruscos)
+        a0 = a0 - (a0 @ tg[i]) * tg[i]; a0 /= max(np.linalg.norm(a0), 1e-12)
+        frames.append((a0, np.cross(tg[i], a0)))
+    ang = np.linspace(0, 2 * np.pi, seg, endpoint=False)
+    for i, (u, v) in enumerate(frames):
+        V.append(C[i] + R_[i] * (np.cos(ang)[:, None] * u + np.sin(ang)[:, None] * v))
+    V = np.concatenate(V); F = []
+    for i in range(len(C) - 1):
+        for j in range(seg):
+            a = i * seg + j; b = i * seg + (j + 1) % seg; F += [[a, b, a + seg], [b, b + seg, a + seg]]
+    for end, sgn in ((0, -1.0), (len(C) - 1, 1.0)):    # tapas: casquete de 3 anillos
+        base = end * seg; prev = list(range(base, base + seg)); u, v = frames[end]
+        for k, f in enumerate((0.7, 0.35)):
+            ring = C[end] + sgn * tg[end] * R_[end] * math.sqrt(1 - f * f) + R_[end] * f * (np.cos(ang)[:, None] * u + np.sin(ang)[:, None] * v)
+            i0 = len(V); V = np.concatenate([V, ring]); cur = list(range(i0, i0 + seg))
+            for j in range(seg):
+                a, b, c_, d = prev[j], prev[(j + 1) % seg], cur[j], cur[(j + 1) % seg]
+                F += [[a, b, c_], [b, d, c_]] if sgn > 0 else [[a, c_, b], [b, c_, d]]
+            prev = cur
+        tip = len(V); V = np.concatenate([V, (C[end] + sgn * tg[end] * R_[end])[None]])
+        for j in range(seg):
+            F.append([prev[j], prev[(j + 1) % seg], tip] if sgn > 0 else [prev[j], tip, prev[(j + 1) % seg]])
+    F = np.array(F, np.int64)
+    for _ in range(4):                       # proyecta sobre el SDF (conos redondeados: la malla coincide con el contacto)
+        d = sdf_capsulas(V, pts, r); e = 1e-5
+        g = np.stack([(sdf_capsulas(V + e * np.eye(3)[k], pts, r) - d) / e for k in range(3)], 1)
+        V = V - d[:, None] * g / np.maximum((g * g).sum(1, keepdims=True), 1e-12)
+    hs = pr.get("haustras")
+    if hs:                                   # haustras del colon (solo malla, |amp| <= 1,5 mm): relieve a lo largo del eje
+        Pa = np.asarray(pr["pts"], float)
+        sc = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(Pa, axis=0), axis=1))])
+        segs = [(Pa[i], Pa[i + 1], sc[i]) for i in range(len(Pa) - 1)]
+        best = np.full(len(V), np.inf); sv = np.zeros(len(V))
+        for a, b, s0 in segs:
+            ab = b - a; t = np.clip(((V - a) @ ab) / float(ab @ ab), 0, 1)
+            dd = np.linalg.norm(V - (a + t[:, None] * ab), axis=1); m = dd < best
+            best[m] = dd[m]; sv[m] = s0 + t[m] * np.linalg.norm(ab)
+        nrm = _normales(V, F)
+        V = V + (float(hs["amp"]) * np.cos(2 * np.pi * sv / float(hs["paso"])))[:, None] * nrm
+    return V, F
+
+
+def malla_placa(pr, lod=1.0):
+    nx = max(8, int(round((pr["x1"] - pr["x0"]) / 0.006 * lod))); ny = max(6, int(round((pr["y1"] - pr["y0"]) / 0.006 * lod)))
+    x = np.linspace(pr["x0"], pr["x1"], nx + 1); y = np.linspace(pr["y0"], pr["y1"], ny + 1)
+    X, Y = np.meshgrid(x, y, indexing="ij")
+    V = np.stack([X, Y, placa_z(X, Y, pr)], -1).reshape(-1, 3); F = []
+    for i in range(nx):
+        for j in range(ny):
+            a = i * (ny + 1) + j; b = a + ny + 1; F += [[a, b, a + 1], [b, b + 1, a + 1]]
+    return V, np.array(F, np.int64)
+
+
+def malla_lamina(pr, lod=1.0):
+    """Caja delgada subdividida (6 caras) proyectada con Newton sobre el SDF exacto: caras planas a +-e y borde
+    redondeado (semicilindros y esquinas esfericas). Error malla/SDF ~0 (prueba <= 1,5 mm)."""
+    o, uh, vh, nh, Lu, Lv, e = lamina_base(pr)
+    nu = max(6, int(round(Lu / 0.005 * lod))); nv = max(6, int(round(Lv / 0.005 * lod))); nw = 3
+    ext = np.array([Lu + 2 * e, Lv + 2 * e, 2 * e]); org = np.array([-e, -e, -e])
+    Vs, Fs, off = [], [], 0
+    for ax in range(3):                      # pares de caras perpendiculares al eje ax
+        i1, i2 = [k for k in range(3) if k != ax]
+        n1, n2 = [(nu, nv, nw)[k] for k in (i1, i2)]
+        s1 = np.linspace(0, 1, n1 + 1); s2 = np.linspace(0, 1, n2 + 1)
+        S1, S2 = np.meshgrid(s1, s2, indexing="ij")
+        for side in (0.0, 1.0):
+            L = np.zeros(S1.shape + (3,)); L[..., ax] = side; L[..., i1] = S1; L[..., i2] = S2
+            loc = (org + L * ext).reshape(-1, 3)
+            Vs.append(o + loc[:, :1] * uh + loc[:, 1:2] * vh + loc[:, 2:3] * nh)
+            F = []
+            for i in range(n1):
+                for j in range(n2):
+                    a = i * (n2 + 1) + j; b = a + n2 + 1
+                    F += [[a, b, a + 1], [b, b + 1, a + 1]]
+            F = np.array(F, np.int64)
+            out = (side > 0.5) == (((ax + 1) % 3 == i1))   # orientacion hacia fuera
+            Fs.append((F if out else F[:, ::-1]) + off); off += len(Vs[-1])
+    V = np.concatenate(Vs); F = np.concatenate(Fs)
+    for _ in range(6):
+        d = sdf_lamina(V, pr); h = 1e-6
+        g = np.stack([(sdf_lamina(V + h * np.eye(3)[k], pr) - d) / h for k in range(3)], 1)
+        V = V - d[:, None] * g / np.maximum((g * g).sum(1, keepdims=True), 1e-12)
+    ar = np.linalg.norm(np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]]), axis=1)
+    return V, F[ar > 1e-14]
+
+
+def malla_primitiva(pr, lod):
+    return {"elipsoide": malla_elipsoide, "capsulas": malla_capsulas, "placa": malla_placa,
+            "lamina": malla_lamina}[pr["tipo"]](pr, lod)
+
+
+def _ruido_baja(V, semilla):
+    """Variacion de color de baja frecuencia horneada (sin coste por frame)."""
+    s = float(semilla)
+    return (0.5 * np.sin(V[:, 0] * 83.0 + s) * np.sin(V[:, 1] * 71.0 + 2 * s) + 0.5 * np.sin(V[:, 2] * 97.0 + V[:, 0] * 41.0 + 3 * s))
+
+
+# ------------------------------------------------------------------ escena de contexto
+def organos_activos(cfg):
+    return [o for o in (cfg.get("contexto") or []) if o.get("visible", True)]
+
+
+class Contexto:
+    """Organos de contexto de un procedimiento: malla fusionada (V, N, C, M, F) y SDF por organo."""
+    def __init__(self, cfg, preset="baja"):
+        t0 = time.perf_counter()
+        self.cfg = cfg; self.ccfg = dict(cfg.get("contexto_cfg") or {})
+        self.organos = organos_activos(cfg)
+        self.preset = preset; lod = LOD.get(preset, 1.0)
+        mat_cols = self.ccfg.get("materiales") or {}
+        Vs, Fs, Cs, Ms, Ss, off = [], [], [], [], [], 0
+        self.rangos = []
+        for k, org in enumerate(self.organos):
+            if preset not in org.get("presets", list(LOD)):
+                continue
+            mat = org.get("material", "peritoneo"); mid = MATERIALES.get(mat, 5)
+            base = np.asarray(org.get("color") or mat_cols.get(mat, {}).get("color") or (0.8, 0.6, 0.55), np.float32)
+            for pr in org["primitivas"]:
+                V, F = malla_primitiva(pr, lod)
+                var = _ruido_baja(V, k + 1)[:, None] * 0.07
+                Vs.append(V); Fs.append(F + off); Cs.append(np.clip(base[None] * (1.0 + var), 0, 1))
+                Ms.append(np.full(len(V), mid, np.float32)); Ss.append(np.full(len(V), 1.0 if org.get("semirrigido") else 0.0, np.float32))   # hundimiento solo semirrigidos
+                self.rangos.append((org["nombre"], off, len(V))); off += len(V)
+        if Vs:
+            self.V = np.concatenate(Vs).astype(np.float32); self.F = np.concatenate(Fs).astype(np.int32)
+            self.N = _normales(self.V.astype(np.float64), self.F).astype(np.float32)
+            self.C = np.concatenate(Cs).astype(np.float32); self.M = np.concatenate(Ms); self.S = np.concatenate(Ss)
+        else:
+            self.V = np.zeros((0, 3), np.float32); self.F = np.zeros((0, 3), np.int32); self.N = self.V.copy()
+            self.C = self.V.copy(); self.M = np.zeros(0, np.float32); self.S = np.zeros(0, np.float32)
+        self.build_ms = round((time.perf_counter() - t0) * 1000, 1)
+
+    @property
+    def n_tris(self):
+        return int(len(self.F))
+
+    def sdf(self, P):
+        """(N,3) -> (N, n_organos) distancias con signo."""
+        P = np.atleast_2d(np.asarray(P, float))
+        return np.stack([sdf_organo(P, o) for o in self.organos], axis=1) if self.organos else np.zeros((len(P), 0))
+
+    def bbox(self):
+        if not len(self.V):
+            return None
+        return self.V.min(0).astype(float), self.V.max(0).astype(float)
+
+    def informe(self):
+        b = self.bbox()
+        return {"organos": [o["nombre"] for o in self.organos], "triangulos": self.n_tris, "vertices": int(len(self.V)),
+                "build_ms": self.build_ms, "preset": self.preset,
+                "bbox_m": None if b is None else [np.round(b[0], 3).tolist(), np.round(b[1], 3).tolist()]}
+
+
+# ------------------------------------------------------------------ validaciones (tests / check_anatomy3d)
+def caja_interior(cfg):
+    """Huella util del suelo de la caja (m) centrada en el campo: (x0, x1, y0, y1, alto). Medidas EXTERIORES del
+    fabricante menos la pared configurada (sin medida interior publicada: PROVISIONAL)."""
+    cj = cfg.get("caja") or {}
+    ext = np.asarray(cj.get("exterior_cm", [32, 26, 37]), float) / 100.0
+    pared = float(cj.get("pared_cm", 0.5)) / 100.0
+    W, H = cfg["field_m"]; cx, cy = W / 2, H / 2
+    lx, ly, lz = ext - 2 * pared
+    return cx - lx / 2, cx + lx / 2, cy - ly / 2, cy + ly / 2, lz
+
+
+def holguras(cfg, ctx=None):
+    """[(organo, estructura, holgura_m)] entre el contexto y las estructuras del campo (tubos + ganglios)."""
+    ctx = ctx or Contexto(cfg)
+    out = []
+    for s in cfg.get("structures", []):
+        P = np.asarray(s["pts"], float)
+        P = np.concatenate([P[i] + np.linspace(0, 1, 40)[:, None] * (P[i + 1] - P[i]) for i in range(len(P) - 1)])
+        D = ctx.sdf(P)
+        for k, o in enumerate(ctx.organos):
+            out.append((o["nombre"], s["name"], float(D[:, k].min() - s["radius"])))
+    return out
+
+
+def conflictos(cfg, ctx=None):
+    ok = {tuple(x) for x in cfg.get("contexts_intended", [])}
+    return [(o, s, g) for o, s, g in holguras(cfg, ctx) if g < 0 and (o, s) not in ok]
+
+
+def max_error_malla(ctx, org_i=None):
+    """Distancia maxima |SDF| de los vertices de la malla a la superficie de SU organo (m)."""
+    err = 0.0
+    names = [o["nombre"] for o in ctx.organos]
+    for nombre, off, n in ctx.rangos:
+        k = names.index(nombre)
+        if org_i is not None and k != org_i:
+            continue
+        d = sdf_organo(ctx.V[off:off + n], ctx.organos[k])
+        err = max(err, float(np.max(np.abs(d))))
+    return err
+
+
+def rayo_libre(ctx, a, b, margen=0.0, paso=0.0015):
+    """True si el segmento a->b no entra en ningun organo de contexto (con margen)."""
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    n = max(2, int(np.linalg.norm(b - a) / paso))
+    P = a + np.linspace(0, 1, n)[:, None] * (b - a)
+    D = ctx.sdf(P)
+    return bool(D.size == 0 or D.min() > margen)
+
+
+# ------------------------------------------------------------------ datos (shared/sim3d_contexto.json, solo escritorio)
+import json as _json
+import os as _os
+
+DATA_PATH = _os.path.join(_os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))), "shared", "sim3d_contexto.json")
+_DATOS = None
+
+
+def datos():
+    global _DATOS
+    if _DATOS is None:
+        with open(DATA_PATH, encoding="utf-8") as f:
+            _DATOS = _json.load(f)
+    return _DATOS
+
+
+def disponible(procedure):
+    return bool((datos().get("procedures", {}).get(procedure) or {}).get("contexto"))
+
+
+def _on(v):
+    if isinstance(v, str):
+        return v.strip().lower() in ("on", "1", "true", "si", "sí", "yes")
+    return bool(v)
+
+
+def pedido(local_cfg):
+    """True si config.yaml / --contexto piden el contexto (por defecto: contexto_cfg.activo = off)."""
+    v = (local_cfg or {}).get("contexto", None)
+    return _on(datos().get("contexto_cfg", {}).get("activo", "off") if v is None else v)
+
+
+def aplicar(cfg, procedure, local_cfg=None):
+    """Configuracion con el contexto encendido (copia superficial: no muta los dicts compartidos). Devuelve cfg sin
+    cambios si el procedimiento no tiene contexto."""
+    if not disponible(procedure):
+        return cfg
+    d = datos(); p = d["procedures"][procedure]
+    c = dict(cfg)
+    cc = {**d.get("contexto_cfg", {})}
+    if local_cfg is not None and "contexto_halo" in local_cfg:
+        cc["halo"] = _on(local_cfg["contexto_halo"])
+    c["contexto_cfg"] = cc; c["caja"] = d.get("caja", {})
+    c["contexto"] = p["contexto"]; c["contexts_intended"] = p.get("contexts_intended", [])
+    c["colors"] = {**cfg.get("colors", {}), **p.get("colors_realista", {})}
+    if p.get("virtual_scope_contexto"):
+        c["virtual_scope"] = {**cfg.get("virtual_scope", {}), **p["virtual_scope_contexto"]}
+    c["contexto_activo"] = True
+    return c

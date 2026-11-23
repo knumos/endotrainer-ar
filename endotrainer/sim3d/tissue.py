@@ -33,6 +33,8 @@ _FACES = [(1, 2, 3), (0, 3, 2), (0, 1, 3), (0, 2, 1)]   # caras exteriores (tet 
 
 
 class Tissue3D:
+    contexto = ctx_contacto = None             # 1.3.44 (solo con el contexto encendido)
+
     def __init__(self, cfg, preset="media", substeps=None):
         self.cfg = cfg; self.timers = timers_cfg(cfg)
         t0 = time.perf_counter()
@@ -67,6 +69,13 @@ class Tissue3D:
         # G7: zonas de grasa a preservar (limpiarlas penaliza; no bloquea)
         self.keep_zones = [(z.get("label", f"grasa a preservar {i + 1}"), self._zone_mask(z, fallback=False))
                            for i, z in enumerate(_zones(cfg.get("keep_fat")))]
+        # 1.3.44: organos de contexto (solo con --contexto on: cfg["contexto_activo"]); apagado = ni un objeto nuevo
+        self.contexto = self.ctx_contacto = None
+        if cfg.get("contexto_activo") and cfg.get("contexto"):
+            from .contexto import Contexto
+            from .contexto_contacto import ContactoContexto
+            self.contexto = Contexto(cfg, preset)
+            self.ctx_contacto = ContactoContexto(self.contexto, cfg, self._event, self._banner)
         self.reset()
 
     def _zone_mask(self, z, fallback=True):
@@ -98,6 +107,7 @@ class Tissue3D:
         self.bleeds = []; self.smoke = np.zeros((0, 7), np.float32)   # x,y,z,vx,vy,vz,edad
         self.events = []; self.banner, self.banner_until = None, -1.0
         self.grasps, self.tears, self.tears_critical, self.thermal, self.contacts = 0, 0, 0, 0, 0
+        self.thermal_tipo = {}                  # 1.3.45: energia_cerca_critica por tipo de critica (peso por tipo)
         self.max_stretch, self.cleared_fat, self.cautery_s = 1.0, 0, 0.0
         self.alert_levels, self.invasions, self._inside, self._last_alert = {}, 0, set(), {}
         self._last_clear = {}; self.t = 0.0; self.sim_ms = []; self._t_last = None
@@ -105,6 +115,8 @@ class Tissue3D:
         self.vasos_ligados = {}; self._ligation_hold = {}
         self.cvs_at = None; self.cvs_blocked = 0; self._last_cvs_block = {}          # G5
         self.keep_fat_hits = 0; self._last_keep = {}                                  # G7
+        if getattr(self, "ctx_contacto", None) is not None:
+            self.ctx_contacto.reset()
         ex = self.cfg.get("excision")
         self.ex = None if not ex else {"marked": set(), "full": set(), "margin_min": None, "close": 0, "deep": 0, "freed_t": None, "_last": -9.0}
 
@@ -536,13 +548,21 @@ class Tissue3D:
                 else:
                     tips[h] = p; tr[h] = 0.0012   # la punta empuja el tejido (radio de mordaza)
                 self._ligate(hand, p, bool(tl.get("cautery")), now, tdt)
+                th0 = self.thermal
                 self._clear_and_energy(hand, p, jaw, bool(tl.get("cautery")), now, dt)
                 self._alerts(hand, p, now)
-            elif hand in self.grab:
-                self._release(hand)
+                if self.ctx_contacto is not None:
+                    self._contexto(hand, p, bool(tl.get("cautery")), now, self.thermal > th0)
+            else:
+                if self.ctx_contacto is not None:
+                    self.ctx_contacto.salir(hand)
+                if hand in self.grab:
+                    self._release(hand)
             self.jaw[hand] = jaw if p is not None else None
         for hand in list(self.jaw):
             if hand not in tools:
+                if self.ctx_contacto is not None:
+                    self.ctx_contacto.salir(hand)
                 if hand in self.grab:
                     self._release(hand)
                 self.jaw[hand] = None
@@ -735,6 +755,8 @@ class Tissue3D:
             ka = ("energia", hand) if per_hand else ("energia", name)
             if dist < cc["thermal_spread_m"] and now - self._last_alert.get(ka, -1e9) > 1.0:
                 self.thermal += 1; self._last_alert[ka] = now    # 1 aviso/s por mano (o por estructura con alertas_por_mano: false)
+                kind = next((s.get("kind", "") for s in self.scene.structures if s["name"] == name), "")
+                self.thermal_tipo[kind] = self.thermal_tipo.get(kind, 0) + 1
                 extra = {"estructuras": self._criticals_within(p, cc["thermal_spread_m"])} if per_hand else {}
                 self._event("energia_cerca_critica", now, estructura=name, dist_mm=round(dist * 1000, 1), **extra)
                 self._banner(f"ENERGÍA A {dist * 1000:.1f} mm DE {name.upper()} (difusión térmica)", now)
@@ -791,6 +813,18 @@ class Tissue3D:
             self._inside.add(key)
         else:
             self._inside.discard(key)
+
+    def _contexto(self, hand, p, cautery, now, termico):
+        """1.3.44: contacto con los organos de contexto. Precedencia: si en este instante manda una regla de las
+        criticas (invasion nivel 2, o energia a < difusion termica de una critica), el evento de contexto se registra
+        como suprimido y no puntua."""
+        lvl, _, dist = self.alert_levels.get(hand, (0, "", 1.0))
+        sup = None
+        if lvl >= 2:
+            sup = "invasion_zona_critica"
+        elif termico or (cautery and dist < float(self.cfg["clear"]["thermal_spread_m"])):
+            sup = "energia_cerca_critica"
+        self.ctx_contacto.evaluar(hand, p, cautery, now, sup)
 
     def cfg_alert(self):
         return self.cfg.get("alerts", {"warn_m": 0.005, "crit_m": 0.002, "cooldown_s": 1.5})
@@ -880,6 +914,7 @@ class Tissue3D:
         return {"preset": self.scene.preset, "tets": int(self.scene.n_tets), "vertices": int(len(self.scene.X)),
                 "subpasos": self.substeps, "agarres": self.grasps, "desgarros": self.tears,
                 "desgarros_junto_a_critica": self.tears_critical, "energia_cerca_critica": self.thermal,
+                **({"energia_cerca_critica_por_tipo": dict(self.thermal_tipo)} if self.cfg.get("energia_cerca_critica_pesos") else {}),
                 "invasiones_zona_critica": self.invasions, "contactos_estructura": self.contacts,
                 "estiramiento_max": round(float(self.max_stretch), 3), "grasa_retirada_pct": round(float(self.cleared_pct()), 1),
                 "tiempo_energia_s": round(self.cautery_s, 1),
@@ -896,4 +931,5 @@ class Tissue3D:
                    if self.cfg.get("cvs_gate") else {}),
                 **({"grasa_preservar_avisos": self.keep_fat_hits, "grasa_preservar_retirada_pct": self.keep_fat_pcts()}
                    if self.keep_zones else {}),
+                **({"contexto": self.ctx_contacto.report()} if getattr(self, "ctx_contacto", None) is not None else {}),
                 "eventos": self.events[-50:]}

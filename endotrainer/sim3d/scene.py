@@ -21,9 +21,16 @@ def poly_dist(p, pts):
 
 
 def fat_top(x, y, cfg):
-    """Superficie superior de la grasa: algo abombada sobre la fosa, mas fina en los bordes."""
+    """Superficie superior de la grasa: algo abombada sobre la fosa, mas fina en los bordes.
+    1.3.45: espejo_datos "x"/"y" (revision de orientacion de Anat) refleja tambien esta superficie procedural, asi la
+    escena entera es la imagen especular exacta de la de 1.3.44 (ganglios y estructuras a la misma profundidad bajo la grasa)."""
     W, H = cfg["field_m"]; th = cfg["fat_thickness_m"]
     u, v = x / W, y / H
+    e = cfg.get("espejo_datos")
+    if e == "x":
+        u = 1.0 - u
+    elif e == "y":
+        v = 1.0 - v
     return th * (0.75 + 0.25 * np.sin(np.pi * u) * np.sin(np.pi * v) + 0.05 * np.sin(7 * u + 3 * v))
 
 

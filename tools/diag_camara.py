@@ -9,6 +9,8 @@ Uso (Windows: diag_camara_windows.bat):
   python tools/diag_camara.py --camera 1 --secs 3
   python tools/diag_camara.py --backends dshow,msmf --formats MJPG,YUY2 --sizes 640x480,1280x720
   python tools/diag_camara.py --listar              # que indices de camara abren
+1.3.44: metodo "simulador" (por defecto, primero): abre EXACTAMENTE como el simulador (endotrainer/core/cam_formato.py:
+verifica el FOURCC real y los FPS de ~1 s y reintenta hasta 3 veces con otras secuencias) y anota la secuencia que funciono.
 Sirve igual para una webcam USB que para un movil usado como webcam (p. ej. Flip 7 por USB)."""
 import argparse, csv, json, os, sys, time
 from datetime import datetime
@@ -53,7 +55,7 @@ def tracking_cost_ms(frame, n=10):
     return (time.perf_counter() - t0) / n * 1000
 
 
-def probe(index, backend, fourcc, size, secs=2.0, warmup=5, capture_cls=None, method="set"):
+def probe(index, backend, fourcc, size, secs=2.0, warmup=5, capture_cls=None, method="set", clock=None):
     """Abre la camara con (backend, FOURCC, tamano) y mide. method="set": como el simulador (FOURCC antes y despues
     del tamano con cap.set); method="params": FOURCC/tamano/fps como parametros de apertura (OpenCV >= 4.6), que es
     como DirectShow fija el formato de forma fiable en algunos drivers."""
@@ -61,7 +63,15 @@ def probe(index, backend, fourcc, size, secs=2.0, warmup=5, capture_cls=None, me
     w, h = (int(v) for v in size.lower().split("x"))
     row = {"backend": backend, "metodo": method, "pedido_formato": fourcc or "(driver)", "pedido": f"{w}x{h}", "abre": False}
     t0 = time.perf_counter()
-    if method == "params":
+    if method == "simulador":                 # 1.3.44: misma apertura que el simulador (verificacion + reintentos)
+        from endotrainer.core import cam_formato as CF
+        cap, _f, inf = CF.abrir_verificado(cap_cls, index, BACKENDS.get(backend, cv2.CAP_ANY), fourcc or None, w, h, 30,
+                                           extra=lambda c: c.set(cv2.CAP_PROP_BUFFERSIZE, 1), clock=clock or time.perf_counter)
+        row.update(secuencia=inf.get("secuencia"), secuencia_ok=inf.get("secuencia_ok"), intentos=len(inf["intentos"]),
+                   intentos_detalle=inf["intentos"], aviso=inf.get("aviso"))
+        if cap is None:
+            return {**row, "nota": "no abre o no entrega imagen (el simulador abriria sin forzar formato)"}
+    elif method == "params":
         prm = ([cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*fourcc)] if fourcc else []) + \
               [cv2.CAP_PROP_FRAME_WIDTH, w, cv2.CAP_PROP_FRAME_HEIGHT, h, cv2.CAP_PROP_FPS, 30]
         cap = cap_cls(index, BACKENDS.get(backend, cv2.CAP_ANY), prm)
@@ -72,7 +82,7 @@ def probe(index, backend, fourcc, size, secs=2.0, warmup=5, capture_cls=None, me
             return {**row, "nota": "no abre"}
         row["abre"] = True
         code = cv2.VideoWriter_fourcc(*fourcc) if fourcc else None
-        if method != "params":
+        if method == "set":
             if code is not None:
                 cap.set(cv2.CAP_PROP_FOURCC, code)
             cap.set(cv2.CAP_PROP_FRAME_WIDTH, w); cap.set(cv2.CAP_PROP_FRAME_HEIGHT, h); cap.set(cv2.CAP_PROP_FPS, 30)
@@ -146,7 +156,7 @@ def list_cameras(backends, max_index=5, capture_cls=None):
     return out
 
 
-COLS = ["backend", "metodo", "pedido_formato", "pedido", "formato_real", "real", "fps_driver", "fps_medido", "lectura_ms_media",
+COLS = ["backend", "metodo", "secuencia", "intentos", "pedido_formato", "pedido", "formato_real", "real", "fps_driver", "fps_medido", "lectura_ms_media",
         "lectura_ms_p95", "tracking_ms", "primer_frame_ms", "nota"]
 
 
@@ -177,7 +187,8 @@ def main(argv=None):
     ap.add_argument("--formats", default=",".join(f or "driver" for f in DEFAULT_FORMATS))
     ap.add_argument("--sizes", default=",".join(DEFAULT_SIZES)); ap.add_argument("--out", default="informes")
     ap.add_argument("--listar", action="store_true", help="solo lista los indices de camara que abren")
-    ap.add_argument("--metodos", default="set,params", help="set (como el simulador) y/o params (parametros de apertura)")
+    ap.add_argument("--metodos", default="simulador,set,params",
+                    help="simulador (apertura real del simulador 1.3.44, con verificacion y reintentos), set y/o params")
     a = ap.parse_args(argv)
     backends = [b.strip().lower() for b in a.backends.split(",") if b.strip()]
     if a.listar:
@@ -186,8 +197,8 @@ def main(argv=None):
         return 0
     formats = ["" if f.strip().lower() in ("driver", "") else f.strip().upper()[:4] for f in a.formats.split(",")]
     sizes = [s.strip() for s in a.sizes.split(",") if s.strip()]
-    methods = [m.strip() for m in a.metodos.split(",") if m.strip() in ("set", "params")]
-    combos = [(b, m, fc, sz) for b in backends for m in methods for fc in formats for sz in sizes if not (m == "params" and not fc)]
+    methods = [m.strip() for m in a.metodos.split(",") if m.strip() in ("simulador", "set", "params")]
+    combos = [(b, m, fc, sz) for b in backends for m in methods for fc in formats for sz in sizes if not (m in ("params", "simulador") and not fc)]
     rows = []; total = len(combos); k = 0
     for b, m, fc, sz in combos:
         k += 1
@@ -197,7 +208,9 @@ def main(argv=None):
         except Exception as e:      # noqa: BLE001  (un backend roto no para el diagnostico)
             r = {"backend": b, "metodo": m, "pedido_formato": fc or "(driver)", "pedido": sz, "abre": False, "nota": f"error {e!r}"[:120]}
         rows.append(r)
-        print(f"{r.get('formato_real', '-')} {r.get('real', '-')} {r.get('fps_medido', '-')} fps {r.get('nota', '')}")
+        print(f"{r.get('formato_real', '-')} {r.get('real', '-')} {r.get('fps_medido', '-')} fps {r.get('nota', '')}"
+              + (f" · secuencia {r.get('secuencia')} ({r.get('intentos')} intento/s)" if m == "simulador" else "")
+              + (f" · {r['aviso']}" if r.get("aviso") else ""))
     best, cfg = recommend(rows)
     meta = {"fecha": datetime.now().strftime("%Y-%m-%d %H:%M"), "camara": a.camera, "secs": a.secs}
     from endotrainer.core.storage import private_dir, private_open    # 1.3.26: 0700/0600 y exclusivo, como el resto

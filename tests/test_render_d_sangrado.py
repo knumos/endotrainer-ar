@@ -319,7 +319,11 @@ class RenderOn(unittest.TestCase):
     def test_roi_mas_roja_y_fondo_intacto(self):
         out = {}
         for name, rd in (("off", None), ("on", {"sangrado": "on"})):
-            a3, sim = _sim("pelvis", rd, 640, 360); _guion(a3, sim, 45)
+            a3, sim = _sim("pelvis", rd, 640, 360)
+            # 1.3.45: la pelvis tiene optica propia (hoja_giro_deg 90); esta prueba de color usa la vista de 1.3.44
+            from endotrainer.sim3d.ar import VirtualScope
+            from endotrainer import shared
+            sim.scope = VirtualScope({"virtual_scope": shared.data()["sim3d_gpu"]["virtual_scope"]}); _guion(a3, sim, 45)
             r = sim.renderer
             col = np.frombuffer(r.col_tex.read(), np.float16).reshape(360, 640, 4).astype(float)
             dep = np.frombuffer(r.dep_tex.read(), np.float32).reshape(360, 640)

@@ -165,7 +165,8 @@ class RenderOcclusion(unittest.TestCase):
     def test_tip_inside_tissue_is_covered(self):
         # punta 8 mm bajo la superficie y vastago casi paralelo: dentro de la grasa -> el tejido la tapa
         p = self.surf - np.array([0, 0, 0.008])
-        tl = {"pos": self.surf.copy(), "occ_pos": p, "axis": np.array([1.0, 0.15, 0.0]), "len": 0.05, "jaw": "CERRADA",
+        # 1.3.45: hemicolectomia_izq reflejada en x (revision de orientacion): el vastago se refleja igual (antes +x)
+        tl = {"pos": self.surf.copy(), "occ_pos": p, "axis": np.array([-1.0, 0.15, 0.0]), "len": 0.05, "jaw": "CERRADA",
               "cautery": False, "occ": True, "occ_eje": True}
         raw = self.frame_with_forceps({**tl, "pos": p})
         cam_px = self.magenta(raw); self.assertGreater(cam_px, 30)

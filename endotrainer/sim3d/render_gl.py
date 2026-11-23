@@ -356,6 +356,13 @@ class LapRenderer:
                 self.static_done[s["name"]] = vao; self._static_bufs.extend(bufs)
         if self.smap is not None:              # F4: proyectores estaticos (solo posicion), una vez
             self._init_smap_estaticas(tissue)
+        # 1.3.44: contexto anatomico (solo con --contexto on: el tejido trae la malla). Apagado: ni un objeto GL nuevo.
+        self.ctxgl = None; self.tool_cols = None
+        if getattr(tissue, "contexto", None) is not None and len(tissue.contexto.F):
+            from .contexto_vis import ContextoGL
+            self.ctxgl = ContextoGL(ctx, moderngl, tissue.contexto, cfg, tissue.scene.structures, self.preset)
+        if cfg.get("contexto_activo"):         # aspecto realista: vastago negro, mordazas de acero (pinzas de 5 mm)
+            self.tool_cols = ((0.05, 0.05, 0.06), (0.70, 0.71, 0.73))
         # tejido dinamico
         n = len(tissue.scene.X)
         self.fat_col = np.array(colors["grasa"], np.float32); self.node_col = np.array(colors["ganglio"], np.float32)
@@ -735,7 +742,8 @@ class LapRenderer:
         for tl in tools:
             p, axis, jaw = np.asarray(tl["pos"], float), np.asarray(tl["axis"], float), tl.get("jaw")
             axis = axis / np.linalg.norm(axis)
-            col = np.array((0.55, 0.56, 0.58), np.float32)
+            tc = getattr(self, "tool_cols", None) or ((0.55, 0.56, 0.58), (0.35, 0.36, 0.38))
+            col = np.array(tc[0], np.float32)
             L = float(np.clip(tl.get("len", 0.12), 0.12, 0.40))   # 1.3.22: hasta el borde si el eje viene de la imagen
             V, N, F = tube_mesh([p + axis * 0.009, p + axis * L], 0.0025, 12, 2)
             out.append((V, N, np.tile(col, (len(V), 1)), F))
@@ -743,7 +751,7 @@ class LapRenderer:
             op = 0.004 if jaw == "ABIERTA" else 0.0006
             for sg in (-1, 1):
                 V, N, F = tube_mesh([p + axis * 0.009 + side * sg * 0.0007, p + side * sg * op], 0.0009, 10, 2)
-                jc = np.array((0.85, 0.75, 0.25) if tl.get("cautery") else (0.35, 0.36, 0.38), np.float32)
+                jc = np.array((0.85, 0.75, 0.25) if tl.get("cautery") else tc[1], np.float32)
                 out.append((V, N, np.tile(jc, (len(V), 1)), F))
         return out
 
@@ -757,16 +765,17 @@ class LapRenderer:
                 a = cc[k] = np.tile(np.array(col, np.float32), (n, 1))
             return a
         specs, cols = [], []
+        tc = getattr(self, "tool_cols", None) or ((0.55, 0.56, 0.58), (0.35, 0.36, 0.38))
         for tl in tools:
             p, axis, jaw = np.asarray(tl["pos"], float), np.asarray(tl["axis"], float), tl.get("jaw")
             axis = axis / np.linalg.norm(axis)
             L = float(np.clip(tl.get("len", 0.12), 0.12, 0.40))
-            specs.append(([p + axis * 0.009, p + axis * L], 0.0025, 12, 2)); cols.append((0.55, 0.56, 0.58))
+            specs.append(([p + axis * 0.009, p + axis * L], 0.0025, 12, 2)); cols.append(tuple(tc[0]))
             side = side_vector(axis)
             op = 0.004 if jaw == "ABIERTA" else 0.0006
             for sg in (-1, 1):
                 specs.append(([p + axis * 0.009 + side * sg * 0.0007, p + side * sg * op], 0.0009, 10, 2))
-                cols.append((0.85, 0.75, 0.25) if tl.get("cautery") else (0.35, 0.36, 0.38))
+                cols.append((0.85, 0.75, 0.25) if tl.get("cautery") else tuple(tc[1]))
         return [(V, N, tile(c, len(V)), F) for (V, N, F), c in zip(tubes_fast(specs), cols)]
 
     def _render_scene(self, frame_bgr, K, R, tvec, now, tools=(), opacity=0.96, dim=1.0, upload_cam=True):
@@ -853,6 +862,9 @@ class LapRenderer:
                 if s["name"] in getattr(t, "vasos_ligados", {}):
                     vao = self.static_done.get(s["name"], vao)
                 vao.render()
+        if self.ctxgl is not None:             # 1.3.44: organos de contexto (programa propio, un draw call)
+            with tm.pase("contexto"):
+                self.ctxgl.draw(mvp, eye, self.rc["light_power"], self.ctxgl.tips_uniform(getattr(t.ctx_contacto, "ultimo", None)))
         # tejido
         if pre is None:
             with tm.cpu("cpu_sync_fisica"):    # con CUDA incluye la espera del solver (positions() sincroniza)
@@ -872,6 +884,9 @@ class LapRenderer:
             if len(F):
                 self.vao_t.render()
             ctx.disable(self.mgl.BLEND)
+        if self.ctxgl is not None and self.ctxgl.halo_on:
+            with tm.pase("halo"):              # 1.3.44: halo de la critica en alerta (aditivo, a traves de la grasa)
+                self.ctxgl.draw_halo(mvp, eye, getattr(t, "alert_levels", {}), now)
         _u(pm, "procedural", 0.0); _u(pm, "alpha", 1.0); _u(pm, "rough", 0.25); _u(pm, "wet", 1.6)
         if self._sombra_on:
             _u(pm, "nsh", 0)                   # instrumentos y mallas extra (hilo, aguja) sin sombra
@@ -1071,6 +1086,8 @@ class LapRenderer:
                     pass
             setattr(self, nm, None)
         self._release_sangrado(); self._release_detalle(); self._release_ao(); self._release_smap(); self._release_occ()
+        if getattr(self, "ctxgl", None) is not None:
+            self.ctxgl.release(); self.ctxgl = None
         for obj in getattr(self, "_screen_res", []):
             try:
                 obj.release()

@@ -1,5 +1,5 @@
 {
- "version": "1.3.43",
+ "version": "1.3.45",
  "_nota": "Fuente UNICA de contenido compartido (Python + Web). Coordenadas normalizadas: origen centro, 1.0 = media altura (360 px a 1280x720), y hacia abajo. Contenido clinico APROXIMADO, pendiente de revision.",
  "reference": {
   "width": 1280,
@@ -2476,6 +2476,36 @@
    "pelvis": {
     "title": "Linfadenectomía pélvica + disección",
     "side": "derecha",
+    "hoja_giro_deg": 90,
+    "_hoja_giro_deg": "1.3.45 (revisión de Anat): óptica umbilical mirando a la pared pélvica derecha; con la hoja canónica el giro 90 deja lo caudal ARRIBA (vasos ilíacos de abajo = craneal hacia arriba = caudal) y la pared lateral a la DERECHA, lo medial a la izquierda. El campo de 100 mm cabe en el alto de la hoja sin pisar los marcadores.",
+    "virtual_scope": {
+     "trocar": [
+      -0.075,
+      0.035,
+      0.16
+     ],
+     "aim": [
+      -0.05,
+      0.035,
+      -0.02
+     ],
+     "optic_deg": 30,
+     "phi_deg": 270,
+     "roll_deg": 0,
+     "trocars_tools": {
+      "izquierda": [
+       -0.045,
+       0.085,
+       0.11
+      ],
+      "derecha": [
+       -0.045,
+       -0.015,
+       0.11
+      ]
+     },
+     "_nota": "1.3.45: óptica virtual = la global girada 90° alrededor del centro del campo (coherente con hoja_giro_deg 90). Posiciones de trocares APROXIMADAS."
+    },
     "_mapa": "Pared pélvica DERECHA (ejes de sim3d_gpu._nota): x craneal -> caudal (x=0 en la bifurcación ilíaca común), y lateral -> medial, z hacia la óptica. APROXIMADO.",
     "hints": [
      "Expón el campo: tracción de la grasa con la pinza izquierda hacia medial.",
@@ -2499,7 +2529,8 @@
       "Ureter"
      ]
     ],
-    "nivel": 2
+    "nivel": 2,
+    "_orientacion_1345": "Revisión de orientación de Anat (1.3.45): giro 90 de la hoja (det +1, sin espejo)."
    },
    "anastomosis": {
     "title": "Anastomosis intestinal termino-terminal (delgado)",
@@ -2563,7 +2594,7 @@
     "title": "VATS izquierda · linfadenectomía mediastínica (4L, 7, 10L)",
     "side": "izquierda",
     "engine": "tissue",
-    "_mapa": "x = posterior (vago, columna) -> anterior (frénico), y = caudal (bronquio principal izq.) -> craneal (cayado aórtico), z hacia la óptica = lateral (hemitórax izq.); más profundo = medial (tráquea, esófago). El frénico pasa por delante de la raíz del pulmón y el vago por detrás (StatPearls 'Anatomy, Thorax, Phrenic Nerves', PMID 30020697). APROXIMADO.",
+    "_mapa": "x = anterior (frénico) -> posterior (vago, columna), y = caudal (bronquio principal izq.) -> craneal (cayado aórtico), z hacia la óptica = lateral (hemitórax izq.); más profundo = medial (tráquea, esófago). Puerto lateral izquierdo con craneal arriba: anterior a la IZQUIERDA. 1.3.45: espejo x -> W − x (revisión de Anat). El frénico pasa por delante de la raíz del pulmón y el vago por detrás (StatPearls 'Anatomy, Thorax, Phrenic Nerves', PMID 30020697). El modo 2D de la web (_mapa_2d) NO se reflejó (web congelada). APROXIMADO.",
     "fat_thickness_m": 0.026,
     "_mapa_2d": "x = 0.05 + 0.05*u, y = 0.035 - 0.05*v (u,v de modes[vats].anatomy); profundidad z y radios reales APROXIMADOS",
     "structures": [
@@ -2574,22 +2605,22 @@
       "radius": 0.012,
       "pts": [
        [
-        0.0,
+        0.1,
         0.06,
         0.004
        ],
        [
-        0.019,
+        0.081,
         0.07,
         0.004
        ],
        [
-        0.04,
+        0.06,
         0.07,
         0.004
        ],
        [
-        0.0575,
+        0.0425,
         0.066,
         0.004
        ]
@@ -2602,17 +2633,17 @@
       "radius": 0.009,
       "pts": [
        [
-        0.0225,
+        0.0775,
         0.036,
         0.009
        ],
        [
-        0.045,
+        0.055,
         0.038,
         0.009
        ],
        [
-        0.065,
+        0.035,
         0.034,
         0.009
        ]
@@ -2625,12 +2656,12 @@
       "radius": 0.0014,
       "pts": [
        [
-        0.022,
+        0.078,
         0.062,
         0.006
        ],
        [
-        0.024,
+        0.076,
         0.042,
         0.012
        ]
@@ -2643,37 +2674,37 @@
       "radius": 0.0009,
       "pts": [
        [
-        0.0082,
+        0.0918,
         0.05,
         0.0133
        ],
        [
-        0.016,
+        0.084,
         0.0458,
         0.0065
        ],
        [
-        0.026,
+        0.074,
         0.0448,
         0.0008
        ],
        [
-        0.0325,
+        0.0675,
         0.0478,
         -0.0055
        ],
        [
-        0.031,
+        0.069,
         0.057,
         -0.0105
        ],
        [
-        0.027,
+        0.073,
         0.066,
         -0.0115
        ],
        [
-        0.024,
+        0.076,
         0.076,
         -0.011
        ]
@@ -2687,22 +2718,22 @@
       "radius": 0.0015,
       "pts": [
        [
-        0.004,
+        0.096,
         0.072,
         0.0185
        ],
        [
-        0.0075,
+        0.0925,
         0.056,
         0.017
        ],
        [
-        0.01,
+        0.09,
         0.035,
         0.004
        ],
        [
-        0.013,
+        0.087,
         0.01,
         0.004
        ]
@@ -2715,17 +2746,17 @@
       "radius": 0.001,
       "pts": [
        [
-        0.086,
+        0.014,
         0.066,
         0.012
        ],
        [
-        0.088,
+        0.012,
         0.04,
         0.012
        ],
        [
-        0.085,
+        0.015,
         0.0125,
         0.012
        ]
@@ -2738,12 +2769,12 @@
       "radius": 0.0065,
       "pts": [
        [
-        0.046,
+        0.054,
         0.0205,
         0.006
        ],
        [
-        0.046,
+        0.054,
         0.0,
         0.006
        ]
@@ -2754,7 +2785,7 @@
      {
       "name": "Ganglio 4L",
       "c": [
-       0.03,
+       0.07,
        0.0515,
        0.0045
       ],
@@ -2763,7 +2794,7 @@
      {
       "name": "Ganglio 7",
       "c": [
-       0.03,
+       0.07,
        0.02,
        0.0055
       ],
@@ -2772,7 +2803,7 @@
      {
       "name": "Ganglio 10L",
       "c": [
-       0.058,
+       0.042,
        0.021,
        0.011
       ],
@@ -2813,13 +2844,15 @@
      "Revisa hemostasia y que no quede ganglio parcialmente expuesto."
     ],
     "_fuentes": "Cayado aórtico Ø24 mm: arco transverso distal 26,1 ± 4,1 mm e istmo 24,7 ± 4,0 mm (Hager et al., J Thorac Cardiovasc Surg 2002;123:1060-6, PMID 12063451). Arteria pulmonar izquierda Ø18 mm: media 18,1 ± 4,3 mm (Pirinç et al., Anatomy 2020;14:22-8, doi:10.2399/ana.20.013); límite superior normal 22,1 mm (Bozlar et al., Acta Radiol 2007;48:1086-91, PMID 17963079). Recurrente izquierdo: nace del vago a la izquierda del cayado y lo rodea por debajo donde se inserta el ligamento arterioso (Gray's Anatomy, 20.ª ed., texto de dominio público en IMAIOS). Bronquio principal izq. Ø13 mm: menor que el derecho (Gray's). Estaciones 4L/5 (mapa IASLC; Rusch et al., J Thorac Oncol 2009;4:568-77, PMID 19357537): 4L = a la izquierda del borde lateral izquierdo de la tráquea y MEDIAL al ligamento arterioso, entre el borde superior del cayado y el borde superior de la AP izquierda; 5 (subaórtica) = LATERAL al ligamento arterioso, entre el borde inferior del cayado y el borde superior de la AP izquierda; el ligamento arterioso es el límite entre ambas (Kim, van Beek y Murchison, Tuberc Respir Dis 2015;78:180-9, PMID 26175770, PMC4499584). En el modelo z = hacia la óptica = lateral (hemitórax izq.): el ganglio 4L tiene su centro 4,6 mm medial al eje del ligamento (APROXIMADO; ligamento 3 mm más lateral que antes para dejar sitio al ganglio dentro de la grasa).",
-    "nivel": 2
+    "nivel": 2,
+    "_orientacion_1345": "Revisión de orientación de Anat (1.3.45): los datos eran la imagen ESPECULAR de la anatomía (det −1; ningún giro de la hoja lo corrige). Espejo x -> W − x aplicado a los DATOS (puntos, ganglios, cajas), nunca a la imagen (la pinza real se vería al revés). Giro de la hoja 0. Rompe la paridad con el modo 2D de la web congelada (aceptado).",
+    "espejo_datos": "x"
    },
    "tamis": {
     "title": "TAMIS · escisión de espesor completo (margen 1 cm)",
     "side": "pared posterior",
     "engine": "tissue",
-    "_mapa": "Pared rectal POSTERIOR vista desde la luz: x = circunferencial (izquierda <-> derecha del paciente; canal de radio tubular.lumen_r_m alrededor de un eje paralelo a y), y = eje del recto, z hacia la luz (la grasa perirrectal queda por fuera). El campo cubre ~140° de la circunferencia posterior: la pared anterior real (próstata/vagina) queda fuera; por eso no se dibuja banda no-go en 3D (estaba sobre la pared posterior, a 28 mm de la lesión; R11.4) y el aviso queda en el HUD (aviso_hud) y en los pasos. APROXIMADO.",
+    "_mapa": "Pared rectal POSTERIOR vista desde la luz: x = circunferencial, de DERECHA a IZQUIERDA del paciente en litotomía (1.3.45, revisión de Anat; en prono/navaja cambia el lado, PMID 36244050; canal de radio tubular.lumen_r_m alrededor de un eje paralelo a y), y = eje del recto, z hacia la luz (la grasa perirrectal queda por fuera). El campo cubre ~140° de la circunferencia posterior: la pared anterior real (próstata/vagina) queda fuera; por eso no se dibuja banda no-go en 3D (estaba sobre la pared posterior, a 28 mm de la lesión; R11.4) y el aviso queda en el HUD (aviso_hud) y en los pasos. APROXIMADO.",
     "fat_thickness_m": 0.014,
     "procedural_tex": 0.35,
     "layers": [
@@ -3130,6 +3163,36 @@
     "title": "Ivor Lewis 1/3 · fase abdominal (movilización gástrica, AGI, ganglios 7/9/8a/11p/3a)",
     "engine": "tissue",
     "side": "abdomen superior",
+    "hoja_giro_deg": 180,
+    "_hoja_giro_deg": "1.3.45 (revisión de Anat): y = craneal -> caudal visto desde el ombligo; con la hoja canónica (ID 0 arriba-izq.) el giro 180 deja lo craneal ARRIBA y la derecha del paciente a la IZQUIERDA, como en quirófano.",
+    "virtual_scope": {
+     "trocar": [
+      0.05,
+      0.16,
+      0.16
+     ],
+     "aim": [
+      0.05,
+      0.135,
+      -0.02
+     ],
+     "optic_deg": 30,
+     "phi_deg": 0,
+     "roll_deg": 0,
+     "trocars_tools": {
+      "izquierda": [
+       0.1,
+       0.13,
+       0.11
+      ],
+      "derecha": [
+       0.0,
+       0.13,
+       0.11
+      ]
+     },
+     "_nota": "1.3.45: óptica virtual umbilical (caudal) mirando a craneal = la global girada 180° alrededor del centro del campo; coherente con hoja_giro_deg 180 (sin hoja se ve igual que con la hoja canónica). Trocares de trabajo caudales. Posiciones de trocares APROXIMADAS."
+    },
     "fat_thickness_m": 0.026,
     "_mapa": "y = craneocaudal (y=0 hiato), x = izquierda (bazo) -> derecha (hígado), z hacia la óptica. Geometría APROXIMADA (esquema de entrenamiento).",
     "_fuentes": "Estaciones JES (Japanese Classification of Esophageal Cancer, 11th ed., Esophagus 2017;14:1-36, doi:10.1007/s10388-016-0551-7): 7 a. gástrica izquierda, 9 tronco celíaco, 8a hepática común, 11p esplénica proximal, 3a curvatura menor (ramas de la gástrica izq.; en la 11.ª ed. la 3 se divide en 3a/3b). Preservación de la arcada gastroepiploica derecha como pedículo de la plastia (Ivor Lewis; p. ej. Luketich 2012, Ann Surg). Aorta en el tronco celíaco: Ø normal ~23 mm (hombres) / 20 mm (mujeres) (Thoracic Key, 'Thoracoabdominal aneurysms'; APROXIMADO, fuente secundaria); el modelo usa 20 mm. Tronco celíaco: longitud ~1,25 cm (Gray's Anatomy, 20.ª ed.) / 1,5-2 cm (StatPearls 'Celiac Trunk', NBK459241); el modelo usa ~12 mm desde la cara anterior de la aorta.",
@@ -3375,14 +3438,15 @@
      "Tubulización de la plastia (3-4 cm) con endograpadora: fuera del simulador en esta versión."
     ],
     "hud_nodes_per_line": 3,
-    "nivel": 3
+    "nivel": 3,
+    "_orientacion_1345": "Revisión de orientación de Anat (1.3.45): giro 180 de la hoja (det +1, sin espejo)."
    },
    "ivor_toracica": {
     "title": "Ivor Lewis 2/3 · fase torácica VATS derecha (ácigos, esófago, ganglios 107/108/110)",
     "engine": "tissue",
     "side": "derecha",
     "fat_thickness_m": 0.024,
-    "_mapa": "y = craneocaudal (y=0 opérculo), x = posterior (columna) -> anterior (tráquea/pericardio), z hacia la óptica. APROXIMADO.",
+    "_mapa": "y = caudal (pericardio) -> craneal (y=H opérculo), x = posterior (columna) -> anterior (tráquea/pericardio), z hacia la óptica (lateral derecho). Puerto lateral derecho con craneal arriba: anterior a la DERECHA. 1.3.45: espejo y -> H − y (revisión de Anat). APROXIMADO.",
     "_fuentes": "Estaciones JES: 106recR recurrencial dcha., 107 subcarínica, 108 paraesofágica torácica media, 110 paraesofágica torácica inferior (JES 11.ª ed., verificado). Conducto torácico: entra por el hiato aórtico, asciende a la derecha entre aorta (izq.) y ácigos (dcha.) por detrás del esófago y cruza a la izquierda hacia T4-T6 (StatPearls NBK513227; Radiopaedia). Vago dcho.: pasa por detrás del hilio pulmonar y continúa sobre el esófago; forma sobre todo el tronco vagal posterior (anatomy.co.uk, course-of-vagus-nerve). Aorta torácica descendente: Ø medio 25,8 mm (hombres) / 23,1 mm (mujeres) (Framingham, Rogers et al., Am J Cardiol 2013;111:1510-6, PMID 23497775, PMC3644324); el modelo usa 23 mm. El cayado de la ácigos pasa sobre el hilio derecho y drena en la vena cava superior (StatPearls 'Azygos Veins', PMID 32119317); la ácigos asciende a la derecha de los cuerpos vertebrales y se arquea hacia delante sobre el bronquio principal dcho. sin retroceder hacia la columna: el cayado empieza donde termina el tramo ascendente (x 15 mm; R8, antes había un tramo de 15 mm hacia atrás hasta x 0) (Donohue y Daly, StatPearls 'Anatomy, Thorax, Azygos Veins', NBK554430; Gaillard y Jones, Radiopaedia 'Azygos vein', doi:10.53347/rID-955); VCS: longitud 70,7 ± 14,1 mm, borde superior 30,4 mm por encima de la carina y unión cavoatrial 40,3 mm por debajo (Mahlon y Yoon, J Vasc Interv Radiol 2007;18:1106-10, PMID 17804772); área transversal p5-p95 1,08-4,42 cm² (Ø equivalente ~12-24 mm; Lin et al., Acad Radiol 2009;16:981-7, PMID 19394871). El modelo usa Ø20 mm hasta 30 mm bajo la carina (APROXIMADO). A la altura del cayado de la ácigos la VCS atraviesa el pericardio fibroso y sigue dentro de él hasta la aurícula (StatPearls 'Superior Vena Cava', NBK545255): contacto VCS/pericardio declarado. Bronquio principal dcho.: más ancho, corto y vertical que el izquierdo, ~2,5 cm de longitud (Gray's Anatomy, 20.ª ed.); diámetro medio en TC 17,3 ± 3,5 mm frente a 16,6 ± 5,5 mm el izquierdo (Pirinç et al., Anatomy 2020;14:22-8, doi:10.2399/ana.20.013). El modelo usa Ø14 mm (APROXIMADO; mayor que el izquierdo del modo VATS, Ø13, y limitado por la holgura con el pericardio y el ganglio 107). Tráquea Ø16 mm: dentro del rango normal (diámetro coronal 13-25 mm en hombres y 10-21 mm en mujeres; Breatnach et al., AJR 1984;142:903-6, PMID 6609569).",
     "colors": {
      "esofago": [
@@ -3405,12 +3469,12 @@
       "pts": [
        [
         0.05,
-        0.0,
+        0.07,
         0.006
        ],
        [
         0.05,
-        0.07,
+        0.0,
         0.006
        ]
       ]
@@ -3423,17 +3487,17 @@
       "pts": [
        [
         0.015,
-        0.0206,
+        0.0494,
         0.019
        ],
        [
         0.05,
-        0.022,
+        0.048,
         0.019
        ],
        [
         0.1,
-        0.02,
+        0.05,
         0.016
        ]
       ]
@@ -3446,12 +3510,12 @@
       "pts": [
        [
         0.07,
-        0.0,
+        0.07,
         0.004
        ],
        [
         0.07,
-        0.03,
+        0.04,
         0.004
        ]
       ]
@@ -3464,12 +3528,12 @@
       "pts": [
        [
         0.07,
-        0.03,
+        0.04,
         0.004
        ],
        [
         0.076,
-        0.045,
+        0.025,
         0.014
        ]
       ]
@@ -3482,12 +3546,12 @@
       "pts": [
        [
         0.0605,
-        0.0,
+        0.07,
         0.0125
        ],
        [
         0.0625,
-        0.008,
+        0.062,
         0.0115
        ]
       ]
@@ -3500,7 +3564,7 @@
       "pts": [
        [
         0.063,
-        0.012,
+        0.058,
         0.0105
        ],
        [
@@ -3510,7 +3574,7 @@
        ],
        [
         0.043,
-        0.07,
+        0.0,
         0.0145
        ]
       ]
@@ -3523,12 +3587,12 @@
       "pts": [
        [
         0.022,
-        0.025,
+        0.045,
         -0.006
        ],
        [
         0.022,
-        0.07,
+        0.0,
         -0.006
        ]
       ]
@@ -3541,7 +3605,7 @@
       "pts": [
        [
         0.035,
-        0.07,
+        0.0,
         0.003
        ],
        [
@@ -3551,12 +3615,12 @@
        ],
        [
         0.04,
-        0.022,
+        0.048,
         -0.004
        ],
        [
         0.045,
-        0.0,
+        0.07,
         -0.008
        ]
       ]
@@ -3569,12 +3633,12 @@
       "pts": [
        [
         0.077,
-        0.053,
+        0.017,
         0.004
        ],
        [
         0.102,
-        0.065,
+        0.005,
         0.004
        ]
       ]
@@ -3587,17 +3651,17 @@
       "pts": [
        [
         0.018,
-        0.07,
+        0.0,
         0.012
        ],
        [
         0.015,
-        0.025,
+        0.045,
         0.015
        ],
        [
         0.015,
-        0.0206,
+        0.0494,
         0.019
        ]
       ]
@@ -3610,12 +3674,12 @@
       "pts": [
        [
         0.097,
-        0.0,
+        0.07,
         0.01
        ],
        [
         0.097,
-        0.06,
+        0.01,
         0.01
        ]
       ]
@@ -3626,7 +3690,7 @@
       "name": "Ganglio 106recR (recurrencial dcho.)",
       "c": [
        0.058,
-       0.01,
+       0.06,
        0.0155
       ],
       "r": 0.003
@@ -3635,7 +3699,7 @@
       "name": "Ganglio 107 (subcarínico)",
       "c": [
        0.062,
-       0.04,
+       0.03,
        0.006
       ],
       "r": 0.0035
@@ -3644,7 +3708,7 @@
       "name": "Ganglio 108 (paraesofágico medio)",
       "c": [
        0.04,
-       0.045,
+       0.025,
        0.014
       ],
       "r": 0.004
@@ -3653,7 +3717,7 @@
       "name": "Ganglio 110 (paraesofágico inferior)",
       "c": [
        0.04,
-       0.063,
+       0.007,
        0.013
       ],
       "r": 0.004
@@ -3692,7 +3756,9 @@
      }
     },
     "hud_nodes_per_line": 3,
-    "nivel": 4
+    "nivel": 4,
+    "_orientacion_1345": "Revisión de orientación de Anat (1.3.45): los datos eran la imagen ESPECULAR de la anatomía (det −1; ningún giro de la hoja lo corrige). Espejo y -> H − y aplicado a los DATOS (puntos, ganglios, cajas), nunca a la imagen (la pinza real se vería al revés). Giro de la hoja 0. Rompe la paridad con el modo 2D de la web congelada (aceptado).",
+    "espejo_datos": "y"
    },
    "ivor_anastomosis": {
     "title": "Ivor Lewis 3/3 · anastomosis esofagogástrica intratorácica (manual)",
@@ -3761,6 +3827,36 @@
     "title": "Hemicolectomía derecha · control vascular + D2 + movilización (APROXIMADO)",
     "engine": "tissue",
     "side": "derecha",
+    "hoja_giro_deg": 180,
+    "_hoja_giro_deg": "1.3.45 (revisión de Anat): y = craneal -> caudal visto desde el ombligo; con la hoja canónica (ID 0 arriba-izq.) el giro 180 deja lo craneal ARRIBA y la derecha del paciente a la IZQUIERDA, como en quirófano.",
+    "virtual_scope": {
+     "trocar": [
+      0.05,
+      0.16,
+      0.16
+     ],
+     "aim": [
+      0.05,
+      0.135,
+      -0.02
+     ],
+     "optic_deg": 30,
+     "phi_deg": 0,
+     "roll_deg": 0,
+     "trocars_tools": {
+      "izquierda": [
+       0.1,
+       0.13,
+       0.11
+      ],
+      "derecha": [
+       0.0,
+       0.13,
+       0.11
+      ]
+     },
+     "_nota": "1.3.45: óptica virtual umbilical (caudal) mirando a craneal = la global girada 180° alrededor del centro del campo; coherente con hoja_giro_deg 180 (sin hoja se ve igual que con la hoja canónica). Trocares de trabajo caudales. Posiciones de trocares APROXIMADAS."
+    },
     "fat_thickness_m": 0.024,
     "_mapa": "x = medial (AMS/VMS) -> lateral (colon), y = craneal -> caudal (íleon terminal), z hacia la óptica. APROXIMADO.",
     "_fuentes": "D2 = ganglios pericólicos (2x1) + intermedios (2x2) según JSCCR (Japanese Classification of Colorectal, Appendiceal and Anal Carcinoma, 3.ª ed. inglesa, J Anus Rectum Colon 2019; guías JSCCR 2019, Int J Clin Oncol 2020;25:1-42). D3 (principales 2x3, raíz en VMS/AMS) y CME (Hohenberger 2009) solo como contexto. Cólica derecha presente en ~60-73 % (metaanálisis: 72,6 %, IC95 61-83 %; nace directamente de la AMS solo en ~37 %); cruza por DELANTE de la VMS en ~87 %. La ileocólica cruza por DETRÁS de la VMS en ~55 % y por delante en ~45 % (Cirocchi et al., Colorectal Dis 2021, doi:10.1111/codi.15861; Negoi 2018, Sci Rep 8:4184, doi:10.1038/s41598-018-22641-x; Haywood 2017, Tech Coloproctol 21:937-943, doi:10.1007/s10151-017-1717-6, PMC5719130). Tronco de Henle (confluencia gastro-pancreato-cólica; el 'gastrocólico' es un subtipo): presente en el 89,7 %, Ø medio 3,9 mm, longitud 14,2 mm; drena en la cara anterior derecha de la VMS entre el borde inferior del páncreas y 20 mm por debajo (Negoi 2018, Sci Rep 8:4184, doi:10.1038/s41598-018-22641-x). Stefura et al., Clin Anat 2018;31:1109-21 (doi:10.1002/ca.23228): 86,9 %, Ø 4,2 mm. Ligadura por energía sostenida y zona superficial de movilización/Toldt/flexura: APROXIMADO, esquema pedagógico sobre las fuentes de hemicolectomía/JSCCR ya citadas; no modela clips, sección intestinal ni extracción de pieza.",
@@ -4089,14 +4185,15 @@
      "menu": "J"
     },
     "hud_nodes_per_line": 3,
-    "nivel": 3
+    "nivel": 3,
+    "_orientacion_1345": "Revisión de orientación de Anat (1.3.45): giro 180 de la hoja (det +1, sin espejo)."
    },
    "hemicolectomia_izq": {
     "title": "Hemicolectomía izquierda · control vascular + D2 + movilización (APROXIMADO)",
     "engine": "tissue",
     "side": "izquierda",
     "fat_thickness_m": 0.024,
-    "_mapa": "x = medial (aorta/AMI) -> lateral (colon descendente), y = craneal (ángulo esplénico) -> caudal (sigma), z hacia la óptica. APROXIMADO.",
+    "_mapa": "x = lateral (colon descendente, izquierda del paciente) -> medial (aorta/AMI); y = craneal (ángulo esplénico) -> caudal (sigma); z hacia la óptica (anterior). Umbilical mirando a caudal y a la izquierda: caudal arriba, colon izquierdo a la izquierda, aorta a la derecha. 1.3.45: espejo x -> W − x (revisión de Anat). APROXIMADO.",
     "_fuentes": "D2 JSCCR = pericólicos (231, 241) + intermedios (232, 242; el 252 del tronco de la AMI también es intermedio y no se modela, simplificación); principales 253 en la raíz de la AMI = D3 (contexto). Nervios hipogástricos por debajo de la bifurcación aórtica (Gray's Anatomy). APROXIMADO. D2 JSCCR = pericólicos + intermedios (232, 242, 252); D3 = además los principales (253, de la raíz de la AMI al origen de la cólica izquierda) (J Anus Rectum Colon 2019, PMC6845287). Ligadura por energía sostenida y zona superficial de movilización/Toldt/flexura: APROXIMADO, esquema pedagógico sobre las fuentes de hemicolectomía/JSCCR ya citadas; no modela clips, sección intestinal ni extracción de pieza.",
     "structures": [
      {
@@ -4106,12 +4203,12 @@
       "radius": 0.008,
       "pts": [
        [
-        0.012,
+        0.088,
         0.0,
         0.002
        ],
        [
-        0.012,
+        0.088,
         0.045,
         0.002
        ]
@@ -4124,12 +4221,12 @@
       "radius": 0.003,
       "pts": [
        [
-        0.02,
+        0.08,
         0.01,
         0.006
        ],
        [
-        0.03,
+        0.07,
         0.03,
         0.01
        ]
@@ -4142,17 +4239,17 @@
       "radius": 0.0018,
       "pts": [
        [
-        0.03,
+        0.07,
         0.03,
         0.01
        ],
        [
-        0.06,
+        0.04,
         0.02,
         0.015
        ],
        [
-        0.085,
+        0.015,
         0.008,
         0.012
        ]
@@ -4166,7 +4263,7 @@
       "radius": 0.0018,
       "pts": [
        [
-        0.03,
+        0.07,
         0.03,
         0.01
        ],
@@ -4176,7 +4273,7 @@
         0.013
        ],
        [
-        0.08,
+        0.02,
         0.06,
         0.012
        ]
@@ -4190,12 +4287,12 @@
       "radius": 0.0025,
       "pts": [
        [
-        0.03,
+        0.07,
         0.03,
         0.01
        ],
        [
-        0.035,
+        0.065,
         0.07,
         0.01
        ]
@@ -4208,12 +4305,12 @@
       "radius": 0.0025,
       "pts": [
        [
-        0.045,
+        0.055,
         0.0,
         0.007
        ],
        [
-        0.045,
+        0.055,
         0.035,
         0.007
        ]
@@ -4227,12 +4324,12 @@
       "radius": 0.0022,
       "pts": [
        [
-        0.06,
+        0.04,
         0.0,
         0.002
        ],
        [
-        0.065,
+        0.035,
         0.07,
         0.002
        ]
@@ -4245,17 +4342,17 @@
       "radius": 0.0015,
       "pts": [
        [
-        0.054,
+        0.046,
         0.0,
         0.004
        ],
        [
-        0.064,
+        0.036,
         0.035,
         0.0075
        ],
        [
-        0.078,
+        0.022,
         0.07,
         0.004
        ]
@@ -4268,12 +4365,12 @@
       "radius": 0.001,
       "pts": [
        [
-        0.02,
+        0.08,
         0.052,
         0.004
        ],
        [
-        0.025,
+        0.075,
         0.07,
         0.004
        ]
@@ -4286,12 +4383,12 @@
       "radius": 0.006,
       "pts": [
        [
-        0.09,
+        0.01,
         0.0,
         0.01
        ],
        [
-        0.1,
+        0.0,
         0.006,
         0.01
        ]
@@ -4304,12 +4401,12 @@
       "radius": 0.004,
       "pts": [
        [
-        0.028,
+        0.072,
         0.0,
         0.012
        ],
        [
-        0.03,
+        0.07,
         0.008,
         0.012
        ]
@@ -4322,17 +4419,17 @@
       "radius": 0.0007,
       "pts": [
        [
-        0.09,
+        0.01,
         0.014,
         0.021
        ],
        [
-        0.096,
+        0.004,
         0.022,
         0.021
        ],
        [
-        0.096,
+        0.004,
         0.06,
         0.021
        ]
@@ -4343,7 +4440,7 @@
      {
       "name": "Ganglio 231 (pericólico cólica izq.)",
       "c": [
-       0.08,
+       0.02,
        0.018,
        0.016
       ],
@@ -4352,7 +4449,7 @@
      {
       "name": "Ganglio 232 (intermedio cólica izq.)",
       "c": [
-       0.058,
+       0.042,
        0.013,
        0.0155
       ],
@@ -4361,7 +4458,7 @@
      {
       "name": "Ganglio 241 (pericólico sigmoideo)",
       "c": [
-       0.078,
+       0.022,
        0.052,
        0.017
       ],
@@ -4370,7 +4467,7 @@
      {
       "name": "Ganglio 242 (intermedio sigmoideo)",
       "c": [
-       0.048,
+       0.052,
        0.04,
        0.018
       ],
@@ -4418,12 +4515,12 @@
     "mobilization": {
      "label": "Toldt lateral y ángulo esplénico (APROXIMADO)",
      "min": [
-      0.09,
+      0.001,
       0.014,
       0.018
      ],
      "max": [
-      0.099,
+      0.01,
       0.062,
       0.024
      ]
@@ -4433,7 +4530,9 @@
      "menu": "3"
     },
     "hud_nodes_per_line": 3,
-    "nivel": 3
+    "nivel": 3,
+    "_orientacion_1345": "Revisión de orientación de Anat (1.3.45): los datos eran la imagen ESPECULAR de la anatomía (det −1; ningún giro de la hoja lo corrige). Espejo x -> W − x aplicado a los DATOS (puntos, ganglios, cajas), nunca a la imagen (la pinza real se vería al revés). Giro de la hoja 0. Rompe la paridad con el modo 2D de la web congelada (aceptado).",
+    "espejo_datos": "x"
    },
    "anastomosis_ileocolica": {
     "title": "Anastomosis ileocólica término-terminal (tras hemicolectomía derecha)",
@@ -4479,6 +4578,36 @@
     "title": "Gastrectomía distal · control vascular + D2 + movilización (APROXIMADO)",
     "engine": "tissue",
     "side": "abdomen superior",
+    "hoja_giro_deg": 180,
+    "_hoja_giro_deg": "1.3.45 (revisión de Anat): y = craneal -> caudal visto desde el ombligo; con la hoja canónica (ID 0 arriba-izq.) el giro 180 deja lo craneal ARRIBA y la derecha del paciente a la IZQUIERDA, como en quirófano.",
+    "virtual_scope": {
+     "trocar": [
+      0.05,
+      0.16,
+      0.16
+     ],
+     "aim": [
+      0.05,
+      0.135,
+      -0.02
+     ],
+     "optic_deg": 30,
+     "phi_deg": 0,
+     "roll_deg": 0,
+     "trocars_tools": {
+      "izquierda": [
+       0.1,
+       0.13,
+       0.11
+      ],
+      "derecha": [
+       0.0,
+       0.13,
+       0.11
+      ]
+     },
+     "_nota": "1.3.45: óptica virtual umbilical (caudal) mirando a craneal = la global girada 180° alrededor del centro del campo; coherente con hoja_giro_deg 180 (sin hoja se ve igual que con la hoja canónica). Trocares de trabajo caudales. Posiciones de trocares APROXIMADAS."
+    },
     "fat_thickness_m": 0.026,
     "_mapa": "y = craneocaudal (y=0 hiato), x = izquierda (bazo) -> derecha (hígado), z hacia la óptica. Geometría APROXIMADA (esquema de entrenamiento).",
     "_fuentes": "Japanese Gastric Cancer Association. Japanese Gastric Cancer Treatment Guidelines 2021 (6th edition). Gastric Cancer. 2023;26:1-25. doi:10.1007/s10120-022-01331-8. https://www.jgca.jp/guideline/sixth/002_01.html. Gastrectomía distal: D1 = 1,3,4sb,4d,5,6,7; D2 = D1 + 8a,9,11p,12a. D1+ solo contexto. Geometría, calibres reutilizados del esquema Ivor sin pretensión de medidas anatómicas nuevas, ligadura por energía y movilización/omentectomía: APROXIMADO. No modela clips, grapadora, sección ni extracción de pieza.",
@@ -4898,7 +5027,8 @@
      "menu": "L"
     },
     "hud_nodes_per_line": 3,
-    "nivel": 4
+    "nivel": 4,
+    "_orientacion_1345": "Revisión de orientación de Anat (1.3.45): giro 180 de la hoja (det +1, sin espejo)."
    },
    "anastomosis_gastroyeyunal": {
     "title": "Anastomosis gastroyeyunal tras gastrectomía distal · sutura manual (APROXIMADO)",
@@ -4945,7 +5075,7 @@
     "engine": "tissue",
     "side": "izquierda / pelvis",
     "fat_thickness_m": 0.024,
-    "_mapa": "Mapa propio (no heredado): x = medial (aorta/AMI, x≈0,012 línea media) -> lateral izquierdo (mesocolon/sigma), y = craneal (origen de la AMI, VMI, Treitz; y=0) -> caudal (promontorio y≈0,04, mesorrecto distal y≈0,07), z hacia la óptica (z alto = anterior). field_m por defecto [0,1, 0,07]. Esquema 2,5D APROXIMADO: la pelvis curva y el sacro no se modelan.",
+    "_mapa": "Mapa propio (no heredado): x = lateral izquierdo (mesocolon/sigma) -> medial (aorta/AMI, x≈0,088 línea media), y = craneal (origen de la AMI, VMI, Treitz; y=0) -> caudal (promontorio y≈0,04, mesorrecto distal y≈0,07), z hacia la óptica (z alto = anterior). Umbilical mirando a la pelvis (TME): caudal arriba, lado izquierdo a la izquierda. 1.3.45: espejo x -> W − x (revisión de Anat). field_m por defecto [0,1, 0,07]. Esquema 2,5D APROXIMADO: la pelvis curva y el sacro no se modelan.",
     "_fuentes": "Caso docente: ligadura ALTA de la AMI en su origen aórtico (1-2 cm de la aorta para no lesionar el plexo hipogástrico superior) + VMI a nivel del páncreas; la cólica izquierda, sigmoidea y rectal superior quedan en la pieza (Kim et al., Yonsei Med J 2021;62:187-199, PMID 33635008). La ligadura BAJA (distal al origen de la cólica izquierda, preservándola) es una alternativa aceptada por perfusión y protección nerviosa, sin diferencias oncológicas demostradas (Hajibandeh et al., Dis Colon Rectum 2020;63:988-999, PMID 32243350); no es la variante evaluada. Ganglios JSCCR del recto: principal 253 (AMI desde su origen hasta la cólica izquierda) = D3, intermedio 252 (tronco de la AMI), perirrectal 251 (a lo largo de la rectal superior) (J Anus Rectum Colon 2019;3:175-195, PMC6845287). Laterales 263/273/283 solo contexto (el modo pelvis ya enseña la pared pélvica; JSCCR 2019, Int J Clin Oncol 2020;25:1-42, PMID 31203527, indica la disección lateral si el borde inferior está bajo la reflexión peritoneal y sobrepasa la muscular propia). TME en el «holy plane» (Heald, Br J Surg 1982;69:613-6, PMID 6751457; J R Soc Med 1988;81:503-8, PMID 3184105). Plexo hipogástrico superior alrededor de la raíz de la AMI, nervios hipogástricos sobre el promontorio ~1 cm lateral a la línea media; fascia de Waldeyer (rectosacra) a S3-S4 sobre el plexo venoso presacro; Denonvilliers anterior al recto (Kim 2021; Cho et al., Ann Coloproctol 2024;40:384-411, PMID 39228201). Margen distal (contexto, no simulado): JSCCR 2019, 3 cm en RS/Ra y 2 cm en Rb. Posiciones, calibres y bandas no-go: APROXIMADO, esquema pedagógico; sin clips, grapadora, sección, extracción de pieza ni ileostomía.",
     "structures": [
      {
@@ -4955,12 +5085,12 @@
       "radius": 0.008,
       "pts": [
        [
-        0.012,
+        0.088,
         0.0,
         0.002
        ],
        [
-        0.012,
+        0.088,
         0.03,
         0.002
        ]
@@ -4973,17 +5103,17 @@
       "radius": 0.003,
       "pts": [
        [
-        0.016,
+        0.084,
         0.01,
         0.009
        ],
        [
-        0.024,
+        0.076,
         0.018,
         0.012
        ],
        [
-        0.032,
+        0.068,
         0.026,
         0.013
        ]
@@ -4997,17 +5127,17 @@
       "radius": 0.0018,
       "pts": [
        [
-        0.032,
+        0.068,
         0.026,
         0.013
        ],
        [
-        0.055,
+        0.045,
         0.018,
         0.016
        ],
        [
-        0.085,
+        0.015,
         0.008,
         0.014
        ]
@@ -5020,22 +5150,22 @@
       "radius": 0.0025,
       "pts": [
        [
-        0.032,
+        0.068,
         0.026,
         0.013
        ],
        [
-        0.034,
+        0.066,
         0.036,
         0.0125
        ],
        [
-        0.03,
+        0.07,
         0.048,
         0.012
        ],
        [
-        0.027,
+        0.073,
         0.06,
         0.012
        ]
@@ -5048,17 +5178,17 @@
       "radius": 0.0018,
       "pts": [
        [
-        0.034,
+        0.066,
         0.036,
         0.0125
        ],
        [
-        0.055,
+        0.045,
         0.044,
         0.015
        ],
        [
-        0.08,
+        0.02,
         0.052,
         0.013
        ]
@@ -5071,17 +5201,17 @@
       "radius": 0.0025,
       "pts": [
        [
-        0.042,
+        0.058,
         0.0,
         0.008
        ],
        [
-        0.041,
+        0.059,
         0.014,
         0.008
        ],
        [
-        0.04,
+        0.06,
         0.028,
         0.008
        ]
@@ -5095,17 +5225,17 @@
       "radius": 0.0012,
       "pts": [
        [
-        0.013,
+        0.087,
         0.016,
         0.0105
        ],
        [
-        0.013,
+        0.087,
         0.03,
         0.0105
        ],
        [
-        0.016,
+        0.084,
         0.04,
         0.006
        ]
@@ -5118,17 +5248,17 @@
       "radius": 0.001,
       "pts": [
        [
-        0.016,
+        0.084,
         0.04,
         0.006
        ],
        [
-        0.024,
+        0.076,
         0.055,
         0.005
        ],
        [
-        0.03,
+        0.07,
         0.07,
         0.005
        ]
@@ -5141,17 +5271,17 @@
       "radius": 0.001,
       "pts": [
        [
-        0.016,
+        0.084,
         0.04,
         0.006
        ],
        [
-        0.01,
+        0.09,
         0.055,
         0.005
        ],
        [
-        0.006,
+        0.094,
         0.07,
         0.005
        ]
@@ -5164,17 +5294,17 @@
       "radius": 0.0022,
       "pts": [
        [
-        0.06,
+        0.04,
         0.0,
         0.002
        ],
        [
-        0.062,
+        0.038,
         0.04,
         0.002
        ],
        [
-        0.056,
+        0.044,
         0.07,
         0.002
        ]
@@ -5187,17 +5317,17 @@
       "radius": 0.0015,
       "pts": [
        [
-        0.054,
+        0.046,
         0.0,
         0.004
        ],
        [
-        0.064,
+        0.036,
         0.035,
         0.0075
        ],
        [
-        0.078,
+        0.022,
         0.07,
         0.004
        ]
@@ -5210,12 +5340,12 @@
       "radius": 0.004,
       "pts": [
        [
-        0.028,
+        0.072,
         0.0,
         0.012
        ],
        [
-        0.03,
+        0.07,
         0.008,
         0.012
        ]
@@ -5228,12 +5358,12 @@
       "radius": 0.0025,
       "pts": [
        [
-        0.018,
+        0.082,
         0.05,
         0.0015
        ],
        [
-        0.018,
+        0.082,
         0.068,
         0.0015
        ]
@@ -5246,12 +5376,12 @@
       "radius": 0.003,
       "pts": [
        [
-        0.008,
+        0.092,
         0.069,
         0.013
        ],
        [
-        0.04,
+        0.06,
         0.069,
         0.013
        ]
@@ -5262,7 +5392,7 @@
      {
       "name": "Ganglio 253 (principal, raíz de la AMI)",
       "c": [
-       0.023,
+       0.077,
        0.01,
        0.016
       ],
@@ -5271,7 +5401,7 @@
      {
       "name": "Ganglio 252 (intermedio, tronco de la AMI)",
       "c": [
-       0.04,
+       0.06,
        0.031,
        0.017
       ],
@@ -5280,7 +5410,7 @@
      {
       "name": "Ganglio 251 (perirrectal, rectal superior)",
       "c": [
-       0.037,
+       0.063,
        0.046,
        0.0165
       ],
@@ -5337,12 +5467,12 @@
     "mobilization": {
      "label": "Plano sagrado / mesorrecto (TME, APROXIMADO)",
      "min": [
-      0.006,
+      0.058,
       0.05,
       0.011
      ],
      "max": [
-      0.042,
+      0.094,
       0.065,
       0.024
      ]
@@ -5354,7 +5484,9 @@
     "fase_ganglios": "D3",
     "tips_nodos": "D3 JSCCR (recto): expón 253, 252 y 251; laterales 263/273/283 sólo contexto (modo pelvis). Protege plexo hipogástrico superior y uréter en la raíz de la AMI.",
     "tips_movilizacion": "TME en el plano sagrado (APROXIMADO): por delante de la fascia presacra / Waldeyer, lateral a los nervios hipogástricos y detrás de Denonvilliers en el plano anterior; tracción suave.",
-    "nivel": 4
+    "nivel": 4,
+    "_orientacion_1345": "Revisión de orientación de Anat (1.3.45): los datos eran la imagen ESPECULAR de la anatomía (det −1; ningún giro de la hoja lo corrige). Espejo x -> W − x aplicado a los DATOS (puntos, ganglios, cajas), nunca a la imagen (la pinza real se vería al revés). Giro de la hoja 0. Rompe la paridad con el modo 2D de la web congelada (aceptado).",
+    "espejo_datos": "x"
    },
    "anastomosis_colorrectal": {
     "title": "Anastomosis colorrectal tras resección anterior baja · sutura manual (APROXIMADO)",
@@ -5653,12 +5785,43 @@
      "Liga la A. apendicular en el mesoapéndice con energía sostenida 0,3 s lejos de estructuras críticas (APROXIMADO; sin clips). No ligues el tronco ileocólico.",
      "Abre la ventana del mesoapéndice junto a la base con la pinza abierta; la pared cecal y el íleon son no-go térmicos.",
      "El cierre del muñón (endoloop/clips), la sección y la extracción no se simulan; revisa hemostasia y termina (q)."
-    ]
+    ],
+    "_orientacion_1345": "Revisión de orientación de Anat (1.3.45): giro 0 correcto (óptica umbilical mirando a la FID: pelvis arriba, ciego a la derecha)."
    },
    "colecistectomia": {
     "title": "Colecistectomía laparoscópica · visión crítica de seguridad (CVS) antes de ligar cístico y arteria (APROXIMADO)",
     "engine": "tissue",
     "side": "abdomen superior derecho",
+    "hoja_giro_deg": 180,
+    "_hoja_giro_deg": "1.3.45 (bug real de Oswaldo, LOQ 22 nov 2026): con la hoja ArUco canonica (ID 0 arriba-izq.) el campo salia con lo caudal (duodeno, colon) ARRIBA y el higado ABAJO, porque la hoja pone +y del mundo arriba en la imagen y este modo usa y = craneal -> caudal visto desde el ombligo. Con 180 la hoja se gira media vuelta respecto al campo: higado/craneal arriba y lateral (vesicula, derecha del paciente) a la izquierda, como en quirofano. Afecta al campo deformable Y al contexto (misma pose).",
+    "virtual_scope": {
+     "trocar": [
+      0.05,
+      0.16,
+      0.15
+     ],
+     "aim": [
+      0.05,
+      0.12,
+      -0.02
+     ],
+     "optic_deg": 30,
+     "phi_deg": 0,
+     "roll_deg": 0,
+     "trocars_tools": {
+      "izquierda": [
+       0.1,
+       -0.06,
+       0.11
+      ],
+      "derecha": [
+       0.0,
+       -0.06,
+       0.11
+      ]
+     },
+     "_nota": "1.3.45: optica virtual umbilical (caudal) mirando a craneal, coherente con hoja_giro_deg 180 (la vista sin hoja y con la hoja canonica coinciden). Trocares de trabajo craneales: mano izquierda por el subcostal lateral (entra por la izquierda de la pantalla), derecha por el epigastrio (medial, entra por la derecha). APROXIMADO."
+    },
     "nivel": 1,
     "track": "básicos benignos",
     "fat_thickness_m": 0.022,
@@ -5999,24 +6162,19 @@
         0.0163
        ],
        [
-        0.05,
-        0.065,
-        0.0177
+        0.044,
+        0.0655,
+        0.0172
        ],
        [
-        0.068,
-        0.064,
-        0.0188
+        0.054,
+        0.066,
+        0.0176
        ],
        [
-        0.086,
-        0.063,
-        0.0179
-       ],
-       [
-        0.0995,
-        0.062,
-        0.0163
+        0.059,
+        0.07,
+        0.017
        ]
       ]
      },
@@ -6234,6 +6392,10 @@
      }
     ],
     "keep_fat_penalty": 5,
+    "energia_cerca_critica_pesos": {
+     "intestino": 12
+    },
+    "_energia_cerca_critica_pesos": "1.3.45 (revision de Anat, aprobada por Oswaldo): la energia junto al duodeno critico pesa 12 (antes 6), igual que la energia sobre viscera hueca de contexto. El resto de las criticas sigue en 6. APROXIMADO (docente).",
     "cvs_gate": {
      "min_pct": 90,
      "cooldown_s": 2.0,

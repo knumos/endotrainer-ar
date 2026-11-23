@@ -1,4 +1,6 @@
 """Fuente de video multiplataforma con reintento y fallback sintetico.
+1.3.44: tras abrir con FOURCC se verifica el formato REAL y los FPS de ~1 s; si quedo otro formato o va a < la mitad
+de los FPS del driver, hasta 3 reintentos con otras secuencias (cam_formato.py) y aviso si sigue lenta.
 1.3.22: FOURCC pedido otra vez tras el tamano/fps (DirectShow lo reinicia) y resultado en el informe.
 1.3.21: FOURCC (MJPG por defecto en el 3D: en USB 2.0 el YUY2 a 1280x720 suele dar 5-10 fps; sesion real del 9 nov
 2026: lectura de camara 136 ms/frame) y captura en hilo con semantica de "ultimo frame": read() espera un frame NUEVO
@@ -115,7 +117,7 @@ def camera_kwargs(cc):
     """1.3.43: opciones extra de config.yaml camera.* para Camera. Exposicion y balance de blancos quedan OFF (None,
     el driver como siempre) si no se configuran; open_params tambien OFF por defecto."""
     kw = {}
-    for k in ("open_params", "auto_exposure", "exposure", "auto_wb", "wb_temperature"):
+    for k in ("open_params", "auto_exposure", "exposure", "auto_wb", "wb_temperature", "verificar_formato", "reintentos_formato"):
         if (cc or {}).get(k) is not None:
             kw[k] = cc[k]
     return kw
@@ -125,7 +127,7 @@ class Camera:
     def __init__(self, index=0, width=1280, height=720, fps=30, backend="auto", test=False,
                  max_failures=15, reopen_interval=2.0, fourcc=None, threaded=False, buffersize=None,
                  open_params=False, auto_exposure=None, exposure=None, auto_wb=None, wb_temperature=None,
-                 freeze_timeout_s=0.5):
+                 freeze_timeout_s=0.5, verificar_formato=True, reintentos_formato=3, clock=None):
         self.index, self.w, self.h, self.fps, self.backend = index, width, height, fps, backend
         self.max_failures, self.reopen_interval = max_failures, reopen_interval
         self.fourcc = (fourcc or "").strip().upper()[:4] or None
@@ -140,6 +142,10 @@ class Camera:
         self.frame_state = "sintetica" if test else "sin_imagen"
         self.backend_used = None; self.fourcc_real = None; self.fps_reported = None; self.fourcc_check = None
         self.open_params_used = False
+        # 1.3.44: tras abrir se verifica el FOURCC real y los FPS de ~1 s; si fallan, otras secuencias (cam_formato.py)
+        self.verificar_formato = bool(verificar_formato); self.reintentos_formato = max(0, int(reintentos_formato))
+        self.clock = clock or time.perf_counter
+        self.formato_verificacion = None; self.aviso_formato = None
         self._pending = None; self._times = deque(maxlen=90)
         self.threaded = bool(threaded) and not test
         self._cond = threading.Condition(); self._seq = 0; self._read_seq = 0; self._latest = None
@@ -176,6 +182,10 @@ class Camera:
                                  "set_aceptado": bool(ok2), "aplicado": got == fourcc}
             if got != fourcc:
                 print(f"[camara] {self.index}: el driver no aplica {fourcc} tras fijar {self.w}x{self.h} (formato {got or '?'})")
+        self._configure_extra(cap)
+
+    def _configure_extra(self, cap):
+        """Buffer, exposicion y balance de blancos (lo que no es formato/tamano)."""
         if self.buffersize:
             cap.set(cv2.CAP_PROP_BUFFERSIZE, int(self.buffersize))
         if self.auto_exposure is not None:
@@ -210,6 +220,11 @@ class Camera:
         self.last_try = time.time()
         for b in (auto_backends() if self.backend == "auto" else [self.backend]):
             api = BACKENDS.get(b, cv2.CAP_ANY)
+            if self.fourcc and self.verificar_formato:
+                r = self._open_verificado(b, api)
+                if r is None:
+                    continue
+                return r
             cap = self._open_capture(api, self.fourcc)
             if cap.isOpened():
                 self._configure(cap, self.fourcc)
@@ -239,6 +254,47 @@ class Camera:
         self.cap = None
         self.status = f"Sin cámara {self.index}: reintentando (prueba --camera 1 o 2)"
         return False
+
+    def _open_verificado(self, b, api):
+        """1.3.44: apertura con verificacion de formato/FPS y reintentos (ver cam_formato.py). None = probar otro backend."""
+        from . import cam_formato as CF
+        inicial = "params" if self.open_params else "ambos"
+        cap, frame, inf = CF.abrir_verificado(cv2.VideoCapture, self.index, api, self.fourcc, self.w, self.h, self.fps,
+                                              inicial=inicial, reintentos=self.reintentos_formato, extra=self._configure_extra,
+                                              clock=self.clock)
+        it0 = (inf["intentos"] or [{}])[0]
+        self.fourcc_check = {"pedido": self.fourcc, "antes_del_tamano": it0.get("antes_del_tamano"), "tras_tamano": it0.get("tras_tamano"),
+                             "set_aceptado": bool(it0.get("set_aceptado", True)), "aplicado": False}
+        if cap is None:
+            if not inf["intentos"] or not it0.get("abre"):
+                return None                                    # no abre con este backend
+            if it0.get("imagen") is False:                     # sin imagen con el FOURCC: sin forzar formato (como 1.3.21)
+                print(f"[camara] {self.index}: sin imagen con FOURCC {self.fourcc}; se abre sin forzar formato")
+                cap = cv2.VideoCapture(self.index, api)
+                if not cap.isOpened():
+                    cap.release(); return None
+                self._configure(cap, None)
+                self.fourcc_check["sin_imagen_con_formato"] = True
+            else:
+                return None
+        else:
+            self._pending = frame
+            self.open_params_used = inf.get("secuencia") == "params"
+        self.formato_verificacion = inf; self.aviso_formato = inf.get("aviso")
+        self.cap, self.fail, self.status = cap, 0, ""
+        self.backend_used = b
+        try:
+            self.fourcc_real = fourcc_str(cap.get(cv2.CAP_PROP_FOURCC)); self.fps_reported = float(cap.get(cv2.CAP_PROP_FPS)) or None
+        except Exception:
+            pass
+        self.fourcc_check["aplicado"] = self.fourcc_real == self.fourcc
+        print(f"[camara] {self.index} abierta con backend {b}"
+              + (f" · formato {self.fourcc_real}" if self.fourcc_real else "")
+              + (f" · {self.fps_reported:.0f} fps driver" if self.fps_reported else "")
+              + (f" · {inf.get('fps_medido')} fps medidos · secuencia {inf.get('secuencia')}" if inf.get("fps_medido") else ""))
+        if self.aviso_formato:
+            print("[camara] AVISO:", self.aviso_formato)
+        return True
 
     def _hook(self, f, t):
         cb = self.on_frame
@@ -296,7 +352,9 @@ class Camera:
         return {"backend": self.backend_used, "formato": self.fourcc_real, "formato_pedido": self.fourcc,
                 "fps_driver": self.fps_reported, "fps_captura": self.capture_fps(), "hilo": self.threaded,
                 "open_params": self.open_params_used,
-                "fourcc_tras_tamano": None if self.fourcc_check is None else dict(self.fourcc_check)}
+                "fourcc_tras_tamano": None if self.fourcc_check is None else dict(self.fourcc_check),
+                **({"verificacion_formato": self.formato_verificacion} if self.formato_verificacion is not None else {}),
+                **({"aviso_formato": self.aviso_formato} if self.aviso_formato else {})}
 
     def read_latest(self, freeze_timeout_s=None):
         """1.3.42: lectura NO bloqueante para desacoplar los FPS de render/fisica (>60 FPS) del FPS de la camara (30 FPS).

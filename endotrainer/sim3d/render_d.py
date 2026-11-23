@@ -41,7 +41,8 @@ RENDER_D_DEFAULT = {"modo": "por_efecto", "gl_timers": False, "csv": True, **{k:
                     **{e: "off" for e in EFFECTS}}
 
 # Pasadas instrumentadas (orden del frame; sombra_mapa solo existe con F4 ON). Futura: ssao.
-PASES = ("sombra_mapa", "oclusion", "bg", "estaticas", "tejido", "instrumentos", "extras", "humo", "gotas", "post")
+# 1.3.44: "contexto" (organos de contexto) y "halo" (criticas en alerta) solo dibujan con --contexto on.
+PASES = ("sombra_mapa", "oclusion", "bg", "estaticas", "contexto", "tejido", "halo", "instrumentos", "extras", "humo", "gotas", "post")
 CPU_ETAPAS = ("cpu_subida_cam", "cpu_uniforms", "cpu_sombra", "cpu_sync_fisica", "cpu_normales", "cpu_sangre", "cpu_sangrado", "cpu_ao", "cpu_mallas_instr",
               "cpu_readback", "cpu_flip")
 

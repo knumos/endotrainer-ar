@@ -13,15 +13,48 @@ def intrinsics(w, h, hfov_deg=70.0, calib=None):
     return np.array([[f, 0, w / 2], [0, f, h / 2], [0, 0, 1.0]]), np.zeros(5)
 
 
+GIROS_HOJA = (0.0, 90.0, 180.0, 270.0)
+
+
+def hoja_giro_deg(cfg):
+    """1.3.45: giro (grados: 0, 90, 180 o 270) del campo respecto a la hoja ArUco. Con 0 (por defecto, todos los modos
+    hasta 1.3.44) el borde de la hoja de los ID 0-1 (arriba en la imagen) es +y del mundo y el de los ID 3-2 (ID 3 ->
+    ID 2, a la derecha) es +x. Con g, las coordenadas de la HOJA (derecha, arriba, respecto al centro del campo) son las
+    del mundo giradas +g grados: 180 -> pantalla (-x, -y) (colecistectomia: craneal arriba, derecha del paciente a la
+    izquierda); 90 -> pantalla derecha = -y, arriba = +x (pelvis, revision de Anat 1.3.45). Otro valor: ValueError."""
+    g = float(cfg.get("hoja_giro_deg", 0) or 0) % 360.0
+    if g not in GIROS_HOJA:
+        raise ValueError(f"hoja_giro_deg debe ser 0, 90, 180 o 270 (es {g})")
+    return g
+
+
+def giro_hoja_a_campo(g):
+    """Matriz 2x2 que lleva un vector de la HOJA (derecha, arriba) al MUNDO: rotacion de -g grados (exacta en 90s)."""
+    c, s = {0.0: (1, 0), 90.0: (0, 1), 180.0: (-1, 0), 270.0: (0, -1)}[float(g) % 360.0]
+    return np.array([[c, s], [-s, c]], float)
+
+
+def girar_campo(P, cfg):
+    """Lleva puntos (..., 3) colocados en el marco de la HOJA (centrado en el centro del campo) al mundo: giro de la hoja
+    alrededor del centro del campo (eje z). 180: x -> W - x, y -> H - y (involucion); 90/270: un cuarto de vuelta."""
+    P = np.array(P, float)
+    g = hoja_giro_deg(cfg)
+    if g != 0.0:
+        W, H = cfg["field_m"]; c = np.array([W / 2, H / 2])
+        P[..., :2] = (P[..., :2] - c) @ giro_hoja_a_campo(g).T + c
+    return P
+
+
 def sheet_object_points(cfg):
-    """{id: (4,3) esquinas TL,TR,BR,BL en coordenadas del mundo (m)}"""
+    """{id: (4,3) esquinas TL,TR,BR,BL en coordenadas del mundo (m)}. 1.3.45: con hoja_giro_deg 180 toda la hoja
+    (centros y esquinas) se gira media vuelta alrededor del centro del campo."""
     a = cfg["aruco"]; sx, sy = np.asarray(a["sheet_mm"]) / 1000.0; m = a["marker_mm"] / 1000.0
     W, H = cfg["field_m"]; ox, oy = W / 2, H / 2
     centers = {a["ids"][0]: (-sx / 2, sy / 2), a["ids"][1]: (sx / 2, sy / 2), a["ids"][2]: (sx / 2, -sy / 2), a["ids"][3]: (-sx / 2, -sy / 2)}
     out = {}
     for i, (cx, cy) in centers.items():
         c = np.array([cx + ox, cy + oy, 0.0])
-        out[i] = np.array([c + (-m / 2, m / 2, 0), c + (m / 2, m / 2, 0), c + (m / 2, -m / 2, 0), c + (-m / 2, -m / 2, 0)])
+        out[i] = girar_campo(np.array([c + (-m / 2, m / 2, 0), c + (m / 2, m / 2, 0), c + (m / 2, -m / 2, 0), c + (-m / 2, -m / 2, 0)]), cfg)
     return out
 
 
@@ -34,10 +67,13 @@ ROTATION_WARN_DEG = 45.0
 MIN_MARKERS = 3     # el eje x del campo (trocar izq. -> der.) debe verse de izquierda a derecha en la imagen
 
 
-def sheet_rotation_deg(rvec, tvec, K, centre):
-    """Angulo (grados, -180..180) con el que se ve en la imagen el eje +x del campo en su centro. 0 = hoja bien orientada
-    (ID 0 arriba-izq. ... 3 abajo-izq. vistos desde la camara del cirujano); +-180 = hoja girada media vuelta."""
-    pts = np.array([centre, centre + (0.02, 0.0, 0.0)], np.float64)
+def sheet_rotation_deg(rvec, tvec, K, centre, giro_deg=0.0):
+    """Angulo (grados, -180..180) con el que se ve en la imagen el eje +x DE LA HOJA (ID 3 -> ID 2) en su centro.
+    0 = hoja bien orientada (ID 0 arriba-izq. ... 3 abajo-izq. vistos desde la camara del cirujano); +-180 = hoja girada
+    media vuelta. 1.3.45: el +x de la hoja es, en el campo, el vector girado por hoja_giro_deg (180: -x; 90: -y)."""
+    v = giro_hoja_a_campo(giro_deg) @ np.array([0.02, 0.0])
+    ex = (float(v[0]), float(v[1]), 0.0)
+    pts = np.array([centre, centre + ex], np.float64)
     pr, _ = cv2.projectPoints(pts, rvec, tvec, K, None)
     d = pr.reshape(-1, 2)[1] - pr.reshape(-1, 2)[0]
     return float(math.degrees(math.atan2(-d[1], d[0])))
@@ -58,7 +94,7 @@ class ArucoRegistrar:
         self.held = False; self.held_frames = 0      # frames con 1..min_markers-1 marcadores (pose anterior conservada)
         self.full_res = False       # True si el collar (marcadores de 3 mm) necesita la deteccion a resolucion completa
         self.detect_min_w = int(a.get("detect_half_from_px", DETECT_HALF_FROM_PX))
-        W, H = cfg["field_m"]; self._centre = np.array([W / 2, H / 2, 0.0])
+        W, H = cfg["field_m"]; self._centre = np.array([W / 2, H / 2, 0.0]); self.giro = hoja_giro_deg(cfg)
         self.rvec = self.tvec = None; self.lost = 999; self.n_seen = 0; self.reproj = None
         self.warning = None; self.rotation_deg = None; self.rejected = 0; self.accepted = 0; self.last_rejected_reproj = None
 
@@ -109,7 +145,7 @@ class ArucoRegistrar:
                         self.lost += 1
                         return self.rvec is not None
                     self.reproj = rep; self.accepted += 1
-                    self.rotation_deg = sheet_rotation_deg(r, t, self.K, self._centre)
+                    self.rotation_deg = sheet_rotation_deg(r, t, self.K, self._centre, self.giro)
                     self.warning = (None if abs(self.rotation_deg) <= ROTATION_WARN_DEG else
                                     f"Hoja ArUco girada ~{abs(round(self.rotation_deg / 90.0)) * 90:.0f}°: ID 0 arriba-izq., 1 arriba-der., 2 abajo-der., 3 abajo-izq. (vista de la cámara)")
                     if self.rvec is None or self.lost > self.hold:
@@ -190,6 +226,8 @@ def make_sheet(cfg, path_png, path_pdf=None, dpi=300):
         img[y0:y0 + mk.shape[0], x0:x0 + mk.shape[1]] = mk
         cv2.putText(img, f"id {i}", (x0, y0 - mm(2)), cv2.FONT_HERSHEY_SIMPLEX, 1.4, 0, 3)
     fw, fh = np.asarray(cfg["field_m"]) * 1000
+    if hoja_giro_deg(cfg) in (90.0, 270.0):        # 1.3.45: campo girado un cuarto de vuelta sobre la hoja
+        fw, fh = fh, fw
     cv2.rectangle(img, (mm(cx0 - fw / 2), mm(cy0 - fh / 2)), (mm(cx0 + fw / 2), mm(cy0 + fh / 2)), 150, 3)
     cv2.putText(img, "Campo 3D (craneal <-  x  -> caudal)  |  imprimir al 100%, sin ajustar a pagina", (mm(76), mm(H - 8)),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.95, 60, 2)
