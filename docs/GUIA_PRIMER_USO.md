@@ -155,6 +155,26 @@ También puedes lanzar uno directamente, por ejemplo `run3d_windows.bat tamis` o
 - **Al salir (`q`)** aparece el **RESUMEN** con la puntuación orientativa, la seguridad, el progreso y consejos. Cada intento se añade a **`sessions\progreso.csv`** (ahora con columna `alumno`; un CSV antiguo se actualiza solo), que se abre con Excel (separador «;»). En el menú, **P = Mi progreso** muestra tus sesiones recientes y la tendencia por procedimiento.
   La puntuación es **APROXIMADA y no está validada**; sirve para comparar tus propios intentos.
 
+### Calentamiento antes de operar (1.3.46)
+Cinco ejercicios cortos, tipo FLS, con tus pinzas reales sobre la hoja ArUco. No hacen falta sensores: basta con las cintas cian (izquierda) y verde (derecha) y las mordazas calibradas (tecla `C`).
+1. Abre el menú gráfico (`run3d_windows.bat` sin argumentos). La fila **Calentamiento** está arriba. Si hoy no has calentado, el cursor empieza en el drill recomendado.
+2. Elige un drill:
+   - **R** puntería;
+   - **S** agarre;
+   - **T** transferencia bimanual;
+   - **U** clips;
+   - **V** corte.
+3. El reloj arranca cuando la cámara ve la primera pinza. La línea «Fase:» del HUD dice qué hacer. Para tomar una ficha hay que **cerrar** la pinza sobre ella (venir abierta). Para soltarla, **abrir**.
+4. Al terminar, pulsa `q`. La tarjeta muestra:
+   - las estrellas y el récord;
+   - si subes de dificultad;
+   - el reto del día y las medallas.
+
+   Después, **N** pasa al siguiente drill y **R** repite.
+5. **P** (Mi progreso) → **2** muestra tus curvas por habilidad. **3** es la vista de instructor, con todos los alumnos de este equipo.
+
+La dificultad se adapta sola: sube con 2 sesiones seguidas de 2★ o más y baja con 3 sin estrellas. Es una puntuación orientativa (APROXIMADO), no una evaluación FLS validada.
+
 ## Privacidad y modo de respaldo
 Si el 3D pasa automaticamente al 2D, al salir del 2D se guardan solo metricas/JSON por defecto. Una imagen requiere la tecla `e`/`s` o autorizar `session.save_image_on_exit: true` en `config.yaml` (valor de fabrica: `false`). Sin captura nueva, el 2D/3D pausa la puntuacion y avisa; el modo `--test` sigue siendo una simulacion deliberada.
 

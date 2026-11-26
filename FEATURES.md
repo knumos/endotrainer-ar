@@ -40,6 +40,58 @@
 - Colon: anastomosis termino-terminal de colon. Nudo de cirujano en todas las anastomosis.
 
 
+## 1.3.46 (sobre 1.3.45)
+Calentamiento tipo FLS con las pinzas reales, progresión adaptativa, mecánicas de juego y panel de habilidades. Inspirado en el entrenamiento por etapas de Laptitude. **Sin sensores** (excluidos por ahora). No incluye el plan del perfil LOQ.
+- **Drills en 3D/AR** (`sim3d/entrenamiento.py`, motor `drill` en `sim3d/drill_engine.py`):
+  - Se juegan sobre una almohadilla plana alineada con la hoja ArUco y con las pinzas seguidas por cámara (cintas cian/verde y mordaza ABIERTA/CERRADA). También funcionan con el ratón.
+  - Teclas del menú gráfico:
+    - **R** puntería (tocar objetivos; desde residente, mano alterna y distractores);
+    - **S** agarre y colocación;
+    - **T** transferencia bimanual (peg transfer adaptado);
+    - **U** clips en zona marcada;
+    - **V** corte de forma (círculo, con mordaza cerrada o energía).
+  - CLI: `--proc drill_posicion|drill_agarre|drill_transferencia|drill_clipaje|drill_corte`, `--dificultad estudiante|residente|cirujano` y `--demo`.
+- **Fuera, con motivo** (en el JSON, `entrenamiento.fuera`):
+  - endoloop: sin física de lazo ni detección del lazo;
+  - gancho bajo tensión: ya existe con física real en apendicectomía, colecistectomía y pelvis;
+  - nudo intracorpóreo: el seguimiento no ve el hilo; el nudo se practica en Anastomosis con k/K.
+- **Medición:**
+  - Tiempo: el reloj arranca al ver la primera pinza.
+  - Errores detectados por tipo.
+  - Economía de movimiento: recorrido 3D de cada punta, con filtro de temblor < 0,5 mm y de saltos > 30 mm.
+  - Precisión media en mm.
+- **Puntuación orientativa** estilo FLS: `100·(t_corte − t − penal·errores)/t_corte`. **APROXIMADO, no validada; no es métrica clínica.**
+- **Estrellas:** 1★ completado, 2★ ≥ 60, 3★ ≥ 85 y sin errores.
+- **Progresión adaptativa por alumno y drill** (estudiante → residente → cirujano):
+  - Sube con 2 sesiones seguidas de ≥ 2★.
+  - Baja con 3 sesiones seguidas sin estrellas.
+  - Una dificultad forzada no cuenta.
+  - El siguiente drill se «desbloquea» con 2★ en el anterior. Solo recomienda, no bloquea (`progresion.bloquea`).
+- **Juego:**
+  - Récord personal (puntuación y tiempo).
+  - Racha de días.
+  - Reto del día, determinista por fecha y alumno.
+  - 8 medallas.
+  - Rango global: la dificultad mínima alcanzada en los 5 drills.
+- **CSV aparte:** `sessions/entrenamiento.csv`. Usa `;`, BOM, coma decimal, `clean_alumno` y el mismo guard anti-fórmula `_fmt`. `progreso.csv` no se toca.
+- **Menú gráfico:**
+  - Grupo «Calentamiento» arriba, con estrellas, dificultad, récord, desbloqueo y reto.
+  - Si hoy aún no hubo calentamiento, el cursor empieza en el drill recomendado.
+- **Mi progreso (P), con pestañas** (Tab o 1/2/3):
+  - **1 Procedimientos:** la de siempre.
+  - **2 Habilidades:** curvas de puntuación y tiempo por habilidad, dificultad, k/N para subir, récord, racha, reto, medallas y curva de procedimientos.
+  - **3 Instructor:** comparativa de todos los alumnos de este equipo, con la media de las 5 últimas sesiones por drill y por procedimientos. Enter o clic abre las habilidades de ese alumno.
+- **Tarjeta final del drill:**
+  - Estrellas, récord, cambio de dificultad, reto cumplido y medallas nuevas.
+  - Consejos sacados solo de lo medido.
+  - N = siguiente, R = repetir.
+- **Rendimiento:**
+  - El drill no llama al solver XPBD; la lógica cuesta ≈ 0,05 ms por frame. Malla como mucho `baja`.
+  - Capa del drill:
+    - OpenCV: se dibuja antes del HUD.
+    - GLFW: va sobre la capa del HUD y solo se rehace si cambia algo visible.
+  - Los procedimientos no cambian.
+
 ## 1.3.45 (sobre 1.3.44)
 - Revisión anatómica de Anat del contexto de la colecistectomía, aprobada por Oswaldo:
   - Duodeno con píloro, D1 de ≈ 6 cm y D2 medial (x 0,062–0,065). StatPearls, PMID 29494012.

@@ -2,6 +2,8 @@
 
 Las teclas del menú de consola (1–6, A, B, C, E–N) siguen siendo atajos: pulsar una abre ese
 modo. Enter inicia el destacado; P abre «Mi progreso»; 0 o F2 edita el nombre; Esc sale.
+1.3.46: grupo «Calentamiento» arriba (drills R–V, dificultad adaptativa) y «Mi progreso» con pestañas
+1 Procedimientos · 2 Habilidades · 3 Instructor (Tab cambia de pestaña).
 """
 from __future__ import annotations
 
@@ -78,6 +80,37 @@ def cards(history=None, alumno=None, recommended=None):
     return groups, rec
 
 
+DRILL_GROUP = "D"
+
+
+def drill_group(drill_history=None, alumno=None, today=None):
+    """1.3.46: grupo «Calentamiento» (drills FLS en 3D/AR): estrellas, dificultad adaptativa, récord y desbloqueo
+    (recomendado, no bloquea salvo entrenamiento.progresion.bloquea). -> (DRILL_GROUP, nombre, [card, ...])."""
+    from . import entrenamiento as ent
+    rec = ent.next_drill(drill_history, alumno)
+    ids = ent.drill_ids(); row = []
+    reto = ent.daily_challenge(drill_history, alumno, today)
+    for i, d in enumerate(ids):
+        m = ent.meta(d); rows = ent._rows(drill_history, alumno, d); b = ent.best(drill_history, alumno, d)
+        row.append({"key": m.get("key", "-"), "id": d, "title": m.get("title", d), "nivel": DRILL_GROUP, "tipo": "drill",
+                    "tier": ent.tier_for(drill_history, alumno, d), "stars": max((ent._stars(r) for r in rows), default=0),
+                    "best": None if b is None else b["puntuacion"], "n": len(rows),
+                    "unlocked": ent.unlocked(drill_history, alumno, d),
+                    "after": ent.meta(ids[i - 1]).get("title") if i else None,
+                    "reto": bool(reto and reto["drill"] == d and not reto["cumplido"]),
+                    "score": "", "safety": "", "umbral": "", "scores": [], "safeties": [],
+                    "recommended": False, "recommended_drill": d == rec})
+    name = "Calentamiento (drills tipo FLS, dificultad adaptativa) · " + (reto["texto"] + (" (cumplido)" if reto["cumplido"] else "") if reto else "")
+    return DRILL_GROUP, name, row
+
+
+def drilled_today(drill_history, alumno, today=None):
+    from datetime import date
+    from . import entrenamiento as ent
+    today = today or date.today()
+    return any(ent._day(r) == today for r in ent._rows(drill_history, alumno))
+
+
 def progress_data(history=None, alumno=None, limit=12):
     """Datos de la pantalla «Mi progreso»: sesiones recientes, tendencia por modo, subida de nivel."""
     h = niveles.filter_history(history, alumno)
@@ -122,6 +155,19 @@ def handle_key(key, state, groups):
             state["screen"] = "menu"
         elif kc in (ord("p"), ord("P")):
             state["screen"] = "menu"
+        elif kc == 9:                                   # Tab: Procedimientos -> Habilidades -> Instructor
+            state["tab"] = TABS[(TABS.index(state.get("tab") or TABS[0]) + 1) % len(TABS)]
+        elif kc in (ord("1"), ord("2"), ord("3")):
+            state["tab"] = TABS[kc - ord("1")]
+            if state["tab"] == "hab":
+                state["ver_alumno"] = None; state["skills"] = None
+        elif state.get("tab") == "inst":
+            arrow = _arrow(key); rows = state.get("inst_rows") or []
+            if arrow in ("up", "down") and rows:
+                state["inst_sel"] = (int(state.get("inst_sel") or 0) + (1 if arrow == "down" else -1)) % len(rows)
+            elif kc in (13, 10) and rows:
+                state["ver_alumno"] = rows[int(state.get("inst_sel") or 0) % len(rows)]["alumno"]
+                state["tab"] = "hab"; state["skills"] = None
         return state, None
     # pantalla menú
     if kc in (27, ord("q"), ord("Q")):
@@ -162,6 +208,10 @@ def handle_key(key, state, groups):
 
 def _cols(groups):
     return 5
+
+
+TABS = ("proc", "hab", "inst")
+TAB_TXT = {"proc": "1 Procedimientos", "hab": "2 Habilidades", "inst": "3 Instructor"}
 
 
 # Códigos de flecha de waitKeyEx (Windows / X11). Nunca se usan 81-84 solos: chocan con Q/R/S/T y con teclas de procedimiento.
@@ -296,16 +346,33 @@ def render_menu(state, groups, size=(1280, 720)):
     if state.get("editing"):
         name = f"Alumno: {(state.get('name_buf') or '')}_"
     _put(img, name, 24, 38, 16, (0, 220, 255) if state.get("editing") else (200, 200, 200), fonts)
-    _put(img, "Tecla = atajo  ·  Enter = iniciar destacado  ·  P = mi progreso  ·  0 = nombre  ·  Esc = salir",
+    has_drills = any(n == DRILL_GROUP for n, _, _ in groups)
+    _put(img, "Tecla = atajo" + ("  ·  R–V = calentamiento" if has_drills else "")
+         + "  ·  Enter = iniciar destacado  ·  P = mi progreso  ·  0 = nombre  ·  Esc = salir",
          24, 58, 14, (160, 160, 160), fonts)
     hits.append((20, 34, 700, 58, "name", None))
 
     flat = [c for _, _, row in groups for c in row]
     cur = int(state.get("cursor") or 0)
-    cols, cw, ch, gap, x0, y = 5, 240, 68, 8, 16, 80
+    cols, cw, ch, gap, x0, y = 5, 240, (64 if has_drills else 68), 8, 16, 80
     # recuadros por nivel
     i_flat = 0
     for n, name, row in groups:
+        if n == DRILL_GROUP:                   # 1.3.46: calentamiento (tarjetas compactas)
+            from .entrenamiento_ui import drill_card
+            _put(img, _fit(name, w - 40, 16, fonts), x0, y, 16, (120, 220, 120), fonts, True)
+            y += 18; dch = 46
+            for i, c in enumerate(row):
+                x = x0 + (i % cols) * (cw + gap)
+                if i and i % cols == 0:
+                    y += dch + gap
+                drill_card(img, c, x, y, cw, dch, i_flat == cur, fonts)
+                if c.get("reto"):
+                    _put(img, "reto", x + cw - 40, y + 26, 14, (120, 220, 120), fonts, True)
+                hits.append((x, y, x + cw, y + dch, "card", i_flat))
+                i_flat += 1
+            y += dch + gap + 4
+            continue
         _put(img, name, x0, y, 16, (180, 200, 255), fonts, True)
         y += 18
         for i, c in enumerate(row):
@@ -329,16 +396,51 @@ def render_menu(state, groups, size=(1280, 720)):
             _put(img, _fit(score, cw - 24, 14, fonts), x + 14, y + 26, 14, (210, 210, 210), fonts)
             _put(img, _fit(ut + (f"  · {c['n']} ses." if c["n"] else ""), cw - 24, 14, fonts), x + 14, y + 44, 14, uc, fonts)
             if rec:
-                _put(img, "★ SIGUIENTE", x + 14, y + ch - 16, 14, (0, 200, 255), fonts, True)
+                _put(img, "★ SIGUIENTE", x + cw - 104, y + 26, 14, (0, 200, 255), fonts, True)
             hits.append((x, y, x + cw, y + ch, "card", i_flat))
             i_flat += 1
         y += ch + gap + 4
     return img, hits
 
 
+def _tabs(img, state, fonts, hits):
+    """1.3.46: pestañas de Mi progreso (arriba a la derecha)."""
+    import cv2
+    w = img.shape[1]; cur = state.get("tab") or TABS[0]
+    x = w - 24
+    for t in reversed(TABS):
+        tw = 178; x -= tw
+        on = t == cur
+        cv2.rectangle(img, (x, 14), (x + tw - 8, 44), (70, 58, 36) if on else (44, 42, 40), -1)
+        cv2.rectangle(img, (x, 14), (x + tw - 8, 44), (0, 200, 255) if on else (90, 90, 90), 1)
+        _put(img, TAB_TXT[t], x + 10, 20, 16, (245, 245, 245) if on else (180, 180, 180), fonts, on)
+        hits.append((x, 14, x + tw - 8, 44, "tab", t))
+
+
 def _render_progress(img, state, fonts, hits):
     import cv2
     h, w = img.shape[:2]
+    tab = state.get("tab") or TABS[0]
+    if tab in ("hab", "inst"):
+        from . import entrenamiento as ent
+        from .entrenamiento_ui import render_instructor, render_skills
+        dh = state.get("drill_history") or []
+        if tab == "hab":
+            who = state.get("ver_alumno") or state.get("alumno")
+            if state.get("skills") is None:
+                state["skills"] = ent.skills_data(dh, who, state.get("history"))
+            _put(img, f"Habilidades · {state['skills']['alumno']}", 24, 16, 28, (240, 240, 240), fonts, True)
+            _put(img, "Tab o 1/2/3 = pestaña  ·  Esc o P = volver al menú  ·  APROXIMADO (orientativo, no validado)", 24, 56, 14,
+                 (170, 170, 170), fonts)
+            render_skills(img, state["skills"], fonts, hits)
+        else:
+            if state.get("inst_rows") is None:
+                state["inst_rows"] = ent.instructor_data(dh, state.get("history"))
+            _put(img, "Instructor · todos los alumnos", 24, 16, 28, (240, 240, 240), fonts, True)
+            _put(img, "↑/↓ elegir · Enter o clic = ver sus habilidades · Tab = pestaña · Esc = menú", 24, 56, 14, (170, 170, 170), fonts)
+            render_instructor(img, state["inst_rows"], fonts, hits, state.get("inst_sel"))
+        _tabs(img, state, fonts, hits)
+        return img, hits
     data = state.get("progress") or progress_data(state.get("history"), state.get("alumno"))
     _put(img, f"Mi progreso · {data['alumno']}", 24, 16, 28, (240, 240, 240), fonts, True)
     _put(img, f"{data['n_sessions']} sesión(es)  ·  Esc o P = volver al menú", 24, 52, 16, (180, 180, 180), fonts)
@@ -390,6 +492,8 @@ def _render_progress(img, state, fonts, hits):
                 poly(ys, (200, 180, 80))
         y += 40
     hits.append((0, 0, w, 90, "back", None))
+    if state.get("drill_history") is not None or "tab" in state:
+        _tabs(img, state, fonts, hits)
     return img, hits
 
 
@@ -413,6 +517,14 @@ def handle_click(x, y, hits, state, groups):
     if kind == "back":
         state["screen"] = "menu"
         return state, "back"
+    if kind == "tab":
+        state["tab"] = payload
+        if payload == "hab":
+            state["ver_alumno"] = None; state["skills"] = None
+        return state, "tab"
+    if kind == "alumno":
+        state["ver_alumno"] = payload; state["tab"] = "hab"; state["skills"] = None
+        return state, "alumno"
     return state, None
 
 
@@ -463,13 +575,22 @@ def run(cfg=None, history_path=None, alumno="", display=True):
         from endotrainer.core.recorder import sessions_dir
         history_path = os.path.join(sessions_dir(cfg), "progreso.csv")
     history = niveles.read_history(history_path)
+    from . import entrenamiento as ent
+    drill_history = ent.read_csv(os.path.join(os.path.dirname(history_path) or ".", ent.CSV_NAME))   # 1.3.46
     alumno = resolve_alumno(cfg, alumno)
-    groups, rec = cards(history, alumno)
-    # cursor en el recomendado
+
+    def all_groups(al):
+        g, _ = cards(history, al)
+        return [drill_group(drill_history, al)] + g if ent.drill_ids() else g
+    groups = all_groups(alumno)
+    # cursor en el recomendado (1.3.46: si hoy aun no hubo calentamiento, en el drill recomendado)
     flat = [c for _, _, row in groups for c in row]
     cur = next((i for i, c in enumerate(flat) if c["recommended"]), 0)
+    if not drilled_today(drill_history, alumno):
+        cur = next((i for i, c in enumerate(flat) if c.get("recommended_drill")), cur)
     state = {"screen": "menu", "cursor": cur, "alumno": alumno, "editing": False, "name_buf": alumno,
-             "history": history, "progress": None}
+             "history": history, "progress": None, "drill_history": drill_history, "tab": TABS[0],
+             "skills": None, "inst_rows": None, "ver_alumno": None, "inst_sel": 0}
     if not display:
         return state, groups
     import cv2
@@ -493,8 +614,8 @@ def run(cfg=None, history_path=None, alumno="", display=True):
             if state["screen"] == "progress" and state.get("progress") is None:
                 state["progress"] = progress_data(history, state.get("alumno"))
             if state["screen"] == "menu":
-                state["progress"] = None
-                groups, _ = cards(history, state.get("alumno"))
+                state["progress"] = None; state["skills"] = None; state["inst_rows"] = None
+                groups = all_groups(state.get("alumno"))
             img, hits = render_menu(state, groups)
             box["hits"] = hits
             cv2.imshow(WINDOW, img)

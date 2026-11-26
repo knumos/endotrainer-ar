@@ -70,8 +70,8 @@ class Datos(unittest.TestCase):
 
     def test_version_y_changelog(self):
         import endotrainer
-        self.assertEqual(endotrainer.__version__, "1.3.45")
-        self.assertEqual(shared.data()["version"], "1.3.45")
+        self.assertEqual(endotrainer.__version__, "1.3.46")
+        self.assertEqual(shared.data()["version"], "1.3.46")
         with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
             txt = f.read()
         self.assertIn("### 1.3.44", txt); self.assertIn("--contexto on", txt); self.assertIn("EXTERIORES", txt)

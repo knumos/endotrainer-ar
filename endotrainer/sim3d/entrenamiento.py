@@ -1,0 +1,1165 @@
+"""Calentamiento tipo FLS en 3D/AR (drills) + progresión adaptativa + mecánicas de juego + datos del panel (1.3.46).
+
+Inspirado en el entrenamiento por etapas de simuladores comerciales (p. ej. Laptitude): ejercicios cortos con las
+pinzas REALES seguidas por cámara (cintas de color + estimación de mordaza ABIERTA/CERRADA), sin sensores nuevos.
+
+Todo es APROXIMADO y orientativo: la puntuación imita la fórmula FLS (tiempo de corte − tiempo − penalización por
+error) pero NO está validada contra FLS y no es una métrica clínica. Los datos salen solo de lo medido en la sesión
+(tiempo, errores detectados, recorrido de las puntas); no se inventa nada.
+
+Este módulo es Python puro (sin taichi ni ventana): lo usan app3d (motor 'drill'), menu (tarjetas y panel) y tests.
+Los parámetros por drill y dificultad viven en shared/endotrainer_data.json -> sim3d_gpu.entrenamiento.
+"""
+from __future__ import annotations
+
+import csv
+import hashlib
+import math
+import os
+import random
+from datetime import date, datetime, timedelta
+
+import numpy as np
+
+from endotrainer import shared
+
+from .textsafe import clean_alumno
+
+TIERS = ("estudiante", "residente", "cirujano")
+TIER_TXT = {"estudiante": "Estudiante", "residente": "Residente", "cirujano": "Cirujano"}
+HANDS = ("izquierda", "derecha")
+HAND_TXT = {"izquierda": "IZQUIERDA (cian)", "derecha": "DERECHA (verde)"}
+OPEN, CLOSED = "ABIERTA", "CERRADA"
+CSV_NAME = "entrenamiento.csv"
+COLUMNS = ["fecha", "alumno", "drill", "dificultad", "completado", "tiempo_s", "errores", "puntuacion", "estrellas",
+           "objetivos", "objetivos_total", "recorrido_izq_mm", "recorrido_der_mm", "recorrido_total_mm", "precision_mm",
+           "detalle_errores", "version"]
+NOTA = ("Calentamiento APROXIMADO: puntuación orientativa estilo FLS (no validada); tiempo, errores y recorrido medidos "
+        "con el seguimiento por cámara (cintas de color, sin sensores).")
+
+# Colores BGR (OpenCV). En la capa RGBA de la salida GLFW se invierten (ver Drill._c).
+COL = {"izquierda": (255, 230, 0), "derecha": (40, 220, 40), "neutro": (200, 200, 200), "ok": (80, 210, 80),
+       "error": (40, 40, 235), "ficha": (30, 140, 255), "ficha_borde": (10, 70, 160), "diana": (0, 215, 255),
+       "vaso": (90, 80, 200), "vaso_borde": (50, 40, 140), "zona": (0, 220, 255), "clip": (215, 215, 220),
+       "linea": (0, 215, 255), "cortado": (80, 210, 80), "sombra": (25, 25, 25)}
+
+
+# ------------------------------------------------------------------------------------------------ configuración
+_DEFAULT = {
+    "orden": ["drill_posicion", "drill_agarre", "drill_transferencia", "drill_clipaje", "drill_corte"],
+    "progresion": {"subir_sesiones": 2, "subir_estrellas": 2, "bajar_sesiones": 3, "bloquea": False,
+                   "desbloqueo_estrellas": 2},
+    "puntuacion": {"estrellas_2": 60, "estrellas_3": 85, "max_incompleto": 40},
+    "recorrido": {"min_paso_mm": 0.5, "max_paso_mm": 30.0},
+}
+
+
+def cfg():
+    """Bloque sim3d_gpu.entrenamiento del JSON compartido (con valores por defecto si falta algo)."""
+    g = shared.data().get("sim3d_gpu", {}).get("entrenamiento", {}) or {}
+    out = {k: (dict(v) if isinstance(v, dict) else v) for k, v in _DEFAULT.items()}
+    for k, v in g.items():
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = {**out[k], **v}
+        else:
+            out[k] = v
+    return out
+
+
+def drill_ids():
+    """Drills jugables (orden de desbloqueo)."""
+    c = cfg(); d = c.get("drills", {})
+    return [i for i in c["orden"] if i in d]
+
+
+def is_drill(pid):
+    return pid in drill_ids()
+
+
+def meta(drill):
+    """{key, title, corto, habilidad, descripcion, tiers{...}} del drill."""
+    return cfg().get("drills", {}).get(drill, {})
+
+
+def params(drill, tier):
+    m = meta(drill); t = tier if tier in TIERS else TIERS[0]
+    return {**(m.get("comun") or {}), **((m.get("tiers") or {}).get(t) or {})}
+
+
+def fuera():
+    """Ejercicios del análisis que NO se implementan como drill (id -> motivo)."""
+    return dict(cfg().get("fuera", {}))
+
+
+def menu_keys():
+    return {d: meta(d).get("key", "-") for d in drill_ids()}
+
+
+# ------------------------------------------------------------------------------------------------ utilidades
+def _f(v, default=None):
+    """Número de una celda CSV (coma decimal) o default."""
+    try:
+        s = str(v).strip().replace(",", ".")
+        if s.startswith("'"):
+            s = s[1:]
+        return float(s) if s not in ("", "None") else default
+    except (TypeError, ValueError):
+        return default
+
+
+def stars_for(score, completed, errors, sc=None):
+    """1★ completado · 2★ puntuación ≥ estrellas_2 · 3★ puntuación ≥ estrellas_3 y sin errores."""
+    sc = sc or cfg()["puntuacion"]
+    if not completed:
+        return 0
+    if score >= float(sc["estrellas_3"]) and int(errors) == 0:
+        return 3
+    if score >= float(sc["estrellas_2"]):
+        return 2
+    return 1
+
+
+def fls_score(t, errors, t_cut, penal_s, completed, frac_done, max_incompleto=40):
+    """Puntuación orientativa 0-100 estilo FLS: 100·(t_corte − t − penal·errores)/t_corte si se completa (mínimo 10);
+    sin completar: max_incompleto·fracción hecha. APROXIMADO (no validada)."""
+    if not completed:
+        return int(round(max(0.0, min(1.0, frac_done)) * max_incompleto))
+    t_cut = max(1.0, float(t_cut))
+    raw = (t_cut - float(t) - float(penal_s) * int(errors)) / t_cut
+    return int(round(max(10.0, min(100.0, 100.0 * raw))))
+
+
+def bar_state(pct, ok_at, mid_frac=0.5):
+    """Mismo criterio que app3d.bar_state (copiado para no importar el motor 3D desde este módulo puro)."""
+    pct = float(pct)
+    return "ok" if pct >= ok_at else ("mid" if pct >= mid_frac * ok_at else "low")
+
+
+def _seed(*parts):
+    return int(hashlib.sha256("|".join(str(p) for p in parts).encode("utf-8")).hexdigest()[:12], 16)
+
+
+# ------------------------------------------------------------------------------------------------ drills
+class Drill:
+    """Base: reloj (empieza al ver la primera pinza), errores, recorrido de puntas, precisión, mensajes."""
+    id = ""
+
+    def __init__(self, drill_id, tier, field, z0):
+        self.id = drill_id
+        self.tier = tier if tier in TIERS else TIERS[0]
+        self.p = params(drill_id, self.tier)
+        self.fx, self.fy = float(field[0]), float(field[1])
+        self.z0 = float(z0)
+        rc = cfg()["recorrido"]
+        self._min_step = float(rc["min_paso_mm"]) / 1000.0; self._max_step = float(rc["max_paso_mm"]) / 1000.0
+        self.reset()
+
+    # -- estado común
+    def reset(self):
+        self.t0 = None; self.t = 0.0; self.t_fin = None
+        self.errors = 0; self.err_kind = {}
+        self.path = {h: 0.0 for h in HANDS}; self._last = {}
+        self.prec = []
+        self.msg, self.msg_until, self.msg_err = None, -1.0, False
+        self.tools = {}
+        self.version = 0          # sube con cada cambio visible (clave de la capa GL)
+        self._setup()
+
+    def _setup(self):
+        pass
+
+    def xy(self, u, v):
+        return np.array([u * self.fx, v * self.fy], float)
+
+    def p3(self, xy, dz=0.0):
+        return np.array([xy[0], xy[1], self.z0 + dz], float)
+
+    def _error(self, kind, now, text):
+        self.errors += 1; self.err_kind[kind] = self.err_kind.get(kind, 0) + 1
+        self._say(text, now, True)
+
+    def _say(self, text, now, err=False):
+        self.msg, self.msg_until, self.msg_err = text, now + (1.6 if err else 1.0), err
+        self.version += 1
+
+    def near(self, pos, xy, r_m):
+        """Punta dentro del círculo (plano) y a <= z_tol de la superficie (APROXIMADO: profundidad estimada)."""
+        if pos is None:
+            return False
+        ztol = float(self.p.get("z_tol_mm", 12)) / 1000.0
+        return float(np.hypot(pos[0] - xy[0], pos[1] - xy[1])) <= r_m and (pos[2] - self.z0) <= ztol
+
+    @staticmethod
+    def dist_xy(pos, xy):
+        return float(np.hypot(pos[0] - xy[0], pos[1] - xy[1]))
+
+    def _track_path(self, tools):
+        for h in HANDS:
+            tl = tools.get(h)
+            p = None if not tl or tl.get("pos") is None else np.asarray(tl["pos"], float)
+            if p is None:
+                self._last.pop(h, None); continue
+            q = self._last.get(h)
+            if q is not None:
+                d = float(np.linalg.norm(p - q))
+                if d < self._min_step:
+                    continue               # temblor del seguimiento: no se suma ni se mueve la referencia
+                if d <= self._max_step:
+                    self.path[h] += d
+            self._last[h] = p
+
+    def update(self, now, tools):
+        tools = {h: tl for h, tl in (tools or {}).items() if tl and tl.get("pos") is not None}
+        self.tools = tools
+        if self.t0 is None:
+            if not tools:
+                return
+            self.t0 = now
+        self.t = now
+        if self.t_fin is not None:
+            return
+        self._track_path(tools)
+        self._update(now, tools)
+        if self.completed():
+            self.t_fin = now; self.version += 1
+            self._say(f"¡Completado en {self.elapsed():.1f} s!", now)
+
+    def _update(self, now, tools):
+        raise NotImplementedError
+
+    # -- resultado
+    def elapsed(self):
+        if self.t0 is None:
+            return 0.0
+        return max(0.0, (self.t_fin if self.t_fin is not None else self.t) - self.t0)
+
+    def total(self):
+        return 1
+
+    def done(self):
+        return 0
+
+    def completed(self):
+        return self.done() >= self.total()
+
+    def instruction(self):
+        return ""
+
+    def score(self):
+        sc = cfg()["puntuacion"]
+        return fls_score(self.elapsed(), self.errors, self.p.get("t_corte_s", 120), self.p.get("penal_error_s", 5),
+                         self.t_fin is not None, self.done() / max(1, self.total()), sc.get("max_incompleto", 40))
+
+    def stars(self):
+        return stars_for(self.score(), self.t_fin is not None, self.errors)
+
+    def report(self):
+        tot = self.path["izquierda"] + self.path["derecha"]
+        return {"drill": self.id, "titulo": meta(self.id).get("title", self.id), "dificultad": self.tier,
+                "completado": self.t_fin is not None, "tiempo_s": round(self.elapsed(), 1),
+                "t_corte_s": self.p.get("t_corte_s"), "errores": int(self.errors), "errores_detalle": dict(self.err_kind),
+                "objetivos": int(self.done()), "objetivos_total": int(self.total()),
+                "recorrido_mm": {"izquierda": round(1000 * self.path["izquierda"], 1),
+                                 "derecha": round(1000 * self.path["derecha"], 1), "total": round(1000 * tot, 1)},
+                "precision_mm": None if not self.prec else round(1000 * float(np.mean(self.prec)), 1),
+                "puntuacion": self.score(), "estrellas": self.stars(), "parametros": dict(self.p), "nota": NOTA}
+
+    # -- HUD
+    def progress_label(self):
+        return f"Objetivos {self.done()}/{self.total()}"
+
+    def hud_lines(self, extra=None):
+        n, tot = self.done(), max(1, self.total())
+        pct = 100.0 * n / tot
+        t_cut = float(self.p.get("t_corte_s", 120)); el = self.elapsed()
+        tpct = 100.0 * max(0.0, 1.0 - el / t_cut)
+        lines = []
+        if self.t_fin is not None:
+            s = self.stars()
+            lines.append(f"Fase: COMPLETADO en {el:.1f} s · {'★' * s}{'☆' * (3 - s)} · puntuación {self.score()}/100 · q = resumen · r = repetir")
+        elif self.t0 is None:
+            lines.append("Fase: muestra una pinza a la cámara para empezar (el reloj arranca al verla)")
+        else:
+            lines.append("Fase: " + self.instruction())
+        lines.append(("bars", "", [(self.progress_label(), pct, bar_state(pct, 100)),
+                                   (f"Tiempo {el:.0f}/{t_cut:.0f} s", tpct, bar_state(tpct, 40)),
+                                   (f"Errores {self.errors}", 100.0 if self.errors == 0 else max(0.0, 100.0 - 25 * self.errors),
+                                    "ok" if self.errors == 0 else ("mid" if self.errors <= 2 else "low"))]))
+        if extra:
+            lines += list(extra)
+        return lines
+
+    def banner(self, now):
+        return self.msg if (self.msg and now <= self.msg_until) else None
+
+    def draw_key(self):
+        """Clave de la capa GL: cambia solo si cambia algo visible (estado o pinzas a ±1 mm)."""
+        q = tuple((h, tuple(int(round(v * 1000)) for v in tl["pos"]), tl.get("jaw")) for h, tl in sorted(self.tools.items()))
+        return (self.id, self.version, self._dyn_key(), q if self._needs_tools() else None)
+
+    def _needs_tools(self):
+        return False
+
+    def _dyn_key(self):
+        return None
+
+    # -- dibujo (proj: (N,3) mundo -> ((N,2) píxeles de pantalla, (N,) píxeles por metro))
+    @staticmethod
+    def _c(col, rgba):
+        return (col[2], col[1], col[0], 255) if rgba else col
+
+    def _disk(self, img, proj, xy, r, col, rgba, fill=True, thick=2, dz=0.0, n=28):
+        import cv2
+        a = np.linspace(0, 2 * np.pi, n, endpoint=False)
+        P = np.stack([xy[0] + r * np.cos(a), xy[1] + r * np.sin(a), np.full(n, self.z0 + dz)], 1)
+        px, _ = proj(P)
+        if px is None:
+            return
+        pts = np.round(px).astype(np.int32).reshape(-1, 1, 2)
+        if fill:
+            cv2.fillPoly(img, [pts], self._c(col, rgba), cv2.LINE_AA)
+        else:
+            cv2.polylines(img, [pts], True, self._c(col, rgba), thick, cv2.LINE_AA)
+
+    def _label(self, img, proj, xy, text, col, rgba, dz=0.0, scale=0.5):
+        import cv2
+        px, _ = proj(self.p3(xy, dz)[None])
+        if px is None:
+            return
+        x, y = int(px[0, 0]), int(px[0, 1])
+        (tw, th), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, scale, 1)
+        cv2.putText(img, text, (x - tw // 2, y + th // 2), cv2.FONT_HERSHEY_SIMPLEX, scale, self._c(col, rgba), 1, cv2.LINE_AA)
+
+    def _ficha(self, img, proj, xy, r, rgba, dz=0.0, sel=False):
+        """Ficha (anillo/cilindro bajo) con sombra en la superficie si va levantada."""
+        if dz > 0.002:
+            self._disk(img, proj, xy, r * 0.9, COL["sombra"], rgba)
+        self._disk(img, proj, xy, r, COL["ficha_borde"], rgba, dz=dz)
+        self._disk(img, proj, xy, r * 0.78, COL["ficha"], rgba, dz=dz + 0.0005)
+        self._disk(img, proj, xy, r * 0.3, COL["ficha_borde"], rgba, dz=dz + 0.0006)
+        if sel:
+            self._disk(img, proj, xy, r * 1.25, COL["diana"], rgba, fill=False, dz=dz)
+
+    def draw(self, img, proj, rgba=False):
+        pass
+
+
+class Posicion(Drill):
+    """Puntería/coordinación ojo-mano: tocar objetivos en orden; desde residente, cada objetivo pide una mano
+    concreta (bimanual alterno) y hay distractores rojos. Error = tocar un distractor o el objetivo con la mano
+    equivocada. Toque = punta dentro del radio y cerca de la superficie, mantenido 'permanencia_s'."""
+
+    def _setup(self):
+        p = self.p; rng = random.Random(_seed(self.id, self.tier))
+        n, nd = int(p.get("objetivos", 6)), int(p.get("distractores", 0))
+        self.r = float(p.get("radio_mm", 7)) / 1000.0
+        pts = []
+        tries = 0
+        while len(pts) < n + nd and tries < 5000:
+            tries += 1
+            c = self.xy(rng.uniform(0.1, 0.9), rng.uniform(0.12, 0.88))
+            if all(np.hypot(*(c - q)) > max(2.6 * self.r, 2 * self.r + 0.006) for q in pts):
+                pts.append(c)
+        self.targets = pts[:n]; self.distract = pts[n:]
+        alt = bool(p.get("alterna_manos", False))
+        self.hand_req = [HANDS[i % 2] if alt else None for i in range(len(self.targets))]
+        self.i = 0; self._hold = {}; self._in_bad = set()
+
+    def total(self):
+        return len(self.targets)
+
+    def done(self):
+        return self.i
+
+    def instruction(self):
+        h = self.hand_req[self.i] if self.i < len(self.hand_req) else None
+        return f"toca el objetivo {self.i + 1}/{self.total()}" + (f" con la pinza {HAND_TXT[h]}" if h else " con cualquier pinza") \
+            + (" · evita los rojos" if self.distract else "")
+
+    def _update(self, now, tools):
+        hold = float(self.p.get("permanencia_s", 0.3))
+        tgt = self.targets[self.i] if self.i < len(self.targets) else None
+        for h, tl in tools.items():
+            pos = tl["pos"]
+            for j, q in enumerate(self.distract):            # distractor: 1 error por entrada
+                k = (h, "d", j)
+                if self.near(pos, q, self.r):
+                    if k not in self._in_bad:
+                        self._in_bad.add(k); self._error("distractor", now, "Error: tocaste un objetivo rojo")
+                else:
+                    self._in_bad.discard(k)
+            if tgt is None:
+                continue
+            k = (h, "t", self.i)
+            if self.near(pos, tgt, self.r):
+                req = self.hand_req[self.i]
+                if req and h != req:
+                    if k not in self._in_bad:
+                        self._in_bad.add(k); self._error("mano_equivocada", now, f"Error: este objetivo es con la pinza {req.upper()}")
+                    continue
+                t_in = self._hold.setdefault(h, now)
+                if now - t_in >= hold:
+                    self.prec.append(self.dist_xy(pos, tgt))
+                    self.i += 1; self._hold.clear(); self.version += 1
+                    if self.i < self.total():
+                        self._say(f"¡Bien! {self.i}/{self.total()}", now)
+                    tgt = self.targets[self.i] if self.i < len(self.targets) else None
+            else:
+                self._hold.pop(h, None); self._in_bad.discard(k)
+
+    def _dyn_key(self):
+        return tuple(sorted(self._hold))
+
+    def draw(self, img, proj, rgba=False):
+        for q in self.distract:
+            self._disk(img, proj, q, self.r, COL["error"], rgba)
+            self._label(img, proj, q, "x", (255, 255, 255), rgba)
+        for j, q in enumerate(self.targets):
+            if j < self.i:
+                self._disk(img, proj, q, self.r * 0.6, COL["ok"], rgba)
+            elif j == self.i:
+                col = COL.get(self.hand_req[j] or "neutro") if self.hand_req[j] else COL["diana"]
+                self._disk(img, proj, q, self.r * 1.35, col, rgba, fill=False, thick=2)
+                self._disk(img, proj, q, self.r, col, rgba)
+                if self._hold:
+                    self._disk(img, proj, q, self.r * 0.55, (255, 255, 255), rgba)
+                self._label(img, proj, q, str(j + 1), (20, 20, 20), rgba)
+            else:
+                self._disk(img, proj, q, self.r, COL["neutro"], rgba, fill=False, thick=1)
+                self._label(img, proj, q, str(j + 1), COL["neutro"], rgba, scale=0.4)
+
+
+def _grid(n, rng, u0, u1, v0=0.15, v1=0.85):
+    """Posiciones (u, v) en 1 columna (n <= 3) o 2 columnas: sin solaparse en el campo de 100 x 70 mm."""
+    cols = 1 if n <= 3 else 2; rows = -(-n // cols)
+    us = [(u0 + u1) / 2] if cols == 1 else [u0, u1]
+    out = []
+    for i in range(n):
+        c, r = i % cols, i // cols
+        out.append((us[c] + 0.01 * rng.uniform(-1, 1), v0 + (v1 - v0) * (r + 0.5) / rows))
+    return out
+
+
+class _Carry(Drill):
+    """Base de agarre: CERRAR la mordaza (ABIERTA -> CERRADA) cerca de una ficha la toma; ABRIR la suelta."""
+
+    def _setup_carry(self, starts, goals):
+        self.rg = float(self.p.get("radio_agarre_mm", 8)) / 1000.0
+        self.rd = float(self.p.get("radio_diana_mm", 12)) / 1000.0
+        self.rf = float(self.p.get("radio_ficha_mm", 4.5)) / 1000.0
+        self.obj = [{"xy": s.copy(), "home": s.copy(), "state": "libre", "by": None, "hands": set(), "goal": None, "dz": 0.0}
+                    for s in starts]
+        self.goals = goals; self.goal_used = [False] * len(goals)
+        self._prev_jaw = {}
+
+    def _needs_tools(self):
+        return any(o["state"] == "llevada" for o in self.obj)
+
+    def _dyn_key(self):
+        return tuple(o["state"] for o in self.obj)
+
+    def held_by(self, h):
+        return next((o for o in self.obj if o["state"] == "llevada" and o["by"] == h), None)
+
+    def _try_grab(self, h, pos, now):
+        best, bd = None, None
+        for o in self.obj:
+            if o["state"] == "en_diana":
+                continue
+            if o["state"] == "llevada" and o["by"] == h:
+                continue
+            d = self.dist_xy(pos, o["xy"])
+            ztol = float(self.p.get("z_tol_mm", 12)) / 1000.0 + o["dz"]
+            if d <= self.rg and (pos[2] - self.z0) <= ztol and (bd is None or d < bd):
+                best, bd = o, d
+        if best is None:
+            return None
+        if best["state"] == "llevada":            # se la quita a la otra pinza = transferencia
+            self._on_transfer(best, best["by"], h, now)
+        best["state"] = "llevada"; best["by"] = h; best["hands"].add(h); self.version += 1
+        return best
+
+    def _on_transfer(self, o, src, dst, now):
+        pass
+
+    def _goal_at(self, xy):
+        for j, g in enumerate(self.goals):
+            if not self.goal_used[j] and self.dist_xy(np.r_[xy, 0.0], g) <= self.rd:
+                return j
+        return None
+
+    def _drop(self, o, now):
+        raise NotImplementedError
+
+    def _update(self, now, tools):
+        for h, tl in tools.items():
+            pos, jaw = tl["pos"], tl.get("jaw")
+            prev = self._prev_jaw.get(h)
+            o = self.held_by(h)
+            if o is not None:
+                if jaw == OPEN:                      # soltar
+                    o["state"] = "libre"; o["by"] = None; o["dz"] = 0.0; self.version += 1
+                    self._drop(o, now)
+                else:
+                    o["xy"] = np.array([pos[0], pos[1]]); o["dz"] = max(0.0, float(pos[2] - self.z0))
+            elif jaw == CLOSED and prev == OPEN:     # cierre nuevo: intenta tomar
+                self._try_grab(h, pos, now)
+            if jaw is not None:
+                self._prev_jaw[h] = jaw
+        for h in [h for h in HANDS if h not in tools]:   # pinza perdida con ficha: se cae (error)
+            o = self.held_by(h)
+            if o is not None:
+                o["state"] = "libre"; o["by"] = None; o["dz"] = 0.0; self.version += 1
+                self._prev_jaw.pop(h, None)
+                self._drop(o, now, lost=True)
+
+    def done(self):
+        return sum(o["state"] == "en_diana" for o in self.obj)
+
+    def total(self):
+        return len(self.obj)
+
+    def draw(self, img, proj, rgba=False):
+        for j, g in enumerate(self.goals):
+            self._disk(img, proj, g, self.rd, COL["ok"] if self.goal_used[j] else COL["diana"], rgba, fill=False, thick=2)
+        for o in self.obj:
+            if o["state"] != "llevada":
+                self._ficha(img, proj, o["xy"], self.rf, rgba)
+        for o in self.obj:
+            if o["state"] == "llevada":
+                self._ficha(img, proj, o["xy"], self.rf, rgba, dz=o["dz"], sel=True)
+
+
+class Agarre(_Carry):
+    """Agarre y colocación (una mano): llevar cada ficha a una diana libre. Error = soltarla fuera de una diana
+    (vuelve a su sitio) o perder la pinza de vista con la ficha."""
+
+    def _setup(self):
+        rng = random.Random(_seed(self.id, self.tier)); n = int(self.p.get("fichas", 3))
+        starts = [self.xy(u, v) for u, v in _grid(n, rng, 0.14, 0.32)]
+        goals = [self.xy(u, v) for u, v in _grid(n, rng, 0.68, 0.88)]
+        self._setup_carry(starts, goals)
+
+    def instruction(self):
+        if any(o["state"] == "llevada" for o in self.obj):
+            return "lleva la ficha a una diana amarilla y ABRE la pinza encima"
+        return f"cierra la pinza sobre una ficha naranja (ABIERTA -> CERRADA) · {self.done()}/{self.total()} colocadas"
+
+    def _drop(self, o, now, lost=False):
+        j = self._goal_at(o["xy"])
+        if j is not None and not lost:
+            self.prec.append(self.dist_xy(np.r_[o["xy"], 0.0], self.goals[j]))
+            self.goal_used[j] = True; o["state"] = "en_diana"; o["xy"] = self.goals[j].copy()
+            if self.done() < self.total():
+                self._say(f"¡Colocada! {self.done()}/{self.total()}", now)
+        else:
+            o["xy"] = o["home"].copy()
+            self._error("caida", now, "Error: ficha " + ("perdida de vista" if lost else "soltada fuera de la diana") + " (vuelve a su sitio)")
+
+
+class Transferencia(_Carry):
+    """Transferencia bimanual (adaptación del peg transfer FLS): tomar la ficha con la IZQUIERDA en la zona cian,
+    pasarla a la DERECHA en el aire (la derecha la cierra) y dejarla en una diana de la zona verde.
+    Errores: caída fuera de diana, dejarla sin transferir (vuelve) o tomarla con la mano equivocada."""
+
+    def _setup(self):
+        rng = random.Random(_seed(self.id, self.tier)); n = int(self.p.get("fichas", 3))
+        starts = [self.xy(u, v) for u, v in _grid(n, rng, 0.12, 0.3)]
+        goals = [self.xy(u, v) for u, v in _grid(n, rng, 0.68, 0.88)]
+        self._setup_carry(starts, goals)
+        self.transfers = 0
+
+    def instruction(self):
+        o = next((o for o in self.obj if o["state"] == "llevada"), None)
+        if o is None:
+            return f"toma una ficha con la pinza {HAND_TXT['izquierda']} · {self.done()}/{self.total()} colocadas"
+        if o["by"] == "izquierda":
+            return f"pásala a la pinza {HAND_TXT['derecha']}: ciérrala sobre la ficha y después abre la izquierda"
+        return "déjala en una diana de la zona verde (abre la pinza derecha encima)"
+
+    def _try_grab(self, h, pos, now):
+        o = super()._try_grab(h, pos, now)
+        if o is not None and h == "derecha" and o["hands"] == {"derecha"}:
+            o["state"] = "libre"; o["by"] = None; o["hands"] = set(); self.version += 1
+            self._error("mano_equivocada", now, "Error: tómala primero con la IZQUIERDA y pásala a la derecha")
+            return None
+        return o
+
+    def _on_transfer(self, o, src, dst, now):
+        self.transfers += 1
+        self._say("¡Transferencia!", now)
+        o["state"] = "libre"            # la otra pinza ya no la lleva (aunque siga cerrada)
+
+    def _drop(self, o, now, lost=False):
+        j = self._goal_at(o["xy"])
+        if j is not None and not lost and o["hands"] >= {"izquierda", "derecha"}:
+            self.prec.append(self.dist_xy(np.r_[o["xy"], 0.0], self.goals[j]))
+            self.goal_used[j] = True; o["state"] = "en_diana"; o["xy"] = self.goals[j].copy()
+            if self.done() < self.total():
+                self._say(f"¡Colocada! {self.done()}/{self.total()}", now)
+            return
+        o["xy"] = o["home"].copy(); o["hands"] = set()
+        if j is not None and not lost:
+            self._error("sin_transferencia", now, "Error: sin pasar de una pinza a la otra (vuelve a su sitio)")
+        else:
+            self._error("caida", now, "Error: ficha " + ("perdida de vista" if lost else "caída fuera de la diana") + " (vuelve a su sitio)")
+
+    def draw(self, img, proj, rgba=False):
+        import cv2
+        for (u0, u1), col in (((0.04, 0.38), COL["izquierda"]), ((0.6, 0.96), COL["derecha"])):   # zonas de salida y llegada
+            P = np.array([self.p3(self.xy(u0, 0.06)), self.p3(self.xy(u1, 0.06)), self.p3(self.xy(u1, 0.94)), self.p3(self.xy(u0, 0.94))])
+            px, _ = proj(P)
+            if px is not None:
+                cv2.polylines(img, [np.round(px).astype(np.int32).reshape(-1, 1, 2)], True, self._c(col, rgba), 1, cv2.LINE_AA)
+        super().draw(img, proj, rgba)
+
+
+class Clipaje(Drill):
+    """Aplicación de clips: cerrar la pinza (aplicador) sobre el vaso dentro de cada zona amarilla y mantenerla
+    cerrada 'cierre_s'. Clip fuera de zona o sobre una zona ya clipada = error. Hay que abrir antes del siguiente.
+    APROXIMADO: el clip se coloca donde está la punta (no hay detección del ángulo del aplicador)."""
+
+    def _setup(self):
+        p = self.p
+        self.a = self.xy(0.12, 0.5); self.b = self.xy(0.88, 0.5)
+        self.r_v = float(p.get("radio_vaso_mm", 2.5)) / 1000.0
+        self.tol = float(p.get("tolerancia_vaso_mm", 4)) / 1000.0
+        self.zw = float(p.get("ancho_zona_mm", 10)) / 1000.0
+        self.zones = [float(s) for s in p.get("zonas", [0.3, 0.7])]   # fracción a lo largo del vaso
+        self.zone_ok = [False] * len(self.zones)
+        self.clips = []                     # (s, ok)
+        self._closed_at = {}; self._armed = {}
+
+    def total(self):
+        return len(self.zones)
+
+    def done(self):
+        return sum(self.zone_ok)
+
+    def instruction(self):
+        if any(self._closed_at.values()):
+            return "mantén la pinza CERRADA sobre el vaso…"
+        return f"cierra la pinza sobre el vaso dentro de una zona amarilla · {self.done()}/{self.total()} clips · abre entre clips"
+
+    def _proj_s(self, pos):
+        ab = self.b - self.a; L = float(np.linalg.norm(ab))
+        s = float(np.dot(pos[:2] - self.a, ab) / (L * L))
+        d = float(np.linalg.norm(self.a + max(0, min(1, s)) * ab - pos[:2]))
+        return s, d, L
+
+    def _update(self, now, tools):
+        hold = float(self.p.get("cierre_s", 0.4))
+        for h, tl in tools.items():
+            pos, jaw = tl["pos"], tl.get("jaw")
+            if jaw == OPEN:
+                self._armed[h] = True; self._closed_at.pop(h, None); continue
+            if jaw != CLOSED or not self._armed.get(h, True):
+                continue
+            s, d, L = self._proj_s(pos)
+            ztol = float(self.p.get("z_tol_mm", 12)) / 1000.0
+            if not (0 <= s <= 1 and d <= self.tol and (pos[2] - self.z0) <= ztol):
+                self._closed_at.pop(h, None); continue
+            t_in = self._closed_at.setdefault(h, now)
+            if now - t_in < hold:
+                continue
+            self._armed[h] = False; self._closed_at.pop(h, None)
+            zi = next((i for i, z in enumerate(self.zones) if abs(s - z) * L <= self.zw / 2), None)
+            if zi is not None and not self.zone_ok[zi]:
+                self.zone_ok[zi] = True; self.clips.append((s, True)); self.prec.append(abs(s - self.zones[zi]) * L)
+                if self.done() < self.total():
+                    self._say(f"¡Clip correcto! {self.done()}/{self.total()}", now)
+            else:
+                self.clips.append((s, False))
+                self._error("clip_fuera_de_zona" if zi is None else "clip_repetido", now,
+                            "Error: clip fuera de la zona marcada" if zi is None else "Error: esa zona ya tenía clip")
+            self.version += 1
+
+    def _dyn_key(self):
+        return tuple(sorted(self._closed_at))
+
+    def draw(self, img, proj, rgba=False):
+        import cv2
+        ab = self.b - self.a; L = float(np.linalg.norm(ab)); u = ab / L; nrm = np.array([-u[1], u[0]])
+        for i, z in enumerate(self.zones):                      # zonas
+            c = self.a + z * ab
+            P = np.array([self.p3(c - u * self.zw / 2 - nrm * self.r_v * 2.6), self.p3(c + u * self.zw / 2 - nrm * self.r_v * 2.6),
+                          self.p3(c + u * self.zw / 2 + nrm * self.r_v * 2.6), self.p3(c - u * self.zw / 2 + nrm * self.r_v * 2.6)])
+            px, _ = proj(P)
+            if px is not None:
+                cv2.polylines(img, [np.round(px).astype(np.int32).reshape(-1, 1, 2)], True,
+                              self._c(COL["ok"] if self.zone_ok[i] else COL["zona"], rgba), 2, cv2.LINE_AA)
+        n = 24                                                 # vaso (tubo): contorno y relleno
+        s = np.linspace(0, 1, n)
+        top = np.array([self.p3(self.a + t * ab + nrm * self.r_v, 0.001) for t in s])
+        bot = np.array([self.p3(self.a + t * ab - nrm * self.r_v, 0.001) for t in s])
+        px1, _ = proj(top); px2, _ = proj(bot)
+        if px1 is not None and px2 is not None:
+            poly = np.round(np.vstack([px1, px2[::-1]])).astype(np.int32).reshape(-1, 1, 2)
+            cv2.fillPoly(img, [poly], self._c(COL["vaso"], rgba), cv2.LINE_AA)
+            cv2.polylines(img, [poly], True, self._c(COL["vaso_borde"], rgba), 1, cv2.LINE_AA)
+        for sc, ok in self.clips:                              # clips
+            c = self.a + sc * ab
+            P = np.array([self.p3(c - nrm * self.r_v * 1.8, 0.002), self.p3(c + nrm * self.r_v * 1.8, 0.002)])
+            px, ppm = proj(P)
+            if px is not None:
+                th = max(2, int(round(0.0012 * float(np.mean(ppm)))))
+                cv2.line(img, tuple(np.round(px[0]).astype(int)), tuple(np.round(px[1]).astype(int)),
+                         self._c(COL["clip"] if ok else COL["error"], rgba), th, cv2.LINE_AA)
+
+
+class Corte(Drill):
+    """Corte de forma (adaptación del pattern cutting FLS): recorrer el círculo marcado con la pinza CERRADA
+    (tijera) o con energía (pedal/espacio). Cada sector recorrido dentro de la banda cuenta; cortar fuera de la
+    banda (desviación) = error. Termina al cubrir 'cobertura_pct' del círculo."""
+
+    def _setup(self):
+        p = self.p
+        self.c = self.xy(0.5, 0.5)
+        self.R = float(p.get("radio_mm", 20)) / 1000.0
+        self.band = float(p.get("banda_mm", 3)) / 1000.0
+        self.ns = int(p.get("sectores", 36))
+        self.cut = [False] * self.ns
+        self._out = {}; self._last_dev = {}
+        self.dev = []                        # puntos de desviación (xy)
+
+    def total(self):
+        return 100
+
+    def done(self):
+        return int(math.floor(100.0 * sum(self.cut) / self.ns))
+
+    def completed(self):
+        return 100.0 * sum(self.cut) / self.ns >= float(self.p.get("cobertura_pct", 95))
+
+    def progress_label(self):
+        return f"Cortado {self.done()} %"
+
+    def instruction(self):
+        return f"recorre el círculo con la pinza CERRADA (o energía: espacio) dentro de la banda · {self.done()} % cortado"
+
+    def _update(self, now, tools):
+        for h, tl in tools.items():
+            pos = tl["pos"]
+            cutting = tl.get("jaw") == CLOSED or bool(tl.get("cautery"))
+            ztol = float(self.p.get("z_tol_mm", 12)) / 1000.0
+            if not cutting or (pos[2] - self.z0) > ztol:
+                self._out.pop(h, None); continue
+            d = self.dist_xy(pos, self.c)
+            off = abs(d - self.R)
+            if off <= self.band:
+                ang = math.atan2(pos[1] - self.c[1], pos[0] - self.c[0]) % (2 * math.pi)
+                k = int(ang / (2 * math.pi) * self.ns) % self.ns
+                if not self.cut[k]:
+                    self.cut[k] = True; self.version += 1; self.prec.append(off)
+                self._out.pop(h, None)
+            elif off <= self.band + float(self.p.get("margen_desvio_mm", 8)) / 1000.0:
+                if not self._out.get(h) and now - self._last_dev.get(h, -1e9) >= 1.0:   # 1 s de gracia (temblor en el borde)
+                    self._out[h] = True; self._last_dev[h] = now; self.dev.append(np.array([pos[0], pos[1]]))
+                    self._error("desviacion", now, "Error: corte fuera de la línea")
+            else:
+                self._out.pop(h, None)
+
+    def draw(self, img, proj, rgba=False):
+        import cv2
+        n = 96
+        a = np.linspace(0, 2 * np.pi, n + 1)
+        for rr in (self.R - self.band, self.R + self.band):
+            P = np.stack([self.c[0] + rr * np.cos(a), self.c[1] + rr * np.sin(a), np.full(n + 1, self.z0)], 1)
+            px, _ = proj(P)
+            if px is not None:
+                cv2.polylines(img, [np.round(px).astype(np.int32).reshape(-1, 1, 2)], False, self._c(COL["linea"], rgba), 1, cv2.LINE_AA)
+        P = np.stack([self.c[0] + self.R * np.cos(a), self.c[1] + self.R * np.sin(a), np.full(n + 1, self.z0)], 1)
+        px, ppm = proj(P)
+        if px is not None:
+            th = max(2, int(round(0.0015 * float(np.mean(ppm)))))
+            for k in range(self.ns):
+                i0 = int(k * n / self.ns); i1 = int((k + 1) * n / self.ns)
+                seg = np.round(px[i0:i1 + 1]).astype(np.int32).reshape(-1, 1, 2)
+                cv2.polylines(img, [seg], False, self._c(COL["cortado"] if self.cut[k] else COL["neutro"], rgba),
+                              th if self.cut[k] else 1, cv2.LINE_AA)
+        for q in self.dev[-30:]:
+            self._disk(img, proj, q, 0.0012, COL["error"], rgba)
+
+
+_CLASSES = {"drill_posicion": Posicion, "drill_agarre": Agarre, "drill_transferencia": Transferencia,
+            "drill_clipaje": Clipaje, "drill_corte": Corte}
+
+
+def make_drill(drill_id, tier, field, z0):
+    if drill_id not in _CLASSES:
+        raise ValueError(f"drill desconocido: {drill_id}")
+    return _CLASSES[drill_id](drill_id, tier, field, z0)
+
+
+# ------------------------------------------------------------------------------------------------ CSV
+def csv_path(sessions_dir):
+    return os.path.join(sessions_dir or "sessions", CSV_NAME)
+
+
+def read_csv(path):
+    """Filas de entrenamiento.csv como dicts (ausente o ilegible -> [])."""
+    if not path or not os.path.exists(path):
+        return []
+    try:
+        with open(path, encoding="utf-8-sig", newline="") as f:
+            return list(csv.DictReader(f, delimiter=";"))
+    except (OSError, UnicodeDecodeError, csv.Error):
+        return []
+
+
+def row_from_report(rep, alumno="", version="", fecha=None):
+    """Fila del CSV a partir de Drill.report() (alumno con clean_alumno: mismo guard que progreso.csv)."""
+    rec = rep.get("recorrido_mm") or {}
+    det = ",".join(f"{k}:{v}" for k, v in sorted((rep.get("errores_detalle") or {}).items()))
+    return {"fecha": fecha or datetime.now().strftime("%Y-%m-%d %H:%M"), "alumno": clean_alumno(alumno or ""),
+            "drill": rep.get("drill", ""), "dificultad": rep.get("dificultad", ""),
+            "completado": "si" if rep.get("completado") else "no", "tiempo_s": float(rep.get("tiempo_s") or 0.0),
+            "errores": int(rep.get("errores") or 0), "puntuacion": int(rep.get("puntuacion") or 0),
+            "estrellas": int(rep.get("estrellas") or 0), "objetivos": int(rep.get("objetivos") or 0),
+            "objetivos_total": int(rep.get("objetivos_total") or 0),
+            "recorrido_izq_mm": float(rec.get("izquierda") or 0.0), "recorrido_der_mm": float(rec.get("derecha") or 0.0),
+            "recorrido_total_mm": float(rec.get("total") or 0.0),
+            "precision_mm": "" if rep.get("precision_mm") is None else float(rep["precision_mm"]),
+            "detalle_errores": det, "version": version}
+
+
+def append_csv(row, path):
+    """Añade una fila (cabecera la primera vez; ';', BOM UTF-8, coma decimal y guard anti-fórmula de scoring._fmt)."""
+    from endotrainer.core.storage import private_dir, private_open
+    from .scoring import _fmt
+    private_dir(os.path.dirname(path) or ".")
+    new = not os.path.exists(path)
+    with private_open(path, "a", newline="", encoding="utf-8-sig" if new else "utf-8") as f:
+        w = csv.writer(f, delimiter=";")
+        if new:
+            w.writerow(COLUMNS)
+        w.writerow([_fmt(row.get(c, "")) for c in COLUMNS])
+    return path
+
+
+# ------------------------------------------------------------------------------------------------ progresión
+def _rows(history, alumno=None, drill=None):
+    name = clean_alumno(alumno or "")
+    out = []
+    for r in history or []:
+        if name and clean_alumno(r.get("alumno") or "") != name:
+            continue
+        if drill and r.get("drill") != drill:
+            continue
+        out.append(r)
+    return out
+
+
+def _stars(r):
+    return int(_f(r.get("estrellas"), 0) or 0)
+
+
+def tier_for(history, alumno, drill):
+    """Dificultad adaptativa de un alumno en un drill, recorriendo su historial en orden:
+    sube tras 'subir_sesiones' sesiones SEGUIDAS en su dificultad con ≥ 'subir_estrellas' estrellas;
+    baja tras 'bajar_sesiones' seguidas sin completar o con 0 estrellas. Empieza en estudiante."""
+    pr = cfg()["progresion"]
+    up_n, up_s, dn_n = int(pr["subir_sesiones"]), int(pr["subir_estrellas"]), int(pr["bajar_sesiones"])
+    i = 0; good = bad = 0
+    for r in _rows(history, alumno, drill):
+        if r.get("dificultad") != TIERS[i]:
+            continue                                        # sesión forzada en otra dificultad: no cuenta
+        s = _stars(r)
+        if s >= up_s and r.get("completado") == "si":
+            good += 1; bad = 0
+        elif s == 0:
+            bad += 1; good = 0
+        else:
+            good = bad = 0
+        if good >= up_n and i < len(TIERS) - 1:
+            i += 1; good = bad = 0
+        elif bad >= dn_n and i > 0:
+            i -= 1; good = bad = 0
+    return TIERS[i]
+
+
+def tier_progress(history, alumno, drill):
+    """(dificultad, racha buena actual, sesiones necesarias) para el texto 'k/N para subir'."""
+    pr = cfg()["progresion"]; up_n, up_s = int(pr["subir_sesiones"]), int(pr["subir_estrellas"])
+    t = tier_for(history, alumno, drill)
+    k = 0
+    for r in reversed(_rows(history, alumno, drill)):
+        if r.get("dificultad") != t:
+            break
+        if _stars(r) >= up_s and r.get("completado") == "si":
+            k += 1
+        else:
+            break
+    return t, min(k, up_n), up_n
+
+
+def unlocked(history, alumno, drill):
+    """Desbloqueado si es el primero o el anterior tiene alguna sesión con ≥ desbloqueo_estrellas (cualquier
+    dificultad). Con progresion.bloquea = false (por defecto) solo se RECOMIENDA el orden: no impide jugar."""
+    ids = drill_ids()
+    if drill not in ids or ids.index(drill) == 0:
+        return True
+    need = int(cfg()["progresion"]["desbloqueo_estrellas"])
+    prev = ids[ids.index(drill) - 1]
+    return any(_stars(r) >= need for r in _rows(history, alumno, prev))
+
+
+def best(history, alumno, drill, tier=None):
+    """Récord personal: {'puntuacion', 'tiempo_s', 'estrellas'} (tiempo solo de sesiones completadas)."""
+    rows = [r for r in _rows(history, alumno, drill) if tier is None or r.get("dificultad") == tier]
+    if not rows:
+        return None
+    sc = max(int(_f(r.get("puntuacion"), 0) or 0) for r in rows)
+    ts = [_f(r.get("tiempo_s")) for r in rows if r.get("completado") == "si" and _f(r.get("tiempo_s")) is not None]
+    return {"puntuacion": sc, "tiempo_s": min(ts) if ts else None, "estrellas": max(_stars(r) for r in rows), "n": len(rows)}
+
+
+def _day(r):
+    try:
+        return datetime.strptime((r.get("fecha") or "")[:10], "%Y-%m-%d").date()
+    except ValueError:
+        return None
+
+
+def streak(history, alumno, today=None, extra_days=()):
+    """Racha de días seguidos con al menos un drill (o sesión de procedimiento en extra_days).
+    Devuelve (días, activa): activa si el último día es hoy o ayer."""
+    today = today or date.today()
+    days = {d for d in (_day(r) for r in _rows(history, alumno)) if d}
+    days |= {d for d in extra_days if d}
+    if not days:
+        return 0, False
+    last = max(days)
+    if last < today - timedelta(days=1):
+        return 0, False
+    n, d = 0, last
+    while d in days:
+        n += 1; d -= timedelta(days=1)
+    return n, True
+
+
+RETOS = (("estrellas", "consigue ≥2 estrellas en {t}"), ("sin_errores", "completa {t} sin errores"),
+         ("record", "supera tu récord de puntuación en {t}"))
+
+
+def daily_challenge(history, alumno, today=None):
+    """Reto del día: determinista con (fecha, alumno), entre los drills desbloqueados. Devuelve dict con
+    {drill, tipo, texto, cumplido}. 'record' solo si ya hay récord previo (si no, pasa a 'estrellas')."""
+    today = today or date.today()
+    ids = [d for d in drill_ids() if unlocked(history, alumno, d)] or drill_ids()[:1]
+    if not ids:
+        return None
+    s = _seed("reto", today.isoformat(), clean_alumno(alumno or ""))
+    d = ids[s % len(ids)]; tipo, txt = RETOS[(s // 7) % len(RETOS)]
+    prev = [r for r in _rows(history, alumno, d) if _day(r) and _day(r) < today]
+    if tipo == "record" and not prev:
+        tipo, txt = RETOS[0]
+    hoy = [r for r in _rows(history, alumno, d) if _day(r) == today]
+    best_prev = max((int(_f(r.get("puntuacion"), 0) or 0) for r in prev), default=None)
+    ok = any(_challenge_ok(tipo, r, best_prev) for r in hoy)
+    return {"drill": d, "tipo": tipo, "texto": "Reto del día: " + txt.format(t=meta(d).get("title", d)), "cumplido": ok,
+            "fecha": today.isoformat()}
+
+
+def _challenge_ok(tipo, r, best_prev):
+    if r.get("completado") != "si":
+        return False
+    if tipo == "estrellas":
+        return _stars(r) >= 2
+    if tipo == "sin_errores":
+        return int(_f(r.get("errores"), 1) or 0) == 0
+    if tipo == "record":
+        return best_prev is not None and int(_f(r.get("puntuacion"), 0) or 0) > best_prev
+    return False
+
+
+MEDALLAS = (
+    ("primer_drill", "Primer calentamiento", "completa cualquier drill"),
+    ("tres_estrellas", "Tres estrellas", "3★ en cualquier drill"),
+    ("todos", "Circuito completo", "completa los 5 drills"),
+    ("ambidiestro", "Ambidiestro", "2★ o más en transferencia bimanual"),
+    ("pulso", "Pulso firme", "5 drills seguidos sin errores"),
+    ("racha3", "Constancia", "racha de 3 días"),
+    ("racha7", "Disciplina", "racha de 7 días"),
+    ("cirujano", "Nivel cirujano", "llega a 'cirujano' en un drill"),
+)
+
+
+def medals(history, alumno, today=None):
+    """Medallas (logros) calculadas del historial: [(id, nombre, descripción, conseguida)]."""
+    rows = _rows(history, alumno)
+    comp = [r for r in rows if r.get("completado") == "si"]
+    got = set()
+    if comp:
+        got.add("primer_drill")
+    if any(_stars(r) >= 3 for r in rows):
+        got.add("tres_estrellas")
+    if set(drill_ids()) and set(drill_ids()) <= {r.get("drill") for r in comp}:
+        got.add("todos")
+    if any(r.get("drill") == "drill_transferencia" and _stars(r) >= 2 for r in rows):
+        got.add("ambidiestro")
+    run = 0
+    for r in rows:
+        run = run + 1 if (r.get("completado") == "si" and int(_f(r.get("errores"), 1) or 0) == 0) else 0
+        if run >= 5:
+            got.add("pulso")
+    # racha máxima histórica (no solo la actual)
+    days = sorted({d for d in (_day(r) for r in rows) if d})
+    mx = cur = 0; prev = None
+    for d in days:
+        cur = cur + 1 if (prev and d - prev == timedelta(days=1)) else 1
+        mx = max(mx, cur); prev = d
+    if mx >= 3:
+        got.add("racha3")
+    if mx >= 7:
+        got.add("racha7")
+    if any(tier_for(history, alumno, d) == "cirujano" for d in drill_ids()):
+        got.add("cirujano")
+    return [(mid, name, desc, mid in got) for mid, name, desc in MEDALLAS]
+
+
+def rank(history, alumno):
+    """Rango global (adaptativo) del alumno en el calentamiento: la dificultad MÍNIMA alcanzada en todos los drills
+    (estudiante hasta que todos estén en residente, etc.)."""
+    ids = drill_ids()
+    if not ids:
+        return TIERS[0]
+    return TIERS[min(TIERS.index(tier_for(history, alumno, d)) for d in ids)]
+
+
+def next_drill(history, alumno, current=None):
+    """Siguiente recomendado: el primer drill del orden sin 2★ en su dificultad actual; si todos, el de menor
+    puntuación media reciente. current se recomienda de nuevo si aún no tiene 2★."""
+    ids = drill_ids()
+    need = int(cfg()["progresion"]["desbloqueo_estrellas"])
+    for d in ids:
+        t = tier_for(history, alumno, d)
+        if not any(_stars(r) >= need and r.get("dificultad") == t for r in _rows(history, alumno, d)):
+            return d
+    sc = {d: np.mean([_f(r.get("puntuacion"), 0) for r in _rows(history, alumno, d)[-5:]] or [0]) for d in ids}
+    return min(ids, key=lambda d: sc[d]) if ids else None
+
+
+def summarize(rep, history, alumno="", version="", today=None):
+    """Resumen de fin de drill (tarjeta + CSV): fila, récord, dificultad (antes/después), reto, medallas nuevas,
+    siguiente recomendado. history = filas ANTERIORES (sin esta sesión)."""
+    today = today or date.today()
+    row = row_from_report(rep, alumno, version, fecha=None)
+    d = row["drill"]; name = row["alumno"]
+    prev_best = best(history, name, d)
+    after = list(history) + [row]
+    tier_before = tier_for(history, name, d); tier_after = tier_for(after, name, d)
+    _, k, need = tier_progress(after, name, d)
+    med_b = {m[0] for m in medals(history, name, today) if m[3]}
+    med_a = [m for m in medals(after, name, today) if m[3] and m[0] not in med_b]
+    reto_b = daily_challenge(history, name, today); reto_a = daily_challenge(after, name, today)
+    rec = row["puntuacion"] > (prev_best["puntuacion"] if prev_best else -1) and row["completado"] == "si"
+    trec = (row["completado"] == "si" and prev_best is not None and prev_best.get("tiempo_s") is not None
+            and row["tiempo_s"] < prev_best["tiempo_s"])
+    nxt = next_drill(after, name, d)
+    ss, act = streak(after, name, today)
+    lines = []
+    if tier_after != tier_before:
+        lines.append(("¡Sube" if TIERS.index(tier_after) > TIERS.index(tier_before) else "Baja")
+                     + f" la dificultad de este drill: {TIER_TXT[tier_before]} -> {TIER_TXT[tier_after]}")
+    else:
+        lines.append(f"Dificultad {TIER_TXT[tier_after]}: {k}/{need} sesiones seguidas con ≥2★ para subir"
+                     if tier_after != TIERS[-1] else "Dificultad máxima (Cirujano): busca 3★ sin errores")
+    tips = _tips(rep)
+    return {"_tipo": "entrenamiento", "procedimiento": d, "_titulo": meta(d).get("title", d), "fila": row,
+            "puntuacion": row["puntuacion"], "estrellas": row["estrellas"], "completado": row["completado"] == "si",
+            "tiempo_s": row["tiempo_s"], "errores": row["errores"], "dificultad": row["dificultad"],
+            "dificultad_siguiente": tier_after, "nuevo_record": bool(rec and prev_best is not None),
+            "nuevo_record_tiempo": bool(trec), "primer_registro": prev_best is None,
+            "record_anterior": prev_best, "medallas_nuevas": [m[1] for m in med_a],
+            "reto": reto_a, "reto_recien_cumplido": bool(reto_a and reto_a["cumplido"] and not (reto_b and reto_b["cumplido"])
+                                                        and reto_a["drill"] == (reto_b or {}).get("drill")),
+            "racha_dias": ss if act else 0, "lineas": lines, "consejos": tips,
+            "siguiente_recomendado_id": nxt or "", "siguiente_recomendado":
+                ("Siguiente recomendado: " + meta(nxt).get("title", nxt) + f" (menú {meta(nxt).get('key', '-')})") if nxt else "",
+            "recorrido_total_mm": row["recorrido_total_mm"], "precision_mm": row["precision_mm"], "nota": NOTA}
+
+
+def _tips(rep):
+    """Consejos solo a partir de lo medido (errores por tipo, tiempo vs corte, recorrido por objetivo)."""
+    out = []; ek = rep.get("errores_detalle") or {}
+    if not rep.get("completado"):
+        out.append("No se completó: prioriza terminar el ejercicio antes que la velocidad.")
+    if ek.get("caida"):
+        out.append(f"{ek['caida']} caída(s): cierra bien la pinza y no la abras hasta estar sobre la diana.")
+    if ek.get("mano_equivocada"):
+        out.append(f"{ek['mano_equivocada']} vez/veces con la mano equivocada: fíjate en el color del objetivo (cian = izquierda, verde = derecha).")
+    if ek.get("sin_transferencia"):
+        out.append("Pasa la ficha de la izquierda a la derecha en el aire antes de dejarla.")
+    if ek.get("clip_fuera_de_zona") or ek.get("clip_repetido"):
+        out.append("Clips: centra la punta en la zona amarilla antes de cerrar y abre entre clips.")
+    if ek.get("desviacion"):
+        out.append(f"{ek['desviacion']} desviación(es): avanza más despacio y mantén la punta sobre la línea.")
+    if ek.get("distractor"):
+        out.append("Evita los objetivos rojos: planifica la trayectoria antes de mover.")
+    t, tc = rep.get("tiempo_s") or 0, rep.get("t_corte_s") or 0
+    if rep.get("completado") and tc and t > 0.8 * tc:
+        out.append(f"Tiempo {t:.0f} s cerca del corte ({tc:.0f} s): busca movimientos más directos.")
+    rt, n = (rep.get("recorrido_mm") or {}).get("total") or 0, rep.get("objetivos") or 0
+    if rt and n:
+        out.append(f"Recorrido de las puntas: {rt / 1000:.2f} m ({rt / n:.0f} mm por objetivo; menos = más económico).")
+    if not out:
+        out.append("Sin errores: repite para bajar el tiempo o pasa al siguiente drill.")
+    return out[:4]
+
+
+# ------------------------------------------------------------------------------------------------ panel
+SKILLS = (("drill_posicion", "Precisión"), ("drill_agarre", "Agarre"), ("drill_transferencia", "Bimanual"),
+          ("drill_clipaje", "Clipaje"), ("drill_corte", "Corte"))
+
+
+def skills_data(history, alumno, proc_history=None, limit=20, today=None):
+    """Panel 'Habilidades' de un alumno: rango, racha, reto, medallas y por drill: dificultad, k/N para subir,
+    récord, últimas puntuaciones (curva), tiempos y recorrido. proc_history (progreso.csv) añade la curva de
+    procedimientos y cuenta para la racha."""
+    today = today or date.today()
+    pdays = [_day(r) for r in (proc_history or []) if not alumno or clean_alumno(r.get("alumno") or "") == clean_alumno(alumno)]
+    ss, act = streak(history, alumno, today, extra_days=pdays)
+    per = []
+    for d, lab in SKILLS:
+        if d not in drill_ids():
+            continue
+        rows = _rows(history, alumno, d)
+        t, k, need = tier_progress(history, alumno, d)
+        per.append({"drill": d, "habilidad": lab, "titulo": meta(d).get("title", d), "dificultad": t, "racha": k, "need": need,
+                    "n": len(rows), "best": best(history, alumno, d), "desbloqueado": unlocked(history, alumno, d),
+                    "scores": [int(_f(r.get("puntuacion"), 0) or 0) for r in rows][-limit:],
+                    "tiempos": [_f(r.get("tiempo_s"), 0.0) for r in rows if r.get("completado") == "si"][-limit:],
+                    "recorrido": [_f(r.get("recorrido_total_mm"), 0.0) for r in rows if r.get("completado") == "si"][-limit:],
+                    "estrellas": _stars(rows[-1]) if rows else 0})
+    from .niveles import filter_history
+    ph = filter_history(proc_history or [], alumno)
+    proc_scores = [_f(r.get("puntuacion")) for r in ph if _f(r.get("puntuacion")) is not None][-limit:]
+    return {"alumno": clean_alumno(alumno or "") or "(sin nombre)", "rango": rank(history, alumno), "racha": ss if act else 0,
+            "reto": daily_challenge(history, alumno, today), "medallas": medals(history, alumno, today), "drills": per,
+            "procedimientos": proc_scores, "n": len(_rows(history, alumno)), "nota": NOTA}
+
+
+def instructor_data(history, proc_history=None, limit=5):
+    """Comparativa para el instructor: una fila por alumno (todos los del CSV) con rango, sesiones, última fecha,
+    y por drill la media de las últimas 'limit' puntuaciones (None si no hay). Solo datos registrados."""
+    names = []
+    for r in list(history or []) + list(proc_history or []):
+        n = clean_alumno(r.get("alumno") or "")
+        if n and n not in names:
+            names.append(n)
+    out = []
+    for n in names:
+        rows = _rows(history, n)
+        ph = [r for r in (proc_history or []) if clean_alumno(r.get("alumno") or "") == n]
+        per = {}
+        for d in drill_ids():
+            sc = [_f(r.get("puntuacion"), 0) for r in _rows(history, n, d)][-limit:]
+            per[d] = None if not sc else round(float(np.mean(sc)), 1)
+        ps = [_f(r.get("puntuacion")) for r in ph if _f(r.get("puntuacion")) is not None][-limit:]
+        fechas = [(r.get("fecha") or "")[:10] for r in rows + ph if r.get("fecha")]
+        out.append({"alumno": n, "rango": rank(history, n), "drills": per, "n_drills": len(rows), "n_proc": len(ph),
+                    "proc_media": None if not ps else round(float(np.mean(ps)), 1),
+                    "ultima": max(fechas) if fechas else "", "estrellas": sum(_stars(r) for r in rows)})
+    out.sort(key=lambda e: (-TIERS.index(e["rango"]), -(e["estrellas"])))
+    return out

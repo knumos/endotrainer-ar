@@ -12,7 +12,8 @@ ap.add_argument("--camera", type=int)
 ap.add_argument("--test", action="store_true", help="sin camara (fondo sintetico)")
 ap.add_argument("--virtual", action="store_true", help="forzar laparoscopio virtual (sin ArUco)")
 ap.add_argument("--preset", default="auto")
-ap.add_argument("--proc", default=None, choices=["pelvis", "anastomosis", "anastomosis_colon", "vats", "tamis", "uniportal", "tamis_cierre", "ivor_abdominal", "ivor_toracica", "ivor_anastomosis", "hemicolectomia_der", "hemicolectomia_izq", "anastomosis_ileocolica", "gastrectomia_distal", "anastomosis_gastroyeyunal", "resection_anterior_baja", "anastomosis_colorrectal", "apendicectomia", "colecistectomia"],
+ap.add_argument("--proc", default=None, choices=["pelvis", "anastomosis", "anastomosis_colon", "vats", "tamis", "uniportal", "tamis_cierre", "ivor_abdominal", "ivor_toracica", "ivor_anastomosis", "hemicolectomia_der", "hemicolectomia_izq", "anastomosis_ileocolica", "gastrectomia_distal", "anastomosis_gastroyeyunal", "resection_anterior_baja", "anastomosis_colorrectal", "apendicectomia", "colecistectomia",
+                                               "drill_posicion", "drill_agarre", "drill_transferencia", "drill_clipaje", "drill_corte"],
                 help="pelvis = linfadenectomia pelvica + diseccion; anastomosis(_colon) = sutura manual termino-terminal; "
                      "vats = VATS izquierda (4L/7/10L); tamis = escision de espesor completo; uniportal = sleeve bronquial por puerto unico; "
                      "gastrectomia_distal = control vascular + D2 JGCA + movilizacion; "
@@ -20,7 +21,11 @@ ap.add_argument("--proc", default=None, choices=["pelvis", "anastomosis", "anast
                      "resection_anterior_baja = ligadura alta de AMI + D3 JSCCR (253/252/251) + TME APROXIMADO; "
                      "anastomosis_colorrectal = sutura manual colorrectal APROXIMADA (en clinica suele ser mecanica); "
                      "apendicectomia = arteria apendicular + ventana del mesoapendice en la base APROXIMADO (nivel N1); "
-                     "colecistectomia = vision critica de seguridad (CVS) antes de ligar cistico y A. cistica APROXIMADO (nivel N1)")
+                     "colecistectomia = vision critica de seguridad (CVS) antes de ligar cistico y A. cistica APROXIMADO (nivel N1); "
+                     "drill_* = calentamiento tipo FLS con las pinzas reales (1.3.46): posicion, agarre, transferencia, clipaje, corte")
+ap.add_argument("--dificultad", choices=["estudiante", "residente", "cirujano"], default=None,
+                help="1.3.46: fuerza la dificultad de los drills (por defecto adaptativa segun sessions/entrenamiento.csv); "
+                     "tambien config.yaml dificultad_drill")
 ap.add_argument("--backend", choices=["cuda", "vulkan", "metal", "cpu"])
 ap.add_argument("--demo", metavar="DIR"); ap.add_argument("--bench", action="store_true")
 ap.add_argument("--sheet", metavar="DIR", help="genera la hoja de marcadores ArUco (PNG+PDF)")
@@ -48,6 +53,8 @@ from endotrainer.localcfg import load_config   # noqa: E402  (crea config.yaml d
 cfg = load_config(a.config)
 if a.contexto:                          # 1.3.44: la CLI gana sobre config.yaml
     cfg["contexto"] = a.contexto
+if a.dificultad:                        # 1.3.46: dificultad forzada de los drills (no cuenta para subir/bajar)
+    cfg["dificultad_drill"] = a.dificultad
 if a.render_d or a.gl_timers:          # opcion D: la CLI se aplica sobre sim3d_gpu.render_d de config.yaml
     _sg = cfg["sim3d_gpu"] = dict(cfg.get("sim3d_gpu") or {})
     _rd = _sg["render_d"] = dict(_sg.get("render_d") or {})

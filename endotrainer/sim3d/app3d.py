@@ -39,17 +39,31 @@ def proc_cfg(procedure="pelvis"):
     """Configuracion efectiva: sim3d_gpu + sobrescritura de procedures[procedure] (las listas se sustituyen)."""
     base = cfg3d()
     if procedure not in PROCEDURES:
+        from . import entrenamiento as _ent
+        if _ent.is_drill(procedure):        # 1.3.46: calentamiento (almohadilla plana sin anatomia ni fisica)
+            esc = {k: v for k, v in (_ent.cfg().get("escena") or {}).items() if not k.startswith("_")}
+            return _merge(base, {**esc, "title": _ent.meta(procedure).get("title", procedure), "drill": procedure})
         raise ValueError(f"procedimiento desconocido: {procedure}")
     return _merge(base, base.get("procedures", {}).get(procedure, {}))
 
 
 def engine_of(procedure):
+    from . import entrenamiento as _ent
+    if procedure not in PROCEDURES and _ent.is_drill(procedure):
+        return "drill"
     c = cfg3d().get("procedures", {}).get(procedure, {})
     return c.get("engine", "anastomosis" if procedure == "anastomosis" else "tissue")
 
 
 def report_key(procedure):
-    return "anastomosis_3d" if engine_of(procedure) == "anastomosis" else "diseccion_3d"
+    e = engine_of(procedure)
+    return "anastomosis_3d" if e == "anastomosis" else ("entrenamiento_3d" if e == "drill" else "diseccion_3d")
+
+
+def drill_ids():
+    """1.3.46: ids de los drills de calentamiento (fuera de PROCEDURES: no entran en la jerarquia N0-N4)."""
+    from . import entrenamiento as _ent
+    return _ent.drill_ids()
 
 
 def seg_seg_dist(p1, q1, p2, q2, n=24):
@@ -429,7 +443,7 @@ class HUD:
             tw = self.font[banner_size].getlength(banner)
             by1 = h - 30 - hint_h
             by0 = by1 - banner_size - 20
-            cv2.rectangle(img, (int(w / 2 - tw / 2 - 14), by0), (int(w / 2 + tw / 2 + 14), by1), (0, 0, 150), -1)
+            cv2.rectangle(img, (int(w / 2 - tw / 2 - 14), by0), (int(w / 2 + tw / 2 + 14), by1), self.__dict__.get("banner_col") or (0, 0, 150), -1)
             self._text(img, banner, int(w / 2 - tw / 2), by0 + 4, banner_size, (255, 255, 255))
         for i, s in enumerate(hint_lines):
             self._text(img, s, 12, h - hint_h + 3 + (hint_size + 4) * i, hint_size, (210, 255, 255))
@@ -578,6 +592,13 @@ class Sim3D:
         if self.engine == "anastomosis":      # anastomosis intestinal (delgado/colon) y sleeve bronquial (uniportal)
             from .bowel import Anastomosis3D
             self.tissue = Anastomosis3D(self.c, self.preset)
+        elif self.engine == "drill":          # 1.3.46: calentamiento FLS (sin fisica); malla como mucho 'baja'
+            from .drill_engine import DrillTissue
+            pm = self.c.get("preset_max")
+            if pm in PRESET_LADDER and self.preset in PRESET_LADDER and PRESET_LADDER.index(self.preset) < PRESET_LADDER.index(pm):
+                self.preset = pm
+            self.tissue = DrillTissue(self.c, self.preset, procedure)
+            self.level_hud = "Calentamiento · " + self.tissue.drill.tier.capitalize() + " · "
         else:   # disección: pelvis, VATS, TAMIS (mismo motor, anatomia del JSON)
             self.tissue = Tissue3D(self.c, self.preset)
         self.title = self.c.get("title", procedure)
@@ -1014,6 +1035,7 @@ class Sim3D:
         """Fisica + render + HUD del frame cuya vision es vis (hilo principal: GL y Taichi viven aqui)."""
         t0 = time.perf_counter() if t0 is None else t0
         raw, now, R, tv = vis["raw"], vis["now"], vis["R"], vis["tv"]
+        self._pose_rt = (R, tv)               # 1.3.46: proyeccion de la capa del drill
         if self.t_start is None:
             self.t_start = now
         self._mark = time.perf_counter()
@@ -1118,6 +1140,8 @@ class Sim3D:
         out = self.renderer.render(raw, self.K, R, tv, t_sim, draw_tools, self.opacity)
         if self.mirror:   # espejo: practicar el lado contralateral (la anatomia del JSON es la pared DERECHA)
             out = np.ascontiguousarray(out[:, ::-1])
+        if self.engine == "drill":            # 1.3.46: objetivos/fichas/vaso/linea del drill, debajo del HUD
+            self.drill_draw(out, rgba=False)
         self.render_ms.append((time.perf_counter() - r0) * 1000)
         if solape:          # fisica-perf E: el render ya leyo posiciones (sync); _adapt ve el sim_ms de ESTE paso
             from .fisica_perf import sync_fisica
@@ -1188,11 +1212,56 @@ class Sim3D:
             rgba, _ = overlay_layer(lambda img: cv2.putText(img, "HUD OMITIDO: VISION OCUPADA", (12, 30), cv2.FONT_HERSHEY_SIMPLEX,
                                                             0.55, (0, 0, 255), 2, cv2.LINE_AA), self.w, self.h)
             self._gl_hud_prev = None; dirty = True
+        if self.engine == "drill":            # 1.3.46: capa del drill sobre la del HUD; se rehace solo si cambia algo visible
+            dk = (self.tissue.drill.draw_key(), id(rgba), self.mirror)
+            prev_d = self.__dict__.get("_gl_drill_prev")
+            if dirty or prev_d is None or prev_d[0] != dk:
+                comp = rgba.copy(); self.drill_draw(comp, rgba=True)
+                self._gl_drill_prev = (dk, comp); dirty = True
+            rgba = self._gl_drill_prev[1]
         self.renderer.blend_hud(rgba, dirty, self.gl_out.fbo)
         self.gl_frames = getattr(self, "gl_frames", 0) + 1
         self._stage("hud")
         self.frame_ms.append((time.perf_counter() - t0) * 1000)
         return GL_FRAME
+
+    def drill_project(self, P):
+        """1.3.46: puntos del mundo (N,3) -> (pixeles de PANTALLA (N,2), pixeles por metro (N,)) con la misma camara
+        (K, R, tv), la distorsion de la optica (inversa del postproceso, display_to_source) y el espejo que la imagen.
+        None si algun punto queda detras de la camara."""
+        rt = self.__dict__.get("_pose_rt")
+        if rt is None or rt[0] is None:
+            return None, None
+        R, tv = rt
+        P = np.asarray(P, float).reshape(-1, 3)
+        C = P @ np.asarray(R, float).T + np.ravel(tv)[None]
+        z = C[:, 2]
+        if np.any(z <= 1e-4):
+            return None, None
+        K = self.K
+        u = K[0, 0] * C[:, 0] / z + K[0, 2]; v = K[1, 1] * C[:, 1] / z + K[1, 2]
+        k1 = float(self.c["render"]["fisheye_k"]); w, h = self.w, self.h; asp = w / h
+        sx, sy = u / w * 2 - 1, 1 - v / h * 2                 # origen normalizado -> pantalla: punto fijo de display_to_source
+        dx, dy = sx.copy(), sy.copy()
+        for _ in range(6):
+            f = 1 + k1 * (dx * dx + dy * dy / (asp * asp))
+            dx, dy = sx / f, sy / f
+        px = (dx + 1) / 2 * w; py = (1 - dy) / 2 * h
+        if self.mirror:
+            px = (w - 1) - px
+        return np.stack([px, py], 1), K[0, 0] / z
+
+    def drill_draw(self, img, rgba=False):
+        """1.3.46: dibuja el drill (objetivos, fichas, vaso, linea de corte) sobre la imagen de salida (BGR) o sobre
+        la capa RGBA premultiplicada de la salida GLFW."""
+        d = getattr(self.tissue, "drill", None)
+        if d is None or self.__dict__.get("_pose_rt") is None:
+            return
+        try:
+            d.draw(img, self.drill_project, rgba=rgba)
+        except Exception as e:  # noqa  (el dibujo del drill nunca debe tumbar la sesion)
+            if not self.__dict__.get("_drill_draw_err"):
+                print("[aviso] dibujo del drill:", repr(e)); self._drill_draw_err = True
 
     def _shafts(self, tools):
         """Ejes 3D por el puerto unico: instrumentos (trocar->punta) y optica (trocar->aim, scope_len)."""
@@ -1286,6 +1355,8 @@ class Sim3D:
         """1.3.45: puntuacion orientativa en vivo (la misma de la tarjeta final, scoring.summarize) recalculada UNA vez
         por segundo de sesion (cache por int(t)): el HUD no cambia mas de una vez por segundo por ella."""
         T = self.tissue; k = int(getattr(T, "t", 0.0))
+        if getattr(T, "es_drill", False):     # 1.3.46: el drill muestra su propia puntuacion (no la de diseccion)
+            return None
         c = self.__dict__.get("_score_c")
         if c is not None and c[0] == k:
             return c[1]
@@ -1306,6 +1377,8 @@ class Sim3D:
         """1.3.45: contenido del HUD (lineas, banner, alerta, paso) SIN dibujar: la salida GPU lo usa como clave de su
         cache de capa (solo redibuja cuando cambia el texto)."""
         T = self.tissue
+        if getattr(T, "es_drill", False):     # 1.3.46: mensajes de acierto en verde; los errores siguen en rojo
+            self.hud.banner_col = (40, 120, 40) if (T.banner and not T.drill.msg_err) else None
         worst = None
         for hand, (lvl, name, dist) in T.alert_levels.items():
             if lvl and (worst is None or lvl > worst[0]):
@@ -1427,7 +1500,9 @@ class Sim3D:
         if dev_lines:
             lines += ["— diagnóstico —"] + dev_lines
         if self.show_help and not self.debug:
-            if hasattr(T, "hud_lines"):
+            if getattr(T, "es_drill", False):
+                lines.append("Ratón (cursor on): mantener clic izq. = pinza CERRADA (soltar = abrir) · der. energía · rueda levantar · r repetir")
+            elif hasattr(T, "hud_lines"):
                 lines.append("Porta (izq.): mantener clic = clavar · soltar = sacar · t = pinza dcha. · k nudo 2-1-1 · K lazo")
             else:
                 lines.append("Ratón (cursor on): izq. cerrar · der. energía · rueda tracción · espacio pedal")
@@ -1781,6 +1856,49 @@ def synthetic_box_frame(sim, R, tv, w, h, sheet_img=None):
     return img
 
 
+def _demo_drill(sim, run_multi):
+    """1.3.46: guion determinista que COMPLETA el drill con las puntas exactas (prueba de la logica y de la capa;
+    no mide habilidad). Capturas: inicio, mitad y final."""
+    d = sim.tissue.drill; z = d.z0; P = lambda xy, dz=0.0: np.array([xy[0], xy[1], z + dz])
+    L, Rh = "izquierda", "derecha"
+    run_multi({L: (P(d.xy(0.05, 0.05)), OPEN, False)}, 3, tag="inicio")
+    if d.id == "drill_posicion":
+        for j, q in enumerate(d.targets):
+            hd = d.hand_req[j] or L
+            run_multi({hd: (P(q), OPEN, False)}, int(60 * float(d.p.get("permanencia_s", 0.3))) + 4,
+                      tag="mitad" if j == len(d.targets) // 2 else None)
+    elif d.id in ("drill_agarre", "drill_transferencia"):
+        for i, o in enumerate(list(d.obj)):
+            g = d.goals[i]; s0 = o["xy"].copy()
+            run_multi({L: (P(s0), OPEN, False)}, 3); run_multi({L: (P(s0), CLOSED, False)}, 3)
+            mid = (s0 + g) / 2
+            for k in range(12):
+                run_multi({L: (P(s0 + (mid - s0) * (k + 1) / 12, 0.01), CLOSED, False)}, 1)
+            if d.id == "drill_transferencia":
+                run_multi({L: (P(mid, 0.01), CLOSED, False), Rh: (P(mid, 0.01), OPEN, False)}, 3)
+                run_multi({L: (P(mid, 0.01), CLOSED, False), Rh: (P(mid, 0.01), CLOSED, False)}, 3, tag="mitad" if i == 0 else None)
+                run_multi({L: (P(d.xy(0.3, 0.9)), OPEN, False), Rh: (P(mid, 0.01), CLOSED, False)}, 3)
+                hd = Rh
+            else:
+                hd = L
+            for k in range(12):
+                run_multi({hd: (P(mid + (g - mid) * (k + 1) / 12, 0.01), CLOSED, False)}, 1,
+                          tag="mitad" if (d.id == "drill_agarre" and i == 0 and k == 6) else None)
+            run_multi({hd: (P(g), OPEN, False)}, 3)
+    elif d.id == "drill_clipaje":
+        for i, zf in enumerate(d.zones):
+            c = d.a + zf * (d.b - d.a)
+            run_multi({L: (P(c), OPEN, False)}, 3)
+            run_multi({L: (P(c), CLOSED, False)}, int(60 * float(d.p.get("cierre_s", 0.4))) + 4, tag="mitad" if i == 0 else None)
+            run_multi({L: (P(c), OPEN, False)}, 3)
+    elif d.id == "drill_corte":
+        n = 4 * d.ns
+        for k in range(n + 4):
+            a = 2 * np.pi * k / n
+            run_multi({Rh: (P(d.c + d.R * np.array([np.cos(a), np.sin(a)])), CLOSED, False)}, 1, tag="mitad" if k == n // 2 else None)
+    run_multi({L: (P(d.xy(0.05, 0.05)), OPEN, False)}, 3, tag="final")
+
+
 def run_demo(outdir, w=1280, h=720, preset="auto", backend_name=None, save=True, verbose=True, procedure="pelvis"):
     """Guion determinista: AR con marcadores sinteticos, agarre+traccion, desgarro, diseccion roma con pinza
     abierta, energia junto a la vena, coagulacion. Guarda capturas + informe JSON."""
@@ -1807,7 +1925,23 @@ def run_demo(outdir, w=1280, h=720, preset="auto", backend_name=None, save=True,
             if save:
                 cv2.imwrite(os.path.join(outdir, f"{pre}_{tag}.png"), img)
         return img
-    if procedure == "tamis":
+    def run_multi(tools, n=1, tag=None):
+        """1.3.46 (drills): varias pinzas a la vez; tools = {mano: (punto_mundo, mordaza, energia)}."""
+        nonlocal now
+        img = None
+        for _ in range(n):
+            raw = synthetic_box_frame(sim, R0, t0, w, h, sheet)
+            img = sim.frame(raw, now, {k: tuple(proj(v[0])) for k, v in tools.items()}, {k: v[1] for k, v in tools.items()},
+                            {k: v[2] for k, v in tools.items()}, tips_3d={k: v[0] for k, v in tools.items()})
+            now += dt
+        if tag:
+            shots[tag] = img
+            if save:
+                cv2.imwrite(os.path.join(outdir, f"{pre}_{tag}.png"), img)
+        return img
+    if sim.engine == "drill":
+        _demo_drill(sim, run_multi)
+    elif procedure == "tamis":
         _demo_tamis(sim, run, proj)
     elif procedure == "vats":
         _demo_vats(sim, run, proj)
@@ -2256,6 +2390,8 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
     if rec.start(cam.fps_reported or cc.get("fps", 30)):
         cam.on_frame = rec.submit_raw; atexit.register(rec.stop)
     sim.recorder = rec; sim.sessions_dir = sdir
+    if sim.engine == "drill":       # 1.3.46: dificultad adaptativa del alumno + recordatorio de recorde y reto del dia
+        drill_context(sim, sdir, local_cfg.get("dificultad_drill"))
     sim.loop_ms = {"camara_lectura": deque(maxlen=600), "frame_3d": deque(maxlen=600), "pantalla": deque(maxlen=600)}
     # 1.5: vision (ArUco + color + collar + grasp + eje) en el hilo dedicado; tracking.vision_worker: off = secuencial
     from endotrainer.tracking.vision_worker import VisionWorker, vision_worker_on
@@ -2278,6 +2414,24 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
                 gl_win.close()  # 1.3.43: despues del renderer (que usa su contexto)
     out, summ = res
     return _summary_card(out, summ, procedure)
+
+
+def drill_context(sim, sdir, forced=None):
+    """1.3.46: lee <sdir>/entrenamiento.csv y fija la dificultad del drill para este alumno (progresion adaptativa;
+    forced = estudiante|residente|cirujano la fuerza: config.yaml dificultad_drill o --dificultad), y el recorde y
+    el reto del dia que muestra el HUD. Nunca tumba la sesion."""
+    from . import entrenamiento as _ent
+    try:
+        hist = _ent.read_csv(_ent.csv_path(sdir))
+        d = sim.tissue.drill_id
+        tier = forced if forced in _ent.TIERS else _ent.tier_for(hist, sim.alumno, d)
+        sim.tissue.set_tier(tier)
+        sim.drill_tier_forzada = forced in _ent.TIERS
+        sim.level_hud = "Calentamiento · " + _ent.TIER_TXT[sim.tissue.drill.tier] + " · "
+        sim.tissue.contexto_drill = {"record": _ent.best(hist, sim.alumno, d, sim.tissue.drill.tier),
+                                     "reto": _ent.daily_challenge(hist, sim.alumno)}
+    except Exception as e:  # noqa
+        print("[aviso] progresion del drill:", repr(e))
 
 
 def _live_teardown(sim, cam, rec, worker, rd_csv, raise_errors=True):
@@ -2599,7 +2753,11 @@ def _summary_card(out, summ, procedure):
     if summ:
         from .scoring import render_summary, summary_key_action
         try:
-            card = render_summary(out, summ)
+            if summ.get("_tipo") == "entrenamiento":      # 1.3.46: tarjeta del drill (estrellas, recorde, reto)
+                from .entrenamiento_ui import render_drill_card
+                card = render_drill_card(out, summ)
+            else:
+                card = render_summary(out, summ)
             while True:                       # teclas explicitas: N siguiente · R repetir · Q/Esc cerrar (el resto se ignora)
                 cv2.imshow(WINDOW, card); kk = cv2.waitKey(0)
                 if kk == -1:
@@ -2635,6 +2793,8 @@ def save_report(sim, out_dir=None, incomplete=None):
     rep = sim.report()
     if getattr(sim, "recorder", None) is not None and sim.recorder.enabled:
         rep["grabacion"] = sim.recorder.report()
+    if getattr(sim, "engine", None) == "drill":
+        return _save_drill_report(sim, rep, out_dir)
     p = os.path.join(out_dir, datetime.now().strftime("sesion3d_%Y%m%d_%H%M%S_%f.json"))
     try:
         from .scoring import summarize, append_csv
@@ -2654,4 +2814,29 @@ def save_report(sim, out_dir=None, incomplete=None):
     print("Informe:", p)
     if summ:
         print("Progreso:", append_csv(summ, os.path.join(out_dir, csv_name)), "· puntuación", summ["puntuacion"])
+    return summ
+
+
+def _save_drill_report(sim, rep, out_dir):
+    """1.3.46: drill de calentamiento -> JSON (entreno3d_*.json) + fila en <out_dir>/entrenamiento.csv (no en
+    progreso.csv: no es un procedimiento y no mezcla puntuaciones). Devuelve el resumen de la tarjeta final."""
+    from endotrainer.core.storage import private_open
+    from . import entrenamiento as _ent
+    if getattr(sim, "alumno", None):
+        rep["alumno"] = sim.alumno
+    p = os.path.join(out_dir, datetime.now().strftime("entreno3d_%Y%m%d_%H%M%S_%f.json"))
+    csv_p = _ent.csv_path(out_dir)
+    try:
+        drep = rep.get("entrenamiento_3d") or {}
+        summ = _ent.summarize(drep, _ent.read_csv(csv_p), getattr(sim, "alumno", "") or "", __version__)
+        if getattr(sim, "drill_tier_forzada", False):
+            summ["lineas"].append("Dificultad forzada (config/CLI): esta sesión no cuenta para subir o bajar")
+        rep["resumen"] = {k: v for k, v in summ.items() if k not in ("lineas", "fila")}
+    except Exception as e:  # noqa
+        summ = None; rep["resumen_error"] = repr(e)
+    with private_open(p) as f:
+        json.dump(rep, f, indent=1, ensure_ascii=False, default=float)
+    print("Informe:", p)
+    if summ:
+        print("Entrenamiento:", _ent.append_csv(summ["fila"], csv_p), "· puntuación", summ["puntuacion"], "·", summ["estrellas"], "estrellas")
     return summ

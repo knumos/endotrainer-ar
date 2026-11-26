@@ -104,7 +104,7 @@ if not exist ".primer_uso_ok" if "%~1"=="" (
 
 REM ---- 5. Procedimiento ----
 set "PROC="
-for %%P in (pelvis anastomosis anastomosis_colon vats tamis uniportal tamis_cierre ivor_abdominal ivor_toracica ivor_anastomosis hemicolectomia_der hemicolectomia_izq anastomosis_ileocolica gastrectomia_distal anastomosis_gastroyeyunal resection_anterior_baja anastomosis_colorrectal apendicectomia colecistectomia) do (
+for %%P in (pelvis anastomosis anastomosis_colon vats tamis uniportal tamis_cierre ivor_abdominal ivor_toracica ivor_anastomosis hemicolectomia_der hemicolectomia_izq anastomosis_ileocolica gastrectomia_distal anastomosis_gastroyeyunal resection_anterior_baja anastomosis_colorrectal apendicectomia colecistectomia drill_posicion drill_agarre drill_transferencia drill_clipaje drill_corte) do (
   if /i "%~1"=="%%P" set "PROC=%%P"
 )
 if defined PROC (
@@ -147,6 +147,8 @@ echo    N Anastomosis colorrectal manual (APROXIMADO)
 echo    F Ivor Lewis 2/3: fase toracica (VATS dcha.)
 echo    G Ivor Lewis 3/3: anastomosis esofagogastrica
 echo    6 Uniportal (sleeve bronquial)
+echo   == Calentamiento tipo FLS (1.3.46) ==
+echo      en el menu grafico (teclas R-V) o: run3d_windows.bat drill_posicion / drill_agarre / drill_transferencia / drill_clipaje / drill_corte
 echo   == Herramientas ==
 echo    7 Version 2D (sin GPU)
 echo    8 Asistente de camara y colores
