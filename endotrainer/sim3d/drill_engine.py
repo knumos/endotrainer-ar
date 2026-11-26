@@ -62,4 +62,5 @@ class DrillTissue(Tissue3D):
     def report(self):
         ms = np.array(self.sim_ms[-600:]) if self.sim_ms else np.zeros(1)
         return {**self.drill.report(), "preset": self.scene.preset, "tets": int(self.scene.n_tets),
-                "logica_ms_medio": round(float(ms.mean()), 3), "logica_ms_p95": round(float(np.percentile(ms, 95)), 3)}
+                "logica_ms_medio": round(float(ms.mean()), 3), "logica_ms_p95": round(float(np.percentile(ms, 95)), 3),
+                "subpasos": 0, "sim_ms_medio": round(float(ms.mean()), 3), "sim_ms_p95": round(float(np.percentile(ms, 95)), 3)}
