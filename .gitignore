@@ -12,3 +12,16 @@ informes/
 config.yaml.bak*
 config.yaml
 .primer_uso_ok
+
+# Archivos locales y secretos: no versionar
+secure_*.py
+secure_web/
+endotrainer/secure/
+docs/AUTH_PROTOTIPO.md
+requirements-secure.txt
+tests/test_auth_prototype.py
+tests/js/auth.test.js
+.secure-prototype/
+.venv*/
+node_modules/
+.env*
