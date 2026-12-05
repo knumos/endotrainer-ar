@@ -407,10 +407,15 @@ class TestProfundidadUnaCinta(unittest.TestCase):
 
 class TestWebCongelada(unittest.TestCase):
     def test_readme_y_changelog_marcan_web_congelada(self):
+        # 1.3.47: el README publicado ya no lleva el changelog por versión: el de 1.3.43 vive en FEATURES.md; el README
+        # conserva el aviso de que web/ está congelada.
         with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
+            readme = f.read()
+        with open(os.path.join(ROOT, "FEATURES.md"), encoding="utf-8") as f:
             txt = f.read()
-        self.assertIn("### 1.3.43", txt)
-        self.assertIn("CONGELAD", txt.upper())
+        self.assertIn("## 1.3.43", txt)
+        self.assertIn("CONGELAD", (txt + readme).upper())
+        self.assertIn("CONGELAD", readme.upper())
         self.assertIn("--display glfw", txt)
 
 
