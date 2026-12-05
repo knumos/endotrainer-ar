@@ -57,6 +57,8 @@ class DrillTissue(Tissue3D):
         r = self.contexto_drill.get("reto")
         if r and r.get("drill") == self.drill_id:
             extra.append(r["texto"] + (" · CUMPLIDO" if r.get("cumplido") else ""))
+        if self.contexto_drill.get("aviso"):
+            extra.insert(0, self.contexto_drill["aviso"])      # 1.3.47: dificultad forzada bloqueada
         return self.drill.hud_lines(extra)
 
     def report(self):

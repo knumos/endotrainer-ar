@@ -1,5 +1,5 @@
 {
- "version": "1.3.46",
+ "version": "1.3.47",
  "_nota": "Fuente UNICA de contenido compartido (Python + Web). Coordenadas normalizadas: origen centro, 1.0 = media altura (360 px a 1280x720), y hacia abajo. Contenido clinico APROXIMADO, pendiente de revision.",
  "reference": {
   "width": 1280,
@@ -6433,7 +6433,7 @@
   "min_proj_tet_vol": 0.3,
   "_min_proj_tet_vol": "descartar tets con un vertice proyectado a una capsula y volumen < 0,3x el nominal: aplastados al asentarse (v1.3.3)",
   "entrenamiento": {
-  "_nota": "1.3.46 Calentamiento tipo FLS en 3D/AR con las pinzas reales (seguimiento por cámara, sin sensores). Inspirado en el entrenamiento por etapas de Laptitude. Puntuación orientativa estilo FLS: 100*(t_corte - t - penal*errores)/t_corte; NO validada contra FLS, no es métrica clínica (APROXIMADO). Dificultad adaptativa por alumno y drill (estudiante/residente/cirujano). progresion.bloquea=false: el orden se recomienda, no se bloquea (igual que niveles).",
+  "_nota": "1.3.46 Calentamiento tipo FLS en 3D/AR con las pinzas reales (seguimiento por cámara, sin sensores). Inspirado en el entrenamiento por etapas de Laptitude. Puntuación orientativa estilo FLS: 100*(t_corte - t - penal*errores)/t_corte; NO validada contra FLS, no es métrica clínica (APROXIMADO). Dificultad adaptativa por alumno y drill (estudiante/residente/cirujano). 1.3.47: progresion.bloqueo_obligatorio=true (un drill abre con >= desbloqueo_estrellas en el anterior; el instructor puede dejar 'libre' a un alumno; false = solo recomienda, como en 1.3.46). Los procedimientos no se bloquean. config.yaml puede sobrescribir puntuacion, progresion y corte.acepta (bloque entrenamiento:).",
   "orden": [
    "drill_posicion",
    "drill_agarre",
@@ -6461,7 +6461,9 @@
    "subir_estrellas": 2,
    "bajar_sesiones": 3,
    "desbloqueo_estrellas": 2,
-   "bloquea": false
+   "bloqueo_obligatorio": true,
+   "instructor_desbloqueo": true,
+   "libres": []
   },
   "puntuacion": {
    "estrellas_2": 60,
@@ -6616,6 +6618,10 @@
     "title": "Corte de forma (círculo)",
     "habilidad": "Corte de precisión (pattern cutting adaptado)",
     "comun": {
+     "acepta": [
+      "mordaza",
+      "energia"
+     ],
      "penal_error_s": 5,
      "sectores": 36,
      "cobertura_pct": 95,

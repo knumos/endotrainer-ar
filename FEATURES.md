@@ -40,6 +40,34 @@
 - Colon: anastomosis termino-terminal de colon. Nudo de cirujano en todas las anastomosis.
 
 
+## 1.3.47 (sobre 1.3.46)
+Ajustes del calentamiento tras las respuestas de Oswaldo. Las teclas R–V no cambian. Capturas reales en `docs/manual/` (se regeneran con `python tools/capturas_manual.py`; los paneles usan alumnos ficticios de ejemplo).
+- **Bloqueo obligatorio de drills** (`entrenamiento.progresion.bloqueo_obligatorio`, por defecto `true`):
+  - un drill abre con ≥ 2★ en el anterior; si no, la tarjeta lleva candado, la tecla/Enter/doble clic muestran el motivo y `--proc drill_*` se rechaza antes de abrir cámara o ventana;
+  - una dificultad forzada (`--dificultad`, `dificultad_drill`) no supera la ganada (el HUD avisa);
+  - los procedimientos N0–N4 siguen sin bloqueo;
+  - `false` vuelve al comportamiento de 1.3.46 (solo recomienda).
+  ![Menú con candados](docs/manual/menu_calentamiento.png)
+  ![Aviso de bloqueo](docs/manual/menu_bloqueado.png)
+- **Desbloqueo del instructor («libre»):** en Mi progreso → Instructor, `L` o clic en «Libre» alterna al alumno elegido. Se guarda como historial en `sessions/entrenamiento_desbloqueos.csv` (última fila manda, con el mismo guard anti-fórmula). También `progresion.libres: [alumnos]` en `config.yaml`; `progresion.instructor_desbloqueo: false` desactiva la tecla. Sin cuentas ni contraseña: lo protege el control del equipo.
+  ![Instructor: alumno libre](docs/manual/progreso_instructor_libre.png)
+- **Umbrales de estrellas configurables** (`entrenamiento.puntuacion.estrellas_2` / `estrellas_3`, por defecto 60 y 85, con `estrellas_2 < estrellas_3`; valores no válidos se ignoran con aviso).
+- **Corte (drill V) configurable** (`entrenamiento.corte.acepta: [mordaza, energia]`): la pinza CERRADA, la energía o cualquiera de las dos (por defecto las dos, como en 1.3.46).
+- **Vista de instructor ampliada:** todos los alumnos de `entrenamiento.csv` y `progreso.csv` con dificultad actual por drill (E/R/C), drills abiertos (k/5), casilla Libre y lista desplazable.
+  ![Instructor](docs/manual/progreso_instructor.png)
+- **Habilidades:** indicador del siguiente nivel por drill («Residente: bloqueado · faltan 2 ses. con ≥2★ (0/2)») y candado en los drills bloqueados.
+  ![Habilidades](docs/manual/progreso_habilidades.png)
+- **Manuales:** [docs/GUIA_PRIMER_USO.md](docs/GUIA_PRIMER_USO.md) (sección «Calentamiento antes de operar») y este archivo, con capturas de los cinco drills, la tarjeta final y las pestañas de Mi progreso.
+  ![Puntería](docs/manual/drill_posicion.png)
+  ![Agarre](docs/manual/drill_agarre.png)
+  ![Transferencia](docs/manual/drill_transferencia.png)
+  ![Clips](docs/manual/drill_clipaje.png)
+  ![Corte](docs/manual/drill_corte.png)
+  ![Tarjeta final](docs/manual/tarjeta_final.png)
+  ![Procedimientos](docs/manual/progreso_procedimientos.png)
+  ![Menú de un alumno libre](docs/manual/menu_libre.png)
+- Sin cambios en `web/`, en el motor de física ni en los procedimientos.
+
 ## 1.3.46 (sobre 1.3.45)
 Calentamiento tipo FLS con las pinzas reales, progresión adaptativa, mecánicas de juego y panel de habilidades. Inspirado en el entrenamiento por etapas de Laptitude. **Sin sensores** (excluidos por ahora). No incluye el plan del perfil LOQ.
 - **Drills en 3D/AR** (`sim3d/entrenamiento.py`, motor `drill` en `sim3d/drill_engine.py`):
@@ -66,7 +94,7 @@ Calentamiento tipo FLS con las pinzas reales, progresión adaptativa, mecánicas
   - Sube con 2 sesiones seguidas de ≥ 2★.
   - Baja con 3 sesiones seguidas sin estrellas.
   - Una dificultad forzada no cuenta.
-  - El siguiente drill se «desbloquea» con 2★ en el anterior. Solo recomienda, no bloquea (`progresion.bloquea`).
+  - El siguiente drill se «desbloquea» con 2★ en el anterior. En 1.3.46 solo recomendaba; desde 1.3.47 bloquea (`progresion.bloqueo_obligatorio`, ver arriba).
 - **Juego:**
   - Récord personal (puntuación y tiempo).
   - Racha de días.

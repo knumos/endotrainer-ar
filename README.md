@@ -4,7 +4,7 @@ Prototipo de realidad aumentada para entrenar cirugía laparoscópica y de míni
 
 An augmented-reality prototype for practicing laparoscopic and minimally invasive surgery in a box trainer, using real instruments and a USB camera.
 
-**Versión actual: 1.3.46.** Repositorio previsto: [knumos/endotrainer-ar](https://github.com/knumos/endotrainer-ar).
+**Versión actual / Current version: 1.3.47.** Repositorio: [knumos/endotrainer-ar](https://github.com/knumos/endotrainer-ar).
 
 ---
 
@@ -19,7 +19,7 @@ Está pensado para práctica personal y, más adelante, para residentes. La anat
 ### Características
 
 - **Seguimiento de instrumentos** con cámara: cintas mate cian (mano izquierda) y verde (mano derecha) en las mordazas, para estimar posición y apertura (abierta/cerrada). También se puede practicar con el ratón o con un laparoscopio virtual, sin cámara.
-- **Calentamiento tipo FLS** (v1.3.46), con las pinzas reales, sobre una almohadilla alineada con la hoja ArUco. Cinco drills: puntería, agarre y colocación, transferencia bimanual, clips y corte de forma. Puntuación orientativa estilo FLS (**aproximada; no está validada contra FLS ni es una métrica clínica**), progresión adaptativa por alumno (estudiante → residente → cirujano; recomienda, no bloquea) y panel *Mi progreso* con pestañas de procedimientos, habilidades e instructor.
+- **Calentamiento tipo FLS** (v1.3.46), con las pinzas reales, sobre una almohadilla alineada con la hoja ArUco. Cinco drills: puntería, agarre y colocación, transferencia bimanual, clips y corte de forma. Puntuación orientativa estilo FLS (**aproximada; no está validada contra FLS ni es una métrica clínica**), progresión adaptativa por alumno (estudiante → residente → cirujano) con **bloqueo obligatorio** desde la 1.3.47 (un drill abre con ≥ 2★ en el anterior; el instructor puede dejar a un alumno «libre») y panel *Mi progreso* con pestañas de procedimientos, habilidades e instructor (todos los alumnos). Umbrales de estrellas, bloqueo y qué cuenta como corte son configurables en `config.yaml`.
 - **Procedimientos 3D** (menú gráfico agrupado en niveles N0–N4; la jerarquía recomienda, no bloquea):
   - Linfadenectomía pélvica y disección
   - Anastomosis: intestino delgado, colon, íleo-cólica, colorrectal, gastroyeyunal y esofagogástrica (Ivor Lewis)
@@ -50,6 +50,29 @@ Las vistas previas del simulador 3D están en `docs/` (la carpeta `screenshots/`
 | Uniportal (sleeve bronquial) | ![Uniportal](docs/preview_py3d_uniportal.png) |
 
 Hay más previews (hemicolectomías, Ivor Lewis, TAMIS cierre, etc.) en [`docs/`](docs/).
+
+#### Calentamiento y «Mi progreso» (1.3.47)
+
+Capturas reales del simulador en [`docs/manual/`](docs/manual/), generadas sin cámara con `python tools/capturas_manual.py`. Los paneles usan **alumnos ficticios de ejemplo**; las de los drills salen del guion automático de `--demo` (marcadores sintéticos). Más detalle en la [guía](docs/GUIA_PRIMER_USO.md#calentamiento-antes-de-operar-1346-bloqueo-e-instructor-desde-1347).
+
+| Drill (tecla) | Captura |
+| --- | --- |
+| R · Puntería | ![Puntería](docs/manual/drill_posicion.png) |
+| S · Agarre y colocación | ![Agarre y colocación](docs/manual/drill_agarre.png) |
+| T · Transferencia bimanual | ![Transferencia bimanual](docs/manual/drill_transferencia.png) |
+| U · Clips | ![Clips](docs/manual/drill_clipaje.png) |
+| V · Corte de forma | ![Corte de forma](docs/manual/drill_corte.png) |
+| Tarjeta final | ![Tarjeta final del drill](docs/manual/tarjeta_final.png) |
+
+| Pantalla | Captura |
+| --- | --- |
+| Menú con el grupo Calentamiento y candados | ![Menú con Calentamiento](docs/manual/menu_calentamiento.png) |
+| Drill bloqueado (aviso con el motivo) | ![Drill bloqueado](docs/manual/menu_bloqueado.png) |
+| Mi progreso · Procedimientos | ![Procedimientos](docs/manual/progreso_procedimientos.png) |
+| Mi progreso · Habilidades (indicador del siguiente nivel) | ![Habilidades](docs/manual/progreso_habilidades.png) |
+| Mi progreso · Instructor (todos los alumnos) | ![Instructor](docs/manual/progreso_instructor.png) |
+| Instructor deja «libre» a un alumno | ![Instructor, alumno libre](docs/manual/progreso_instructor_libre.png) |
+| Menú de un alumno libre | ![Menú de un alumno libre](docs/manual/menu_libre.png) |
 
 ### Hardware
 
@@ -108,9 +131,19 @@ La anatomía y las métricas son aproximadas. No se recogen datos de pacientes: 
 
 La carpeta [`web/`](web/) es un **simulador web anterior, congelado**. Ya no se actualiza a la par del motor 3D de escritorio.
 
+### Novedades de la 1.3.47
+
+- **Bloqueo obligatorio** de los drills (un drill abre con ≥ 2★ en el anterior; una dificultad forzada no supera la ganada). `entrenamiento.progresion.bloqueo_obligatorio: false` vuelve a solo recomendar. Los procedimientos no se bloquean.
+- **Instructor «libre»:** en *Mi progreso → Instructor*, `L` o clic en «Libre» abre todos los drills a un alumno; se guarda en `sessions/entrenamiento_desbloqueos.csv`. Sin cuentas ni contraseña (`progresion.instructor_desbloqueo: false` lo desactiva; `progresion.libres` fija alumnos libres).
+- **Umbrales de estrellas** configurables (`entrenamiento.puntuacion.estrellas_2` / `estrellas_3`, por defecto 60 y 85).
+- **Corte (drill V):** vale la pinza cerrada, la energía o ambas (`entrenamiento.corte.acepta`, por defecto ambas).
+- **Instructor:** lista de todos los alumnos con dificultad actual por drill, drills abiertos y lista desplazable; *Habilidades* muestra el siguiente nivel con candado.
+- **Manuales con capturas** ([guía](docs/GUIA_PRIMER_USO.md), [FEATURES.md](FEATURES.md), `docs/manual/`). Las teclas R–V no cambian.
+- Los ajustes están en el bloque `entrenamiento:` de [`config.yaml.example`](config.yaml.example).
+
 ### Versionado
 
-La versión actual del código es **1.3.46** (`endotrainer.__version__`). El historial local tiene cientos de commits acumulados (el detalle de cada entrega está en el historial de git). La idea de este repositorio es mantener esa evolución ordenada, con etiquetas de versión al publicar.
+La versión actual del código es **1.3.47** (`endotrainer.__version__`). El historial local tiene cientos de commits acumulados (el detalle de cada entrega está en el historial de git). La idea de este repositorio es mantener esa evolución ordenada, con etiquetas de versión al publicar.
 
 ### Autor
 
@@ -133,7 +166,7 @@ It is meant for personal practice and, later, for residents. Anatomy is schemati
 ### Features
 
 - **Instrument tracking** from the camera: matte cyan tape (left hand) and green tape (right hand) on the jaws, used to estimate pose and open/closed state. Practice is also possible with the mouse or a virtual laparoscope, without a camera.
-- **FLS-style warm-up drills** (v1.3.46) with real instruments on a pad aligned to the ArUco sheet. Five drills: pointing, grasp-and-place, bimanual transfer, clipping, and shape cutting. FLS-style scoring is **approximate: not validated against FLS and not a clinical metric**. Adaptive progression per trainee (student → resident → surgeon) recommends the next drill but does not block access. *My progress* has procedure, skills and instructor tabs.
+- **FLS-style warm-up drills** (v1.3.46) with real instruments on a pad aligned to the ArUco sheet. Five drills: pointing, grasp-and-place, bimanual transfer, clipping, and shape cutting. FLS-style scoring is **approximate: not validated against FLS and not a clinical metric**. Adaptive progression per trainee (student → resident → surgeon) with a **mandatory lock** since 1.3.47 (a drill opens with ≥ 2★ in the previous one; the instructor can mark a trainee "free"). *My progress* has procedure, skills and instructor tabs (all trainees). Star thresholds, the lock and what counts as cutting are configurable in `config.yaml`.
 - **3D procedures** (graphical menu grouped as levels N0–N4; the hierarchy recommends, it does not gate access):
   - Pelvic lymphadenectomy and dissection
   - Anastomosis: small bowel, colon, ileocolic, colorectal, gastrojejunal, and Ivor Lewis esophagogastric
@@ -164,6 +197,29 @@ See [FEATURES.md](FEATURES.md) for the feature matrix and [docs/GUIA_PRIMER_USO.
 | Uniportal bronchial sleeve | ![Uniportal](docs/preview_py3d_uniportal.png) |
 
 Additional previews (hemicolectomies, Ivor Lewis, TAMIS closure, and others) are in [`docs/`](docs/).
+
+#### Warm-up drills and "My progress" (1.3.47)
+
+Real simulator screenshots in [`docs/manual/`](docs/manual/), generated without a camera with `python tools/capturas_manual.py`. The panels use **fictional example trainees**; the drill shots come from the scripted `--demo` run (synthetic markers). The in-app texts are in Spanish.
+
+| Drill (key) | Screenshot |
+| --- | --- |
+| R · Pointing | ![Pointing](docs/manual/drill_posicion.png) |
+| S · Grasp and place | ![Grasp and place](docs/manual/drill_agarre.png) |
+| T · Bimanual transfer | ![Bimanual transfer](docs/manual/drill_transferencia.png) |
+| U · Clipping | ![Clipping](docs/manual/drill_clipaje.png) |
+| V · Shape cutting | ![Shape cutting](docs/manual/drill_corte.png) |
+| End-of-drill card | ![End-of-drill card](docs/manual/tarjeta_final.png) |
+
+| Screen | Screenshot |
+| --- | --- |
+| Menu with the warm-up group and locks | ![Menu with warm-up group](docs/manual/menu_calentamiento.png) |
+| Locked drill (notice with the reason) | ![Locked drill](docs/manual/menu_bloqueado.png) |
+| My progress · Procedures | ![Procedures](docs/manual/progreso_procedimientos.png) |
+| My progress · Skills (next-level indicator) | ![Skills](docs/manual/progreso_habilidades.png) |
+| My progress · Instructor (all trainees) | ![Instructor](docs/manual/progreso_instructor.png) |
+| Instructor marks a trainee "free" | ![Instructor, free trainee](docs/manual/progreso_instructor_libre.png) |
+| Menu of a free trainee | ![Menu of a free trainee](docs/manual/menu_libre.png) |
 
 ### Hardware
 
@@ -222,9 +278,19 @@ Anatomy and scores are approximate. The project does not collect patient data: p
 
 The [`web/`](web/) folder is a **frozen earlier web simulator**. It is no longer kept in step with the desktop 3D engine.
 
+### What's new in 1.3.47
+
+- **Mandatory lock** on the drills (a drill opens with ≥ 2★ in the previous one; a forced difficulty cannot exceed the one earned). `entrenamiento.progresion.bloqueo_obligatorio: false` goes back to recommending only. Procedures are never locked.
+- **Instructor "free" mode:** in *My progress → Instructor*, `L` or a click on "Libre" opens every drill for a trainee; it is stored in `sessions/entrenamiento_desbloqueos.csv`. There are no accounts or passwords (`progresion.instructor_desbloqueo: false` disables it; `progresion.libres` fixes always-free trainees).
+- **Configurable star thresholds** (`entrenamiento.puntuacion.estrellas_2` / `estrellas_3`, defaults 60 and 85).
+- **Cutting drill (V):** a closed jaw, energy, or both count as cutting (`entrenamiento.corte.acepta`, both by default).
+- **Instructor view:** every trainee listed with the current difficulty per drill, open drills and a scrolling list; *Skills* shows the next level with a lock.
+- **Manuals with screenshots** ([guide, Spanish](docs/GUIA_PRIMER_USO.md), [FEATURES.md](FEATURES.md), `docs/manual/`). The R–V keys do not change.
+- Settings live in the `entrenamiento:` block of [`config.yaml.example`](config.yaml.example).
+
 ### Versioning
 
-The current code version is **1.3.46** (`endotrainer.__version__`). Local history contains hundreds of commits; the detail of each release lives in git history. This repository is meant to keep that evolution organized, with version tags when it is published.
+The current code version is **1.3.47** (`endotrainer.__version__`). Local history contains hundreds of commits; the detail of each release lives in git history. This repository is meant to keep that evolution organized, with version tags when it is published.
 
 ### Author
 

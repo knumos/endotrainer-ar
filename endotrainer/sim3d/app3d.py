@@ -2302,6 +2302,10 @@ def _open_gl_window(local_cfg, display, w, h, backend_name, procedure):
 
 def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_name=None, calib_path=None, virtual=False, procedure="pelvis", alumno="",
              display=None):
+    gate = drill_gate(local_cfg, procedure, alumno)         # 1.3.47: drill bloqueado -> no abre camara ni ventana
+    if gate:
+        print("[bloqueado]", gate)
+        return {"action": "bloqueado", "procedure": procedure, "motivo": gate}
     from endotrainer.core.camera import Camera, ScoringClock, camera_kwargs
     cc = local_cfg.get("camera", {})
     w, h = cc.get("width", 1280), cc.get("height", 720)
@@ -2416,6 +2420,23 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
     return _summary_card(out, summ, procedure)
 
 
+def drill_gate(local_cfg, procedure, alumno):
+    """1.3.47: '' si el alumno puede abrir el procedimiento/drill; si es un drill bloqueado (progresion obligatoria),
+    el motivo. Aplica el bloque entrenamiento: de config.yaml. Nunca falla: ante un error deja pasar."""
+    if not str(procedure or "").startswith("drill_"):
+        return ""
+    try:
+        from . import entrenamiento as _ent
+        from .textsafe import clean_alumno
+        from endotrainer.core.recorder import sessions_dir
+        _ent.set_local((local_cfg or {}).get("entrenamiento"))
+        ok, why = _ent.gate(_ent.read_csv(_ent.csv_path(sessions_dir(local_cfg))), clean_alumno(alumno or ""), procedure)
+        return "" if ok else why
+    except Exception as e:  # noqa
+        print("[aviso] bloqueo de drills no evaluado:", repr(e))
+        return ""
+
+
 def drill_context(sim, sdir, forced=None):
     """1.3.46: lee <sdir>/entrenamiento.csv y fija la dificultad del drill para este alumno (progresion adaptativa;
     forced = estudiante|residente|cirujano la fuerza: config.yaml dificultad_drill o --dificultad), y el recorde y
@@ -2424,12 +2445,17 @@ def drill_context(sim, sdir, forced=None):
     try:
         hist = _ent.read_csv(_ent.csv_path(sdir))
         d = sim.tissue.drill_id
-        tier = forced if forced in _ent.TIERS else _ent.tier_for(hist, sim.alumno, d)
+        aviso_nivel = ""
+        tier, aviso = _ent.cap_tier(hist, sim.alumno, d, forced)     # 1.3.47: forzada solo hasta la ganada (bloqueo)
         sim.tissue.set_tier(tier)
-        sim.drill_tier_forzada = forced in _ent.TIERS
+        sim.drill_tier_forzada = forced in _ent.TIERS and tier == forced
+        if aviso:
+            print("[bloqueado]", aviso)
+            aviso_nivel = aviso
         sim.level_hud = "Calentamiento · " + _ent.TIER_TXT[sim.tissue.drill.tier] + " · "
         sim.tissue.contexto_drill = {"record": _ent.best(hist, sim.alumno, d, sim.tissue.drill.tier),
-                                     "reto": _ent.daily_challenge(hist, sim.alumno)}
+                                     "reto": _ent.daily_challenge(hist, sim.alumno),
+                                     "aviso": aviso_nivel}
     except Exception as e:  # noqa
         print("[aviso] progresion del drill:", repr(e))
 

@@ -47,15 +47,104 @@ COL = {"izquierda": (255, 230, 0), "derecha": (40, 220, 40), "neutro": (200, 200
 # ------------------------------------------------------------------------------------------------ configuración
 _DEFAULT = {
     "orden": ["drill_posicion", "drill_agarre", "drill_transferencia", "drill_clipaje", "drill_corte"],
-    "progresion": {"subir_sesiones": 2, "subir_estrellas": 2, "bajar_sesiones": 3, "bloquea": False,
-                   "desbloqueo_estrellas": 2},
+    "progresion": {"subir_sesiones": 2, "subir_estrellas": 2, "bajar_sesiones": 3, "bloqueo_obligatorio": True,
+                   "instructor_desbloqueo": True, "libres": [], "desbloqueo_estrellas": 2},
     "puntuacion": {"estrellas_2": 60, "estrellas_3": 85, "max_incompleto": 40},
     "recorrido": {"min_paso_mm": 0.5, "max_paso_mm": 30.0},
 }
 
 
-def cfg():
-    """Bloque sim3d_gpu.entrenamiento del JSON compartido (con valores por defecto si falta algo)."""
+_LOCAL = {}          # config.yaml -> entrenamiento (1.3.47); ver set_local()
+
+
+def _deep(a, b):
+    out = dict(a)
+    for k, v in (b or {}).items():
+        out[k] = _deep(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
+def set_local(local):
+    """Aplica el bloque `entrenamiento:` de config.yaml (1.3.47) sobre el del JSON compartido. Claves:
+    puntuacion {estrellas_2, estrellas_3, max_incompleto} · progresion {bloqueo_obligatorio, instructor_desbloqueo,
+    libres [alumnos], subir_sesiones, subir_estrellas, bajar_sesiones, desbloqueo_estrellas} · corte {acepta:
+    [mordaza, energia]} · drills {id: {comun|tiers: {...}}}. Valores no válidos se ignoran con aviso (nunca falla el
+    arranque). set_local(None) vuelve a los valores del JSON."""
+    global _LOCAL
+    _LOCAL = _clean_local(local) if isinstance(local, dict) else {}
+    return _LOCAL
+
+
+def _num(v, lo, hi):
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return f if lo <= f <= hi else None
+
+
+def _clean_local(local):
+    out = {}; avisos = []
+    pu = local.get("puntuacion")
+    if isinstance(pu, dict):
+        d = {}
+        for k in ("estrellas_2", "estrellas_3", "max_incompleto"):
+            if k in pu:
+                v = _num(pu[k], 0, 100)
+                if v is None:
+                    avisos.append(f"puntuacion.{k}={pu[k]!r} (0-100)")
+                else:
+                    d[k] = v
+        e2 = d.get("estrellas_2", float(_base()["puntuacion"]["estrellas_2"]))
+        e3 = d.get("estrellas_3", float(_base()["puntuacion"]["estrellas_3"]))
+        if e2 >= e3:
+            avisos.append(f"estrellas_2 ({e2:g}) debe ser menor que estrellas_3 ({e3:g}): se usan los valores por defecto")
+            d.pop("estrellas_2", None); d.pop("estrellas_3", None)
+        if d:
+            out["puntuacion"] = d
+    pr = local.get("progresion")
+    if isinstance(pr, dict):
+        d = {}
+        for k in ("bloqueo_obligatorio", "instructor_desbloqueo"):
+            if k in pr:
+                d[k] = _truthy(pr[k])
+        if "libres" in pr:
+            lv = pr["libres"]
+            lv = [lv] if isinstance(lv, str) else (lv if isinstance(lv, (list, tuple)) else [])
+            d["libres"] = [clean_alumno(str(x)) for x in lv if clean_alumno(str(x))]
+        for k, lo, hi in (("subir_sesiones", 1, 20), ("subir_estrellas", 1, 3), ("bajar_sesiones", 1, 20), ("desbloqueo_estrellas", 1, 3)):
+            if k in pr:
+                v = _num(pr[k], lo, hi)
+                if v is None:
+                    avisos.append(f"progresion.{k}={pr[k]!r} ({lo}-{hi})")
+                else:
+                    d[k] = int(v)
+        if d:
+            out["progresion"] = d
+    co = local.get("corte")
+    if isinstance(co, dict) and "acepta" in co:
+        ac = co["acepta"]; ac = [ac] if isinstance(ac, str) else (ac if isinstance(ac, (list, tuple)) else [])
+        ac = [str(x).strip().lower() for x in ac]
+        ac = [{"cerrada": "mordaza", "jaw": "mordaza"}.get(x, x) for x in ac]
+        if ac and all(x in ("mordaza", "energia") for x in ac):
+            out.setdefault("drills", {}).setdefault("drill_corte", {}).setdefault("comun", {})["acepta"] = sorted(set(ac))
+        else:
+            avisos.append(f"corte.acepta={co['acepta']!r} (usa mordaza y/o energia)")
+    dr = local.get("drills")
+    if isinstance(dr, dict):
+        out["drills"] = _deep(out.get("drills", {}), {k: v for k, v in dr.items() if isinstance(v, dict)})
+    for a_ in avisos:
+        print("[aviso] config.yaml entrenamiento:", a_)
+    return out
+
+
+def _truthy(v):
+    if isinstance(v, str):
+        return v.strip().lower() in ("on", "true", "1", "yes", "si", "sí")
+    return bool(v)
+
+
+def _base():
     g = shared.data().get("sim3d_gpu", {}).get("entrenamiento", {}) or {}
     out = {k: (dict(v) if isinstance(v, dict) else v) for k, v in _DEFAULT.items()}
     for k, v in g.items():
@@ -64,6 +153,11 @@ def cfg():
         else:
             out[k] = v
     return out
+
+
+def cfg():
+    """sim3d_gpu.entrenamiento del JSON compartido + config.yaml (entrenamiento:) + valores por defecto."""
+    return _deep(_base(), _LOCAL) if _LOCAL else _base()
 
 
 def drill_ids():
@@ -735,12 +829,16 @@ class Corte(Drill):
         return f"Cortado {self.done()} %"
 
     def instruction(self):
-        return f"recorre el círculo con la pinza CERRADA (o energía: espacio) dentro de la banda · {self.done()} % cortado"
+        ac = self.p.get("acepta") or ("mordaza", "energia")
+        how = ("la pinza CERRADA (o energía: espacio)" if len(ac) > 1 else
+               ("la pinza CERRADA" if "mordaza" in ac else "ENERGÍA (espacio/pedal)"))
+        return f"recorre el círculo con {how} dentro de la banda · {self.done()} % cortado"
 
     def _update(self, now, tools):
         for h, tl in tools.items():
             pos = tl["pos"]
-            cutting = tl.get("jaw") == CLOSED or bool(tl.get("cautery"))
+            ac = self.p.get("acepta") or ("mordaza", "energia")
+            cutting = (tl.get("jaw") == CLOSED and "mordaza" in ac) or (bool(tl.get("cautery")) and "energia" in ac)
             ztol = float(self.p.get("z_tol_mm", 12)) / 1000.0
             if not cutting or (pos[2] - self.z0) > ztol:
                 self._out.pop(h, None); continue
@@ -796,8 +894,7 @@ def csv_path(sessions_dir):
     return os.path.join(sessions_dir or "sessions", CSV_NAME)
 
 
-def read_csv(path):
-    """Filas de entrenamiento.csv como dicts (ausente o ilegible -> [])."""
+def _read(path):
     if not path or not os.path.exists(path):
         return []
     try:
@@ -805,6 +902,66 @@ def read_csv(path):
             return list(csv.DictReader(f, delimiter=";"))
     except (OSError, UnicodeDecodeError, csv.Error):
         return []
+
+
+def read_csv(path):
+    """Filas de entrenamiento.csv como dicts (ausente o ilegible -> []). 1.3.47: al final van las filas de
+    desbloqueo del instructor (entrenamiento_desbloqueos.csv, marcadas con _grant) para que todas las funciones de
+    progresión las vean; _rows() las salta, así que no cuentan como sesiones."""
+    rows = _read(path)
+    if path:
+        for g in _read(grants_path(os.path.dirname(path))):
+            rows.append({**g, "_grant": "1"})
+    return rows
+
+
+GRANTS_NAME = "entrenamiento_desbloqueos.csv"
+GRANT_COLUMNS = ["fecha", "alumno", "accion", "nota"]
+
+
+def grants_path(sessions_dir):
+    return os.path.join(sessions_dir or "sessions", GRANTS_NAME)
+
+
+def set_libre(sessions_dir, alumno, libre=True, nota="instructor (Mi progreso > Instructor)"):
+    """El instructor deja a un alumno «libre» (todos los drills abiertos y dificultad forzada sin tope) o le quita
+    el permiso. Se guarda como una fila nueva (historial, gana la última). Respeta progresion.instructor_desbloqueo.
+    Devuelve (ok, mensaje)."""
+    name = clean_alumno(alumno or "")
+    if not name:
+        return False, "Elige un alumno con nombre"
+    if not cfg()["progresion"].get("instructor_desbloqueo", True):
+        return False, "El desbloqueo por instructor está desactivado (config.yaml: entrenamiento.progresion.instructor_desbloqueo)"
+    from endotrainer.core.storage import private_dir, private_open
+    from .scoring import _fmt
+    p = grants_path(sessions_dir)
+    private_dir(os.path.dirname(p) or ".")
+    new = not os.path.exists(p)
+    with private_open(p, "a", newline="", encoding="utf-8-sig" if new else "utf-8") as f:
+        w = csv.writer(f, delimiter=";")
+        if new:
+            w.writerow(GRANT_COLUMNS)
+        w.writerow([_fmt(v) for v in (datetime.now().strftime("%Y-%m-%d %H:%M"), name, "libre" if libre else "revocar", nota)])
+    return True, f"{name}: " + ("LIBRE (drills y dificultad sin bloqueo)" if libre else "vuelve al bloqueo normal")
+
+
+def is_libre(history, alumno):
+    """¿Alumno libre? Por config.yaml (progresion.libres) o por el último desbloqueo/revocación del instructor.
+    Sin bloqueo obligatorio todos son libres de hecho (ver gate)."""
+    name = clean_alumno(alumno or "")
+    if not name:
+        return False
+    if name in [clean_alumno(x) for x in cfg()["progresion"].get("libres", [])]:
+        return True
+    st = False
+    for r in history or []:
+        if r.get("_grant") and clean_alumno(r.get("alumno") or "") == name:
+            st = r.get("accion") == "libre"
+    return st
+
+
+def mandatory():
+    return bool(cfg()["progresion"].get("bloqueo_obligatorio", True))
 
 
 def row_from_report(rep, alumno="", version="", fecha=None):
@@ -842,6 +999,8 @@ def _rows(history, alumno=None, drill=None):
     name = clean_alumno(alumno or "")
     out = []
     for r in history or []:
+        if r.get("_grant"):
+            continue                 # filas de desbloqueo del instructor (no son sesiones)
         if name and clean_alumno(r.get("alumno") or "") != name:
             continue
         if drill and r.get("drill") != drill:
@@ -894,14 +1053,53 @@ def tier_progress(history, alumno, drill):
 
 
 def unlocked(history, alumno, drill):
-    """Desbloqueado si es el primero o el anterior tiene alguna sesión con ≥ desbloqueo_estrellas (cualquier
-    dificultad). Con progresion.bloquea = false (por defecto) solo se RECOMIENDA el orden: no impide jugar."""
+    """Criterio de progresión: es el primero o el anterior tiene alguna sesión con ≥ desbloqueo_estrellas (cualquier
+    dificultad). Es el criterio, no el bloqueo: ver gate()."""
     ids = drill_ids()
     if drill not in ids or ids.index(drill) == 0:
         return True
     need = int(cfg()["progresion"]["desbloqueo_estrellas"])
     prev = ids[ids.index(drill) - 1]
     return any(_stars(r) >= need for r in _rows(history, alumno, prev))
+
+
+def gate(history, alumno, drill):
+    """¿Puede el alumno abrir este drill? -> (ok, motivo). 1.3.47: el bloqueo es OBLIGATORIO por defecto
+    (progresion.bloqueo_obligatorio: true); lo salta un alumno «libre» (instructor o progresion.libres) o
+    bloqueo_obligatorio: false (vuelve a solo recomendar)."""
+    if not mandatory() or unlocked(history, alumno, drill):
+        return True, ""
+    if is_libre(history, alumno):
+        return True, ""
+    ids = drill_ids(); prev = meta(ids[ids.index(drill) - 1]).get("title", "el anterior")
+    need = int(cfg()["progresion"]["desbloqueo_estrellas"])
+    return False, f"BLOQUEADO: consigue ≥{need}★ en «{prev}» (o que el instructor lo desbloquee: P → 3 Instructor → L)"
+
+
+def cap_tier(history, alumno, drill, wanted):
+    """Dificultad que se puede usar cuando se FUERZA una (--dificultad / config dificultad_drill): con bloqueo
+    obligatorio nunca por encima de la ganada, salvo alumno libre. Las inferiores siempre valen.
+    -> (dificultad, aviso o '')."""
+    earned = tier_for(history, alumno, drill)
+    if wanted not in TIERS:
+        return earned, ""
+    if TIERS.index(wanted) <= TIERS.index(earned) or not mandatory() or is_libre(history, alumno):
+        return wanted, ""
+    return earned, (f"Dificultad {TIER_TXT[wanted]} BLOQUEADA para {clean_alumno(alumno or '') or 'este alumno'} en este drill "
+                    f"(aún no cumple la progresión): se usa {TIER_TXT[earned]}")
+
+
+def next_tier_info(history, alumno, drill):
+    """Estado del siguiente nivel de dificultad: {'siguiente', 'bloqueado', 'texto'} (para Habilidades)."""
+    t, k, need = tier_progress(history, alumno, drill)
+    if t == TIERS[-1]:
+        return {"siguiente": None, "bloqueado": False, "texto": "Dificultad máxima"}
+    nxt = TIERS[TIERS.index(t) + 1]
+    st = int(cfg()["progresion"]["subir_estrellas"])
+    libre = is_libre(history, alumno)
+    txt = f"{TIER_TXT[nxt]}: " + ("libre (instructor)" if libre and mandatory() else
+                                   f"bloqueado · faltan {need - k} ses. con ≥{st}★ ({k}/{need})")
+    return {"siguiente": nxt, "bloqueado": mandatory() and not libre, "texto": txt}
 
 
 def best(history, alumno, drill, tier=None):
@@ -1128,6 +1326,8 @@ def skills_data(history, alumno, proc_history=None, limit=20, today=None):
         t, k, need = tier_progress(history, alumno, d)
         per.append({"drill": d, "habilidad": lab, "titulo": meta(d).get("title", d), "dificultad": t, "racha": k, "need": need,
                     "n": len(rows), "best": best(history, alumno, d), "desbloqueado": unlocked(history, alumno, d),
+                    "abierto": gate(history, alumno, d)[0], "motivo_bloqueo": gate(history, alumno, d)[1],
+                    "siguiente_nivel": next_tier_info(history, alumno, d),
                     "scores": [int(_f(r.get("puntuacion"), 0) or 0) for r in rows][-limit:],
                     "tiempos": [_f(r.get("tiempo_s"), 0.0) for r in rows if r.get("completado") == "si"][-limit:],
                     "recorrido": [_f(r.get("recorrido_total_mm"), 0.0) for r in rows if r.get("completado") == "si"][-limit:],
@@ -1136,6 +1336,7 @@ def skills_data(history, alumno, proc_history=None, limit=20, today=None):
     ph = filter_history(proc_history or [], alumno)
     proc_scores = [_f(r.get("puntuacion")) for r in ph if _f(r.get("puntuacion")) is not None][-limit:]
     return {"alumno": clean_alumno(alumno or "") or "(sin nombre)", "rango": rank(history, alumno), "racha": ss if act else 0,
+            "libre": is_libre(history, alumno), "bloqueo_obligatorio": mandatory(),
             "reto": daily_challenge(history, alumno, today), "medallas": medals(history, alumno, today), "drills": per,
             "procedimientos": proc_scores, "n": len(_rows(history, alumno)), "nota": NOTA}
 
@@ -1145,7 +1346,7 @@ def instructor_data(history, proc_history=None, limit=5):
     y por drill la media de las últimas 'limit' puntuaciones (None si no hay). Solo datos registrados."""
     names = []
     for r in list(history or []) + list(proc_history or []):
-        n = clean_alumno(r.get("alumno") or "")
+        n = clean_alumno(r.get("alumno") or "")      # (incluye alumnos que solo tienen un desbloqueo del instructor)
         if n and n not in names:
             names.append(n)
     out = []
@@ -1158,7 +1359,12 @@ def instructor_data(history, proc_history=None, limit=5):
             per[d] = None if not sc else round(float(np.mean(sc)), 1)
         ps = [_f(r.get("puntuacion")) for r in ph if _f(r.get("puntuacion")) is not None][-limit:]
         fechas = [(r.get("fecha") or "")[:10] for r in rows + ph if r.get("fecha")]
+        need = int(cfg()["progresion"]["desbloqueo_estrellas"])
+        ok2 = sum(any(_stars(r) >= need for r in _rows(history, n, d)) for d in drill_ids())
         out.append({"alumno": n, "rango": rank(history, n), "drills": per, "n_drills": len(rows), "n_proc": len(ph),
+                    "tiers": {d: tier_for(history, n, d) for d in drill_ids()}, "drills_ok": ok2, "drills_total": len(drill_ids()),
+                    "abiertos": sum(gate(history, n, d)[0] for d in drill_ids()), "libre": is_libre(history, n),
+                    "racha": streak(history, n, extra_days=[_day(r) for r in ph])[0],
                     "proc_media": None if not ps else round(float(np.mean(ps)), 1),
                     "ultima": max(fechas) if fechas else "", "estrellas": sum(_stars(r) for r in rows)})
     out.sort(key=lambda e: (-TIERS.index(e["rango"]), -(e["estrellas"])))

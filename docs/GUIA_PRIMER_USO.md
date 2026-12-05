@@ -155,25 +155,73 @@ También puedes lanzar uno directamente, por ejemplo `run3d_windows.bat tamis` o
 - **Al salir (`q`)** aparece el **RESUMEN** con la puntuación orientativa, la seguridad, el progreso y consejos. Cada intento se añade a **`sessions\progreso.csv`** (ahora con columna `alumno`; un CSV antiguo se actualiza solo), que se abre con Excel (separador «;»). En el menú, **P = Mi progreso** muestra tus sesiones recientes y la tendencia por procedimiento.
   La puntuación es **APROXIMADA y no está validada**; sirve para comparar tus propios intentos.
 
-### Calentamiento antes de operar (1.3.46)
+### Calentamiento antes de operar (1.3.46; bloqueo e instructor desde 1.3.47)
 Cinco ejercicios cortos, tipo FLS, con tus pinzas reales sobre la hoja ArUco. No hacen falta sensores: basta con las cintas cian (izquierda) y verde (derecha) y las mordazas calibradas (tecla `C`).
-1. Abre el menú gráfico (`run3d_windows.bat` sin argumentos). La fila **Calentamiento** está arriba. Si hoy no has calentado, el cursor empieza en el drill recomendado.
-2. Elige un drill:
-   - **R** puntería;
-   - **S** agarre;
-   - **T** transferencia bimanual;
-   - **U** clips;
-   - **V** corte.
-3. El reloj arranca cuando la cámara ve la primera pinza. La línea «Fase:» del HUD dice qué hacer. Para tomar una ficha hay que **cerrar** la pinza sobre ella (venir abierta). Para soltarla, **abrir**.
-4. Al terminar, pulsa `q`. La tarjeta muestra:
-   - las estrellas y el récord;
-   - si subes de dificultad;
-   - el reto del día y las medallas.
 
-   Después, **N** pasa al siguiente drill y **R** repite.
-5. **P** (Mi progreso) → **2** muestra tus curvas por habilidad. **3** es la vista de instructor, con todos los alumnos de este equipo.
+> **Sobre las capturas de esta sección.** Son imágenes reales del simulador, generadas sin cámara con `python tools/capturas_manual.py`. Los paneles usan **alumnos ficticios de ejemplo** (AR, BM, CL, DS, EP, FT) con sesiones inventadas solo para llenar las pantallas; no son datos de nadie. Las capturas de los drills salen del guion automático de `--demo` (marcadores ArUco sintéticos y puntas con trayectoria guionizada): enseñan el aspecto del HUD y de la capa, no miden habilidad.
 
-La dificultad se adapta sola: sube con 2 sesiones seguidas de 2★ o más y baja con 3 sin estrellas. Es una puntuación orientativa (APROXIMADO), no una evaluación FLS validada.
+**1. Abre el menú y elige un drill.** `run3d_windows.bat` sin argumentos abre el menú gráfico; la fila **Calentamiento** está arriba. Si hoy no has calentado, el cursor empieza en el drill recomendado. Las teclas son **R** puntería, **S** agarre y colocación, **T** transferencia bimanual, **U** clips y **V** corte de forma. También se pueden lanzar directo: `run3d_windows.bat drill_agarre` (o `drill_posicion`, `drill_transferencia`, `drill_clipaje`, `drill_corte`).
+
+![Menú con el grupo Calentamiento: estrellas, dificultad, récord y drills bloqueados con candado](manual/menu_calentamiento.png)
+
+**2. Juega.** El reloj arranca cuando la cámara ve la primera pinza. La línea «Fase:» del HUD dice qué hacer. Para tomar una ficha hay que **cerrar** la pinza sobre ella (venir abierta) y para soltarla, **abrir**. Aciertos en verde, errores en rojo, y el HUD cuenta objetivos, tiempo y errores.
+
+| Drill | Qué se hace | Captura |
+|---|---|---|
+| **R** Puntería | Tocar objetivos numerados en orden. Desde residente, con la mano que indica el HUD y con distractores. | ![Puntería](manual/drill_posicion.png) |
+| **S** Agarre y colocación | Cerrar sobre la ficha, llevarla a una diana amarilla y abrir. | ![Agarre y colocación](manual/drill_agarre.png) |
+| **T** Transferencia bimanual | Pasar la ficha de una pinza a la otra y dejarla en la zona verde. | ![Transferencia bimanual](manual/drill_transferencia.png) |
+| **U** Clips | Cerrar la pinza dentro de cada zona marcada del vaso y abrir entre clips. | ![Clips en zona marcada](manual/drill_clipaje.png) |
+| **V** Corte de forma | Recorrer el círculo dentro de la banda; cada sector recorrido cuenta, cortar fuera de la banda es error. | ![Corte de forma](manual/drill_corte.png) |
+
+**3. Resultado.** Al terminar, pulsa `q`. La tarjeta muestra las estrellas, el récord, si cambia la dificultad, el reto del día y las medallas nuevas. **N** pasa al siguiente drill recomendado, **R** repite y **Q/Esc** cierra.
+
+![Tarjeta final del drill (informe del guion automático: los tiempos son de simulación, no de una persona)](manual/tarjeta_final.png)
+
+**Puntuación y estrellas (APROXIMADO).** La puntuación orientativa sigue la forma de la fórmula FLS, `100·(t_corte − t − penal·errores)/t_corte`, pero **no está validada contra FLS ni es una métrica clínica**. 1★ = completado, 2★ = puntuación ≥ 60, 3★ = puntuación ≥ 85 y sin errores. Los dos umbrales (60 y 85) se pueden cambiar en `config.yaml` (ver más abajo).
+
+**Dificultad adaptativa.** Cada alumno tiene su dificultad en cada drill (estudiante → residente → cirujano). Sube con 2 sesiones seguidas de 2★ o más en su dificultad y baja con 3 sesiones seguidas sin estrellas. Una dificultad forzada (`--dificultad`) no cuenta para subir ni bajar.
+
+#### Bloqueo obligatorio (1.3.47)
+Desde 1.3.47 la progresión **bloquea** de verdad (antes solo recomendaba):
+- Un drill solo se abre cuando el anterior tiene al menos una sesión con **≥ 2★** (el primero, Puntería, siempre está abierto). Mientras no, su tarjeta muestra un **candado** y «requiere ≥2★ en …». Si pulsas su tecla, Enter o haces doble clic, no arranca y sale un aviso rojo abajo con el motivo. Lanzarlo por línea de comandos (`--proc drill_clipaje`) también se rechaza, con el motivo en la consola.
+- Una dificultad forzada (`--dificultad cirujano` o `dificultad_drill:` en `config.yaml`) **no puede superar la que el alumno ya ganó** en ese drill: se usa la ganada y el HUD avisa. Forzar una más fácil siempre vale.
+- Los **procedimientos** (N0–N4) siguen sin bloqueo: la jerarquía solo recomienda.
+
+![Aviso de drill bloqueado (U exige ≥2★ en Transferencia)](manual/menu_bloqueado.png)
+
+**Desbloqueo por el instructor («libre»).** Como no hay cuentas, el instructor decide quién queda libre: en **P → 3 Instructor**, elige al alumno con ↑/↓ y pulsa **L** (o haz clic en su casilla «Libre»); una segunda vez lo revoca. Un alumno libre tiene todos los drills abiertos y puede forzar cualquier dificultad. El desbloqueo se guarda como historial en `sessions/entrenamiento_desbloqueos.csv` (fecha, alumno, acción) y la última fila de cada alumno manda. **No hay contraseña**: protege quien controla el equipo; si quieres que esa tecla no exista, pon `progresion.instructor_desbloqueo: false`. También puedes dejar libres a ciertos alumnos fijos en `config.yaml` (`progresion.libres`), o apagar el bloqueo para todos con `progresion.bloqueo_obligatorio: false`.
+
+![El instructor deja libre a CL: casilla Libre en verde, 5/5 drills abiertos](manual/progreso_instructor_libre.png)
+![Menú de un alumno libre: los drills siguen abiertos aunque no cumpla el criterio](manual/menu_libre.png)
+
+#### Mi progreso (tecla P, pestañas con Tab o 1/2/3)
+- **1 Procedimientos:** tus sesiones recientes de `progreso.csv` y la tendencia por procedimiento.
+  ![Mi progreso, pestaña Procedimientos](manual/progreso_procedimientos.png)
+- **2 Habilidades:** rango de calentamiento, racha, reto del día, medallas y, por habilidad, dificultad actual, estrellas, récord, curva de puntuación y curva de tiempo. Debajo de cada tarjeta está el **indicador del siguiente nivel**: en rojo y con candado cuando sigue bloqueado («Residente: bloqueado · faltan 2 ses. con ≥2★ (0/2)»), y un candado arriba a la derecha si el propio drill está bloqueado.
+  ![Mi progreso, pestaña Habilidades, con candados](manual/progreso_habilidades.png)
+- **3 Instructor:** una fila por **cada alumno** que aparezca en `sessions/entrenamiento.csv` o `progreso.csv` de este equipo, con rango, estrellas, media de las 5 últimas sesiones por drill seguida de su dificultad actual (E estudiante, R residente, C cirujano), media de procedimientos, nº de sesiones (drills+procedimientos), última fecha, drills abiertos (k/5) y la casilla **Libre**. ↑/↓ elige (la lista se desplaza si hay muchos alumnos), **Enter** o clic abre sus habilidades, **L** alterna Libre. Solo lee datos locales ya registrados; no inventa nada.
+  ![Mi progreso, pestaña Instructor](manual/progreso_instructor.png)
+
+#### Ajustes en `config.yaml` (1.3.47)
+Todo es opcional: sin este bloque valen los valores de fábrica. `config.yaml.example` trae el bloque con los defectos; un valor no válido se ignora con un aviso en consola.
+
+```yaml
+entrenamiento:
+  puntuacion: {estrellas_2: 60, estrellas_3: 85}      # umbrales de 2★ y 3★ (0-100, estrellas_2 < estrellas_3)
+  progresion:
+    bloqueo_obligatorio: true                         # false = solo recomienda, como en 1.3.46
+    instructor_desbloqueo: true                       # false = la tecla L del instructor queda desactivada
+    libres: []                                        # alumnos siempre libres, p. ej. [OG, "Dra. Ruiz"]
+  corte: {acepta: [mordaza, energia]}                 # qué cuenta como cortar en el drill V
+```
+
+- **`puntuacion.estrellas_2` / `estrellas_3`:** cambian solo las estrellas de las sesiones nuevas (las ya guardadas conservan las suyas).
+- **`progresion.bloqueo_obligatorio`**, **`instructor_desbloqueo`** y **`libres`:** ver «Bloqueo obligatorio». También existen `subir_sesiones`, `subir_estrellas`, `bajar_sesiones` y `desbloqueo_estrellas` (por defecto 2, 2, 3 y 2).
+- **`corte.acepta`** (drill V): `mordaza` = la pinza CERRADA corta; `energia` = corta con energía (espacio/pedal o clic derecho con el ratón); las dos = cualquiera de las dos vale (por defecto). Con solo `energia`, cerrar la pinza no corta; con solo `mordaza`, la energía no corta. La línea «Fase:» del HUD lo dice.
+
+#### Probar con el ratón sin cámara (`--test`)
+`run3d_windows.bat --test` (o `python main3d.py --test`) abre el menú con un fondo sintético y sin pinzas reales. En el drill: **mantener el clic izquierdo = pinza CERRADA** (soltar = abrir), **clic derecho = energía**, **rueda = levantar** y **`t`** cambia la mano que maneja el ratón. El ratón maneja una sola mano, así que **T (transferencia bimanual) necesita las dos pinzas de la cámara** y no se puede completar solo con ratón. Para ver el bloqueo, escribe un nombre nuevo con **0** y comprueba que solo R está abierto.
 
 ## Privacidad y modo de respaldo
 Si el 3D pasa automaticamente al 2D, al salir del 2D se guardan solo metricas/JSON por defecto. Una imagen requiere la tecla `e`/`s` o autorizar `session.save_image_on_exit: true` en `config.yaml` (valor de fabrica: `false`). Sin captura nueva, el 2D/3D pausa la puntuacion y avisa; el modo `--test` sigue siendo una simulacion deliberada.
@@ -198,6 +246,8 @@ No publicar la raiz del proyecto, `.git`, `sessions/`, `screenshots/`, `informes
 | Pinza siempre «CERRADA» | Las dos cintas están demasiado juntas, solo hay una o un mismo trozo envuelve las dos mordazas; pon una vuelta de cinta en cada mordaza, por separado. |
 | AR inestable o desplazado | La hoja no está impresa al 100 % o no está plana. Mide los 25 mm. Pulsa `v` para el modo virtual. |
 | El 3D no arranca | Se abre **la versión 2D automáticamente** y se guarda `informes\error_3d_*.txt`. |
+| Un drill sale con candado o «BLOQUEADO» | Es el bloqueo de 1.3.47: consigue ≥2★ en el drill anterior, o que el instructor te deje «libre» (P → 3 → L). Para quitar el bloqueo a todos: `entrenamiento.progresion.bloqueo_obligatorio: false` en `config.yaml`. |
+| El HUD dice «Dificultad … BLOQUEADA» | Forzaste una dificultad mayor que la ganada: se usa la ganada. Se sube jugando, o con un alumno libre. |
 
 **Qué enviar al desarrollador:** el `informes\autotest_*.txt` más reciente (lo genera `run3d_windows.bat --selftest`), los archivos `informes\error_3d_*.txt` si los hay y una captura (`s`) de lo que se vea raro.
 

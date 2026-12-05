@@ -49,7 +49,7 @@ class Configuracion(unittest.TestCase):
                 p = ent.params(d, t)
                 self.assertIn("t_corte_s", p, (d, t)); self.assertIn("penal_error_s", p, (d, t))
         self.assertEqual(set(ent.fuera()), {"endoloop", "gancho_tension", "nudo_intracorporeo"})
-        self.assertFalse(ent.cfg()["progresion"]["bloquea"])        # recomienda, no bloquea (como niveles)
+        self.assertTrue(ent.cfg()["progresion"]["bloqueo_obligatorio"])   # 1.3.47: el bloqueo es obligatorio por defecto
 
     def test_drills_fuera_de_procedures_y_de_la_ruta(self):
         from endotrainer.sim3d import app3d, niveles
@@ -424,8 +424,11 @@ class Motor3D(unittest.TestCase):
             self.assertEqual(sim.tissue.drill.tier, "residente"); self.assertIn("Residente", sim.level_hud)
             self.assertEqual(len(sim.tissue.drill.obj), ent.params("drill_transferencia", "residente")["fichas"])
             self.assertIsNone(sim.tissue.contexto_drill["record"])      # aún sin sesiones en residente
-            app3d.drill_context(sim, d, "cirujano")
-            self.assertEqual(sim.tissue.drill.tier, "cirujano"); self.assertTrue(sim.drill_tier_forzada)
+            app3d.drill_context(sim, d, "estudiante")          # forzar una INFERIOR siempre vale (y no cuenta)
+            self.assertEqual(sim.tissue.drill.tier, "estudiante"); self.assertTrue(sim.drill_tier_forzada)
+            app3d.drill_context(sim, d, "cirujano")            # 1.3.47: forzar una superior a la ganada queda bloqueado
+            self.assertEqual(sim.tissue.drill.tier, "residente"); self.assertFalse(sim.drill_tier_forzada)
+            self.assertIn("BLOQUEADA", sim.tissue.contexto_drill["aviso"])
         sim.tissue.drill.errors = 3; sim.tissue.reset()
         self.assertEqual(sim.tissue.drill.errors, 0)
 

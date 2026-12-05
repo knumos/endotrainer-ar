@@ -105,7 +105,7 @@ def render_drill_card(img, s):
     if s.get("medallas_nuevas"):
         _put(out, "Medalla nueva: " + ", ".join(s["medallas_nuevas"]), x, y, 18, GOLD, F, True); y += sc(28)
     if s.get("siguiente_recomendado"):
-        _put(out, s["siguiente_recomendado"] + "  (recomienda, no bloquea)", x, y, 16, (210, 210, 210), F); y += sc(28)
+        _put(out, s["siguiente_recomendado"] + "  (recomendado)", x, y, 16, (210, 210, 210), F); y += sc(28)
     _put(out, "Consejos (de lo medido)", x, y, 18, (240, 240, 240), F, True); y += sc(26)
     for tip in (s.get("consejos") or [])[:4]:
         _put(out, "· " + tip, x, y, 16, (215, 215, 215), F); y += sc(22)
@@ -116,11 +116,21 @@ def render_drill_card(img, s):
     return out
 
 
+def draw_lock(img, x, y, s=14, col=(120, 120, 255)):
+    """Candado dibujado con formas (las fuentes del sistema no siempre traen el símbolo)."""
+    import cv2
+    cv2.rectangle(img, (x, y + s // 2), (x + s, y + s + s // 3), col, -1)
+    cv2.ellipse(img, (x + s // 2, y + s // 2), (s // 3, s // 2 - 1), 0, 180, 360, col, 2, cv2.LINE_AA)
+    cv2.line(img, (x + s // 3, y + s // 2), (x + s // 3, y + s // 2 - 2), col, 2)
+    cv2.line(img, (x + s - s // 3, y + s // 2), (x + s - s // 3, y + s // 2 - 2), col, 2)
+
+
 def drill_card(img, c, x, y, cw, ch, on, fonts):
     """Tarjeta compacta del grupo «Calentamiento» del menú."""
     import cv2
     from .menu import _fit, _put
-    rec = c.get("recommended") or c.get("recommended_drill"); locked = not c.get("unlocked", True)
+    rec = c.get("recommended") or c.get("recommended_drill")
+    locked = bool(c.get("locked", False)) if "locked" in c else not c.get("unlocked", True)    # 1.3.47: bloqueo obligatorio
     bg = (50, 42, 24) if rec else ((34, 33, 32) if locked else (42, 40, 38))
     border = (0, 210, 255) if on else ((0, 180, 255) if rec else (80, 80, 80))
     cv2.rectangle(img, (x, y), (x + cw, y + ch), bg, -1)
@@ -128,10 +138,14 @@ def drill_card(img, c, x, y, cw, ch, on, fonts):
     if rec:
         cv2.rectangle(img, (x, y), (x + 8, y + ch), (0, 180, 255), -1)
     _put(img, _fit(f"{c['key']}  {c['title']}", cw - 24, 16, fonts), x + 14, y + 4, 16, (160, 160, 160) if locked else (245, 245, 245), fonts, True)
-    sx = x + 14 + draw_stars(img, x + 14, y + 27, int(c.get("stars") or 0), r=7, gap=3)
+    sx = x + 14 + (0 if locked else draw_stars(img, x + 14, y + 27, int(c.get("stars") or 0), r=7, gap=3))
     txt = ent.TIER_TXT.get(c.get("tier"), "") + (f" · récord {c['best']}" if c.get("best") is not None else "")
     if locked:
-        txt = "recomendado tras " + (c.get("after") or "el anterior")
+        draw_lock(img, x + 14, y + 25, 13)
+        txt = "requiere ≥2★ en " + (c.get("after") or "el anterior")
+        sx = x + 26
+    elif "locked" in c and not c.get("unlocked", True):
+        txt = "libre · " + txt        # instructor lo dejó abierto antes de cumplir el criterio
     _put(img, _fit(txt, cw - (sx - x) - 10, 14, fonts), sx + 6, y + 26, 14, (150, 150, 150) if locked else (210, 210, 210), fonts)
 
 
@@ -149,7 +163,7 @@ def render_skills(img, data, fonts, hits):
         _put(img, r["texto"] + (" · CUMPLIDO" if r.get("cumplido") else " · pendiente"), 24, y, 16,
              (120, 220, 120) if r.get("cumplido") else (0, 200, 255), fonts)
     y += 30
-    cols, cw, chh, gap = 3, 400, 150, 12
+    cols, cw, chh, gap = 3, 400, 166, 10
     for i, e in enumerate(data["drills"]):
         cx = 24 + (i % cols) * (cw + gap); cy = y + (i // cols) * (chh + gap)
         cv2.rectangle(img, (cx, cy), (cx + cw, cy + chh), (42, 40, 38), -1)
@@ -160,13 +174,22 @@ def render_skills(img, data, fonts, hits):
         up = "" if e["dificultad"] == ent.TIERS[-1] else f" · {e['racha']}/{e['need']} para subir"
         _put(img, _fit(f"{ent.TIER_TXT[e['dificultad']]}{up} · {e['n']} ses." + (f" · récord {b['puntuacion']}" if b else ""),
                        cw - (sx - cx) - 14, 14, fonts), sx + 6, cy + 29, 14, (210, 210, 210), fonts)
+        sn = e.get("siguiente_nivel") or {}
+        if sn.get("siguiente"):              # 1.3.47: indicador del siguiente nivel (candado si está bloqueado)
+            off = 18 if sn.get("bloqueado") else 0
+            if sn.get("bloqueado"):
+                draw_lock(img, cx + 10, cy + chh - 24, 11)
+            _put(img, _fit(sn["texto"], cw - 20 - off, 13, fonts), cx + 10 + off, cy + chh - 22, 13,
+                 (130, 130, 255) if sn.get("bloqueado") else (120, 220, 120), fonts)
+        if not e.get("abierto", True):
+            draw_lock(img, cx + cw - 24, cy + 7, 12)
         _put(img, "puntuación", cx + 10, cy + 52, 14, (80, 200, 80), fonts)
         sparkline(img, e["scores"], cx + 10, cy + 72, cw - 20, 34, (80, 200, 80))
         tt = e["tiempos"]
         _put(img, _fit("tiempo (s) completados" + (f": último {tt[-1]:.0f} · mejor {min(tt):.0f}" if tt else ": —"), cw - 20, 14, fonts),
              cx + 10, cy + 110, 14, (200, 180, 80), fonts)
         if tt:
-            sparkline(img, [-v for v in tt], cx + 10, cy + 130, cw - 20, 14, (200, 180, 80), vmax=-min(tt) + 1, vmin=-max(tt) - 1, dots=False)
+            sparkline(img, [-v for v in tt], cx + 10, cy + 130, cw - 20, 10, (200, 180, 80), vmax=-min(tt) + 1, vmin=-max(tt) - 1, dots=False)
     ny = y + ((len(data["drills"]) + cols - 1) // cols) * (chh + gap)
     # procedimientos (progreso.csv) + medallas
     if ny + 60 < h:
@@ -184,36 +207,58 @@ def render_skills(img, data, fonts, hits):
         _put(img, _fit(f"{name}: {desc}", 380, 14, fonts), px + 18, py + 1, 14, (230, 230, 230) if got else (140, 140, 140), fonts)
 
 
-def render_instructor(img, rows, fonts, hits, sel=None):
-    """Pantalla «Instructor» (pestaña 3): tabla comparativa de todos los alumnos del CSV local."""
+def render_instructor(img, rows, fonts, hits, sel=None, msg=None):
+    """Pantalla «Instructor» (pestaña 3): tabla comparativa de TODOS los alumnos de los CSV locales (con ventana
+    desplazable alrededor del seleccionado), dificultad actual por drill (E/R/C), drills abiertos y botón Libre."""
     import cv2
     from .menu import _fit, _put
     h, w = img.shape[:2]
     y = 96
-    _put(img, "Comparativa de alumnos (media de las 5 últimas sesiones por drill; — = sin datos)", 24, y, 18, (240, 240, 240), fonts, True)
-    y += 30
+    _put(img, "Todos los alumnos · media de las 5 últimas sesiones por drill y dificultad actual (E estudiante · R residente · C cirujano; — = sin datos)",
+         24, y, 15, (240, 240, 240), fonts, True)
+    y += 28
     ids = ent.drill_ids(); labels = dict(ent.SKILLS)
-    xs = [24, 210, 330]
-    head = ["Alumno", "Rango", "Estr."] + [labels.get(d, d) for d in ids] + ["Proced.", "Ses.", "Última"]
-    colx = xs + [380 + 105 * i for i in range(len(ids))] + [380 + 105 * len(ids), 380 + 105 * len(ids) + 90, 380 + 105 * len(ids) + 150]
+    sp = 98
+    colx = [24, 190, 285] + [330 + sp * i for i in range(len(ids))]
+    ex = 330 + sp * len(ids)
+    colx += [ex, ex + 70, ex + 125, ex + 220, ex + 310]
+    head = ["Alumno", "Rango", "Estr."] + [labels.get(d, d) for d in ids] + ["Proced.", "Ses.", "Última", "Abiertos", "Libre"]
     for t, x in zip(head, colx):
         _put(img, t, x, y, 14, (180, 200, 255), fonts, True)
     y += 24
     if not rows:
         _put(img, "Sin alumnos con nombre en sessions/entrenamiento.csv ni progreso.csv.", 24, y, 16, (170, 170, 170), fonts)
         return
-    for i, r in enumerate(rows):
-        if y + 22 > h - 10:
-            _put(img, f"… y {len(rows) - i} alumno(s) más", 24, y, 14, (170, 170, 170), fonts); break
+    rh = 24
+    room = max(1, (h - 44 - y - (40 if msg else 0)) // rh)
+    first = 0
+    if sel is not None and len(rows) > room:
+        first = min(max(0, sel - room // 2), len(rows) - room)
+    for i in range(first, min(len(rows), first + room)):
+        r = rows[i]
         on = sel is not None and i == sel
         if on or i % 2 == 0:
             cv2.rectangle(img, (18, y - 2), (w - 18, y + 20), (60, 52, 40) if on else (38, 36, 34), -1)
-        vals = [_fit(r["alumno"], 180, 14, fonts), ent.TIER_TXT.get(r["rango"], ""), str(r["estrellas"])]
-        vals += ["—" if r["drills"].get(d) is None else f"{r['drills'][d]:.0f}" for d in ids]
-        vals += ["—" if r["proc_media"] is None else f"{r['proc_media']:.0f}", f"{r['n_drills']}+{r['n_proc']}", r["ultima"]]
+        if on:
+            cv2.rectangle(img, (18, y - 2), (w - 18, y + 20), (0, 200, 255), 1)
+        vals = [_fit(r["alumno"], 160, 14, fonts), ent.TIER_TXT.get(r["rango"], ""), str(r["estrellas"])]
+        for d in ids:
+            sc = r["drills"].get(d); t = (r.get("tiers") or {}).get(d, "")
+            vals.append("—" if sc is None else f"{sc:.0f}  {t[:1].upper()}")
+        vals += ["—" if r["proc_media"] is None else f"{r['proc_media']:.0f}", f"{r['n_drills']}+{r['n_proc']}", r["ultima"],
+                 f"{r.get('abiertos', 0)}/{r.get('drills_total', len(ids))}"]
         for t, x in zip(vals, colx):
             _put(img, t, x, y, 14, (225, 225, 225), fonts)
-        hits.append((18, y - 2, w - 18, y + 20, "alumno", r["alumno"]))
-        y += 24
-    _put(img, "Clic en un alumno = ver sus habilidades (pestaña 2). Datos locales de este equipo; sin cuentas.", 24, h - 26, 14,
-         (150, 150, 150), fonts)
+        bx = colx[-1]
+        cv2.rectangle(img, (bx, y), (bx + 56, y + 19), (60, 150, 60) if r.get("libre") else (60, 60, 60), -1 if r.get("libre") else 1)
+        _put(img, "SÍ" if r.get("libre") else "no", bx + 18, y + 1, 14, (255, 255, 255) if r.get("libre") else (150, 150, 150), fonts, bool(r.get("libre")))
+        hits.append((bx, y, bx + 56, y + 19, "libre", r["alumno"]))
+        hits.append((18, y - 2, bx - 6, y + 20, "alumno", r["alumno"]))
+        y += rh
+    if len(rows) > room:
+        _put(img, f"alumnos {first + 1}-{min(len(rows), first + room)} de {len(rows)} (↑/↓ para desplazarte)", w - 360, 70, 13, (170, 170, 170), fonts)
+    if msg:
+        cv2.rectangle(img, (16, h - 74), (w - 16, h - 42), (40, 70, 40), -1)
+        _put(img, _fit(msg, w - 56, 16, fonts), 28, h - 68, 16, (230, 255, 230), fonts, True)
+    _put(img, "Libre = todos los drills abiertos y dificultad sin tope (el instructor decide; sin cuentas: datos locales de este equipo). "
+              "Clic en el alumno = habilidades.", 24, h - 26, 13, (150, 150, 150), fonts)
