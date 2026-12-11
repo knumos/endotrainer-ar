@@ -71,6 +71,13 @@ tracking:
   jaw_max_area_frac: 0.05 # blob > 5 % de la imagen = no es una cinta (se ignora); 0 = sin limite
   jaw_max_jump_frac: 0.25 # se prefiere el blob a menos de 0,25 x altura de la posicion previa (no salta a otro objeto del color)
   jaw_merge_ratio: 1.25   # 1 blob >= 1,25 x area de UNA cinta abierta = cintas juntas = CERRADA
+  # 1.3.48: la 2a cinta puede estar mas lejos de lo que fija max_jaw_distance si la pinza esta cerca de la camara (la cinta crece):
+  # separacion maxima = max(limite fijo, second_far_size_mult x raiz del area de UNA cinta), con tope second_far_cap_mult x el limite fijo
+  # jaw_second_far_size_mult: 7.0   # 0 = solo el limite fijo (1.3.47)
+  # jaw_second_far_cap_mult: 3.0
+  # jaw_second_far_area_min: 0.4    # mas alla del limite fijo, la 2a cinta debe medir 0,4-2,5 x una cinta (si no, es ruido)
+  # jaw_second_far_area_max: 2.5
+  # jaw_second_ref_base: true       # el minimo de la 2a cinta (0,25) se mide contra UNA cinta (min(principal, ref)); false = 1.3.47
   jaw_hold_s: 0.4         # si falta una cinta (y no es cierre) se mantiene estado y apertura hasta 0,4 s; luego como 1.3.23
   # PROTOTIPO (rama phys/deteccion-mordazas, APROXIMADO): false = 1.3.24 identico. true (o dict con lost_hold_s,
   # approach_s, approach_frac, approach_open_frac, strong_merge_ratio, unknown_without_ref): una cinta perdida no cierra
@@ -102,6 +109,31 @@ oclusion_pinza:          # 3D (rama feat/oclusion-pinza, APROXIMADO): la pinza R
   # mordaza_abierta_mm: 6 · mordaza_cerrada_mm: 3.5 · punta_extra_mm: 5 · sin_eje_mm: 25 · banda_mm: 2 · max_dentro_mm: 25
 aruco:                  # 3D, hoja del suelo (IDs 0-3)
   min_markers: 3        # 1.3.22: con menos marcadores vistos se conserva la ultima pose buena (2 = como 1.3.21)
+  # 1.3.48: con EXACTAMENTE 2 marcadores visibles (las manos tapan los otros) la pose ya no se congela: se refina desde la
+  # pose anterior y solo se acepta si pasa tres guardas por frame; si no pasa, se retiene como antes. Con 1 marcador, o sin
+  # pose previa, se retiene siempre.
+  # dos_marcadores: refinar        # "retener" = congelar como en 1.3.47
+  # dos_max_reproj_px: 4           # error de reproyeccion maximo de los 8 puntos
+  # dos_max_giro_deg: 4            # giro maximo por frame respecto a la pose anterior
+  # dos_max_traslacion_mm: 15      # traslacion maxima por frame
+  # dos_suavizado: 0.7             # 0-1; mayor = mas estable y mas lento
+render:                 # 1.3.48
+  pinza_virtual_ar: false   # false (defecto): en AR NO se dibuja la pinza virtual (la punta rastreada sigue siendo el punto de
+                            # interaccion: agarre, contacto, corte; y la pinza REAL sigue ocluyendo el tejido). true = como 1.3.47
+  # pinza_sombra_ar: false  # true: con la pinza invisible se conserva solo su sombra sobre el tejido
+# 1.3.48: calibracion guiada de pinzas, una mano a la vez (teclas c, 1, 2, a, 3, 4; z cancela). Todo opcional.
+calibracion_mordazas:
+  hold_s: 1.5               # segundos con la lectura estable para capturar solo (cuenta atras en pantalla)
+  auto: true                # false = sin captura automatica: se captura con c
+  archivo: calibracion_pinzas.json   # umbrales por mano + alineacion; se guarda al terminar y se carga al abrir ("" = no guardar).
+                            # grasp.por_mano de este config.yaml manda sobre los umbrales del archivo
+  # tolerancia_cerrada: 0.03 · tolerancia_abierta: 0.04      # dispersion maxima de la apertura durante la cuenta atras
+  alineacion:
+    activar: true           # false = la secuencia solo calibra mordazas (sin los 4 toques)
+    aplicar: true           # false = se guarda/calcula pero no se aplica a la punta de interaccion
+    # tolerancia_mm: 3      # quietud de la punta (en el plano de la hoja) durante la cuenta atras
+    # max_lejos_mm: 60      # mas lejos que esto del marcador pedido no se captura
+    # por_mano:             # opcional (normalmente lo escribe el archivo): izquierda: {medido_mm: [x, y], real_mm: [x, y], escala: 1.0, giro_deg: 0}
 mouse:
   hand: izquierda       # arrastrar con el raton simula esta punta
   # 3D: con camara + pinzas fisicas SIEMPRE arranca apagado (u lo enciende; en el HUD aparece AVISO: el RATON controla la pinza...). enabled solo cuenta con --test o sin tracking.

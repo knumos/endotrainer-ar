@@ -26,7 +26,7 @@ def jaws(gap=60, w=12, cx=640, cy=380, sh=40):
 
 
 def make(robust=False, **kw):
-    tr = ColorMarkerTracker({"derecha": dict(DEFAULT_MARKERS["derecha"])}, smoothing=0.0, **tracker_kwargs({"jaw_robust": robust, **kw}))
+    tr = ColorMarkerTracker({"derecha": dict(DEFAULT_MARKERS["derecha"])}, smoothing=0.0, **tracker_kwargs({"jaw_robust": robust, "jaw_second_far_size_mult": 0.0, **kw}))   # 1.3.48: limite fijo (el escalado es nuevo)
     return tr, GraspMonitor(G)
 
 

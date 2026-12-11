@@ -136,8 +136,8 @@ class TestCodigo(unittest.TestCase):
 
     def test_version(self):
         import endotrainer, json
-        self.assertEqual(endotrainer.__version__, "1.3.47")
-        self.assertEqual(json.load(open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8"))["version"], "1.3.47")
+        self.assertEqual(endotrainer.__version__, "1.3.48")
+        self.assertEqual(json.load(open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8"))["version"], "1.3.48")
 
 
 @unittest.skipUnless(HAVE_SIM, "requiere taichi + moderngl")
@@ -205,16 +205,18 @@ class TestSim(unittest.TestCase):
     def test_item6_jaw_calibration_step_toma_el_lock(self):
         from endotrainer.sim3d import app3d
         sim = self._sim()
-        self.assertEqual(sim.jaw_calibration_step(), "1/2"); self.assertEqual(sim.jaw_cal, "closed")
+        from endotrainer.tracking.color_marker import DEFAULT_MARKERS
+        sim.setup_tracking({k: dict(v) for k, v in DEFAULT_MARKERS.items()}, {}, None)
+        self.assertEqual(sim.jaw_calibration_step(), "1/4"); self.assertEqual(sim.jaw_cal, "open")   # 1.3.48: guiada por mano
         self.assertTrue(sim.vision_lock.acquire(blocking=False)); sim.vision_lock.release()
         done, th = self._ocupar(sim)
         with mock.patch.object(app3d, "VISION_LOCK_TIMEOUT_S", 0.02), mock.patch("builtins.print"):
             msg = sim.jaw_calibration_step()
-        self.assertIn("vuelve a presionar C", msg); self.assertEqual(sim.jaw_cal, "closed")   # el paso no avanzo
+        self.assertIn("vuelve a presionar C", msg); self.assertEqual(sim.jaw_cal, "open")   # el paso no avanzo
         self.assertEqual(sim.lock_skips.get("tecla c"), 1)
         done.set(); th.join(2)
-        sim._openings = {"izquierda": 0.2}
-        self.assertEqual(sim.jaw_calibration_step(), "2/2")
+        self.assertIn("No veo", sim.jaw_calibration_step())        # c en pleno flujo = capturar ya; sin lectura valida no avanza
+        self.assertEqual(sim.jaw_cal, "open")
 
     def test_item10_fallo_de_save_report_no_impide_el_reinicio(self):
         from endotrainer.sim3d import app3d

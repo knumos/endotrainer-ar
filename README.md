@@ -4,7 +4,7 @@ Prototipo de realidad aumentada para entrenar cirugía laparoscópica y de míni
 
 An augmented-reality prototype for practicing laparoscopic and minimally invasive surgery in a box trainer, using real instruments and a USB camera.
 
-**Versión actual / Current version: 1.3.47.** Repositorio: [knumos/endotrainer-ar](https://github.com/knumos/endotrainer-ar).
+**Versión actual / Current version: 1.3.48.** Repositorio: [knumos/endotrainer-ar](https://github.com/knumos/endotrainer-ar).
 
 ---
 
@@ -131,6 +131,14 @@ La anatomía y las métricas son aproximadas. No se recogen datos de pacientes: 
 
 La carpeta [`web/`](web/) es un **simulador web anterior, congelado**. Ya no se actualiza a la par del motor 3D de escritorio.
 
+### Novedades de la 1.3.48
+
+- **Sin pinza virtual en AR:** la pinza virtual ya no se dibuja sobre la imagen (nunca coincidía con la real). Las puntas rastreadas y ABIERTA/CERRADA siguen siendo puntos de interacción invisibles y la pinza real sigue tapando el tejido. `render.pinza_virtual_ar: true` vuelve a 1.3.47; el laparoscopio virtual (`v`) sigue dibujando el instrumento.
+- **Calibración guiada, una pinza a la vez** (`C`): por mano, abierta → cerrada → 4 toques de alineación sobre los marcadores de la hoja, con cartel grande, **captura automática** a los ~1,5 s estables (cuenta atrás), comprobación de color en vivo y error residual en mm. `1`/`2` = solo una mano, `a` = solo alineación, `Z` = cancelar. Se guarda en `calibracion_pinzas.json` y se carga sola.
+- **Hoja ArUco con 2 marcadores:** la pose ya no se congela; se refina con guardas (`aruco.dos_marcadores`).
+- **Segunda cinta de la mordaza:** el límite de separación escala con el tamaño de la cinta (`tracking.jaw_second_far_size_mult`).
+- Guía con capturas: [guía](docs/GUIA_PRIMER_USO.md), [FEATURES.md](FEATURES.md). Las teclas R–V no cambian.
+
 ### Novedades de la 1.3.47
 
 - **Bloqueo obligatorio** de los drills (un drill abre con ≥ 2★ en el anterior; una dificultad forzada no supera la ganada). `entrenamiento.progresion.bloqueo_obligatorio: false` vuelve a solo recomendar. Los procedimientos no se bloquean.
@@ -143,7 +151,7 @@ La carpeta [`web/`](web/) es un **simulador web anterior, congelado**. Ya no se 
 
 ### Versionado
 
-La versión actual del código es **1.3.47** (`endotrainer.__version__`). El historial local tiene cientos de commits acumulados (el detalle de cada entrega está en el historial de git). La idea de este repositorio es mantener esa evolución ordenada, con etiquetas de versión al publicar.
+La versión actual del código es **1.3.48** (`endotrainer.__version__`). El historial local tiene cientos de commits acumulados (el detalle de cada entrega está en el historial de git). La idea de este repositorio es mantener esa evolución ordenada, con etiquetas de versión al publicar.
 
 ### Autor
 
@@ -278,6 +286,14 @@ Anatomy and scores are approximate. The project does not collect patient data: p
 
 The [`web/`](web/) folder is a **frozen earlier web simulator**. It is no longer kept in step with the desktop 3D engine.
 
+### What's new in 1.3.48
+
+- **No virtual forceps in AR:** the virtual instrument is no longer drawn over the camera image (it never lined up with the real one). Tracked tips and OPEN/CLOSED stay as invisible interaction points and the real forceps still occlude the tissue. `render.pinza_virtual_ar: true` restores 1.3.47; the virtual laparoscope (`v`) still draws the instrument.
+- **Guided one-forceps-at-a-time calibration** (`C`): per hand, open → closed → 4 alignment touches on the sheet markers, with a large on-screen prompt, **auto-capture** after ~1.5 s of stability (countdown), a live colour check and the residual error in mm. `1`/`2` = one hand only, `a` = alignment only, `Z` = cancel. Saved to `calibracion_pinzas.json` and loaded automatically.
+- **ArUco sheet with 2 markers:** the pose no longer freezes; it is refined with guards (`aruco.dos_marcadores`).
+- **Second jaw tape:** the pairing distance limit scales with tape size (`tracking.jaw_second_far_size_mult`).
+- Guide with screenshots: [guide, Spanish](docs/GUIA_PRIMER_USO.md), [FEATURES.md](FEATURES.md). The R–V keys do not change.
+
 ### What's new in 1.3.47
 
 - **Mandatory lock** on the drills (a drill opens with ≥ 2★ in the previous one; a forced difficulty cannot exceed the one earned). `entrenamiento.progresion.bloqueo_obligatorio: false` goes back to recommending only. Procedures are never locked.
@@ -290,7 +306,7 @@ The [`web/`](web/) folder is a **frozen earlier web simulator**. It is no longer
 
 ### Versioning
 
-The current code version is **1.3.47** (`endotrainer.__version__`). Local history contains hundreds of commits; the detail of each release lives in git history. This repository is meant to keep that evolution organized, with version tags when it is published.
+The current code version is **1.3.48** (`endotrainer.__version__`). Local history contains hundreds of commits; the detail of each release lives in git history. This repository is meant to keep that evolution organized, with version tags when it is published.
 
 ### Author
 

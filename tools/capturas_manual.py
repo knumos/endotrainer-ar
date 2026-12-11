@@ -128,9 +128,51 @@ def drills(out, tmp, sd):
     rep, fondo = resumenes[IDS[1]]
     # Historial vacío (primer registro): el guion automático completa el drill en ~2 s de tiempo simulado, así que no se
     # compara con ningún récord de ejemplo. Es la tarjeta real; solo los números son los del guion, no de una persona.
-    summ = ent.summarize(rep, [], alumno="AR", version="1.3.47")
+    summ = ent.summarize(rep, [], alumno="AR", version="1.3.48")
     from endotrainer.sim3d.entrenamiento_ui import render_drill_card
     guarda(out, "tarjeta_final.png", render_drill_card(fondo, summ))
+
+
+def calibracion(out):
+    """1.3.48: carteles REALES de la calibracion guiada (mismo HUD.draw del simulador sobre un fotograma sintético de la caja)."""
+    from endotrainer.sim3d import app3d
+    from endotrainer.tracking.color_marker import DEFAULT_MARKERS
+    sim = app3d.Sim3D(960, 540, "baja", "cpu", verbose=False, procedure="hemicolectomia_izq")
+    try:
+        sim.setup_tracking({k: dict(v) for k, v in DEFAULT_MARKERS.items()}, {}, None)
+        sim.pose_ar = True; sim.mouse["enabled"] = False
+        R, t = sim.scope.pose()
+        info = lambda o, nb, mp=0.8, tw=None: {"opening": o, "blobs": nb, "mode": None, "mask_pct": mp, "tip_world": tw, "pose_ok": True}
+
+        def shot(name, now):
+            raw = app3d.synthetic_box_frame(sim, R, t, 960, 540)
+            tr, gr = sim.tracker, sim.grasp
+            sim.tracker = None                                     # solo se dibuja el estado ya preparado del calibrador
+            try:
+                img = sim.frame(raw, now)
+            finally:
+                sim.tracker = tr
+            guarda(out, name, img)
+        sim.jaw_calibration_step()
+        jc = sim.jcal; T0 = 0.0
+        for i in range(14):                                        # ~0,6 s de cuenta atras (de 1,5 s) con la mano IZQ abierta
+            jc.feed(T0 + i / 22, {"izquierda": info(0.30, 2)})
+        shot("calibracion_abierta.png", 1.0)
+        jc.feed(T0 + 2.0, {"izquierda": info(0.30, 1, mp=11.0)})     # color que marca de más: el cartel dice por qué no captura
+        shot("calibracion_color.png", 1.1)
+        for i in range(40):
+            jc.feed(T0 + 3 + i / 22, {"izquierda": info(0.30, 2)})
+        for i in range(40):
+            jc.feed(T0 + 5 + i / 22, {"izquierda": info(0.0, 1)})
+        jc.targets = [(0, (0.0, 0.17), "arriba-izquierda"), (1, (0.25, 0.17), "arriba-derecha"),
+                      (2, (0.25, 0.0), "abajo-derecha"), (3, (0.0, 0.0), "abajo-izquierda")]
+        jc.steps = [("izquierda", "open"), ("izquierda", "closed")] + [("izquierda", f"touch{j}") for j in range(4)]
+        jc.i = 2; jc._reset_hold()
+        for i in range(14):
+            jc.feed(T0 + 8 + i / 22, {"izquierda": info(0.0, 1, tw=(0.004, 0.172))})
+        shot("calibracion_alineacion.png", 1.2)
+    finally:
+        sim.renderer.release()
 
 
 def main(argv=None):
@@ -144,6 +186,7 @@ def main(argv=None):
         sd = os.path.join(tmp, "sessions"); os.makedirs(sd)
         print("datos de ejemplo:", datos_ejemplo(sd), "sesiones de drills")
         paneles(a.out, sd)
+        calibracion(a.out)
         # tarjeta final con el historial de ejemplo ANTES de los desbloqueos de la captura de instructor
         if not a.sin_drills:
             drills(a.out, tmp, sd)

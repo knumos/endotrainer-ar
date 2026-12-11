@@ -91,20 +91,15 @@ class JawCalibration(unittest.TestCase):
             self.assertTrue(sim.depth_cfg["enabled"])                      # profundidad ON por defecto
             sim.setup_tracking({k: dict(v) for k, v in DEFAULT_MARKERS.items()}, {}, None)
             self.assertFalse(sim.jaw_calibrated())
-            self.assertEqual(sim.jaw_calibration_step(), "1/2")
-            sim._openings = {"derecha": 0.01, "izquierda": 0.3}
+            self.assertEqual(sim.jaw_calibration_step(), "1/4")               # 1.3.48: guiada, IZQ (abierta, cerrada) y DER
+            self.assertEqual(sim.jaw_cal, "open")
             L = " ".join(sim.jaw_cal_lines())
-            self.assertIn("(1/2)", L); self.assertIn("CIERRA", L); self.assertIn("cancelar", L); self.assertIn("DER", L)
-            self.assertEqual(sim.jaw_calibration_step(), "2/2")
-            self.assertIn("ABRE", " ".join(sim.jaw_cal_lines())); self.assertIn("(2/2)", " ".join(sim.jaw_cal_lines()))
-            sim._openings = {"derecha": 0.2, "izquierda": 0.02}
-            msg = sim.jaw_calibration_step()
-            self.assertIn("derecha", sim.grasp.thr); self.assertIn("INVERTIDA", msg); self.assertIn("cara VISIBLE", msg)
-            self.assertIn("DER OK", msg); self.assertIsNone(sim.jaw_cal); self.assertTrue(sim.jaw_calibrated())
-            self.assertEqual(sim.jaw_cal_result["invertidas"], ["izquierda"])
-            sim.jaw_calibration_step(); self.assertIn("CANCELADA", sim.jaw_calibration_cancel()); self.assertIsNone(sim.jaw_cal)
-            sim.jaw_calibration_step(); sim._openings = {"derecha": None, "izquierda": None}
-            self.assertIn("No veo", sim.jaw_calibration_step()); self.assertEqual(sim.jaw_cal, "closed")
+            self.assertIn("CALIBRAR MORDAZAS", L); self.assertIn("IZQUIERDA", L); self.assertIn("ABRE", L)
+            self.assertIn("IZQUIERDA", " ".join(map(str, sim.jaw_cal_big())))
+            self.assertIn("CANCELADA", sim.jaw_calibration_cancel()); self.assertIsNone(sim.jaw_cal)
+            self.assertEqual(sim.jaw_calibration_step("derecha"), "1/2")      # recalibrar UNA mano
+            self.assertIn("DERECHA", " ".join(map(str, sim.jaw_cal_big())))
+            sim.jaw_calibration_cancel()
         finally:
             sim.renderer.release()
 
@@ -187,6 +182,7 @@ class RenderOcclusion(unittest.TestCase):
         sim = self.sim
         sim.setup_tracking({k: dict(v) for k, v in DEFAULT_MARKERS.items()}, {}, None)
         R, t = sim.scope.pose()
+        sim.pose = lambda raw: (setattr(sim, "pose_ar", True) or (R, np.ravel(t)))   # 1.3.48: el oclusor solo actua en AR
         try:
             for i in range(3):
                 raw = self.app3d.synthetic_box_frame(sim, R, t, 320, 180)
@@ -198,7 +194,7 @@ class RenderOcclusion(unittest.TestCase):
             self.assertTrue(rep["activado"]); self.assertGreater(rep["por_mano"].get("derecha", 0), 0)
             self.assertFalse(sim.toggle_occlusion()); self.assertTrue(sim.toggle_occlusion())
         finally:
-            sim.tracker = None; sim.grasp = None
+            sim.tracker = None; sim.grasp = None; del sim.pose
 
 
 if __name__ == "__main__":

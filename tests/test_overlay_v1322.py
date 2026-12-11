@@ -180,7 +180,8 @@ class PoseGuard(unittest.TestCase):
         self.assertEqual(shared.data()["sim3d_gpu"]["aruco"]["min_markers"], 3)
 
     def test_two_markers_keep_previous_pose(self):
-        r = self.reg(); self.assertTrue(r.update(self.frame())); self.assertEqual(r.n_seen, 4)
+        # 1.3.48: el seguimiento con 2 marcadores es nuevo por defecto; aruco.dos_marcadores: retener = congelar como 1.3.47
+        r = self.reg(dos_marcadores="retener"); self.assertTrue(r.update(self.frame())); self.assertEqual(r.n_seen, 4)
         R1, t1 = r.pose()
         moved = self.frame(shift=(0.004, -0.003), rot_deg=6.0, hide=(0, 1))
         self.assertTrue(r.update(moved)); self.assertEqual(r.n_seen, 2); self.assertTrue(r.held)
@@ -217,7 +218,8 @@ class PoseGuard(unittest.TestCase):
 
     def test_hud_label_reports_partial(self):
         sim = app3d.Sim3D.__new__(app3d.Sim3D)
-        sim.reg = self.reg(); sim.mode = "auto"; sim._mode_prev = "auto"; sim.pose_frames = {"ar": 0, "virtual": 0, "sin_hoja": 0}
+        sim.reg = self.reg(dos_marcadores="retener"); sim.mode = "auto"; sim._mode_prev = "auto"
+        sim.pose_frames = {"ar": 0, "virtual": 0, "sin_hoja": 0}
         sim.scope = VirtualScope(self.c)
         sim.pose(self.frame()); self.assertIn("4/4", sim.last_pose_src); self.assertNotIn("retenida", sim.last_pose_src)
         sim.pose(self.frame(hide=(0, 1)))

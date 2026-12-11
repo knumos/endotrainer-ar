@@ -40,6 +40,15 @@
 - Colon: anastomosis termino-terminal de colon. Nudo de cirujano en todas las anastomosis.
 
 
+## 1.3.48 (sobre 1.3.47)
+Sin pinza virtual en AR y calibración guiada por mano. Las teclas R–V no cambian. Capturas en `docs/manual/calibracion_*.png`.
+- **Sin pinza virtual en AR** (`render.pinza_virtual_ar`, por defecto `false`): la pinza/punta virtual no se dibuja sobre la cámara (ni su sombra ni su oclusión ambiental); la punta rastreada y ABIERTA/CERRADA siguen siendo los puntos de interacción invisibles y la pinza real sigue ocluyendo el tejido. En el laparoscopio virtual (`v`) o sin hoja se dibuja como siempre (y sin oclusor de cámara). `true` = 1.3.47; `render.pinza_sombra_ar` conserva la sombra.
+- **Calibración guiada, una mano a la vez** (tecla `c`; `z` cancela; `1`/`2` = una mano): por mano pinza ABIERTA → CERRADA → 4 toques de alineación, con cartel grande, **captura automática** tras ~1,5 s estable con cuenta atrás, comprobación de color en vivo (% de imagen y nº de cintas) y repetición automática de una mano que sale invertida o con error > 15 mm. Mismos umbrales por mano (`grasp.por_mano`), ahora también guardados/cargados en `calibracion_pinzas.json`. Clave `calibracion_mordazas` (`hold_s`, `auto`, `archivo`, `alineacion`). Lógica en `endotrainer/tracking/jaw_calib.py`.
+- **Alineación punta-hoja** por mano: toca con la punta cerrada los centros de los marcadores 0-1-2-3 (puntos 3D conocidos, z = 0); desplazamiento + escala/giro solo si es robusto (escala 0,90-1,10, giro ≤ 6°, mejora ≥ 1 mm). Se aplica (x, y) a la punta de interacción de las pinzas reales; el error residual en mm sale en el cartel final, la consola y `tracking.calibracion_pinzas` del informe. `a` / `3` / `4` repiten solo la alineación.
+- **Hoja con 2 marcadores:** pose refinada desde la anterior con guardas (`aruco.dos_marcadores`, `dos_max_reproj_px`, `dos_max_giro_deg`, `dos_max_traslacion_mm`, `dos_suavizado`); `retener` = congelar como 1.3.47. Informe: `frames_pose_refinada_2_marcadores`, `refinados_rechazados`.
+- **Segunda mordaza:** límite de separación escalado con el tamaño de la cinta (`tracking.jaw_second_far_*`) y mínimo de la 2.ª cinta medido contra UNA cinta (`jaw_second_ref_base`). Informe: `frames_pareja_separacion_escalada`.
+- El 2D (`main.py`, teclas `j`/`k`) conserva su calibración de 2 pasos; la guiada es del 3D.
+
 ## 1.3.47 (sobre 1.3.46)
 Ajustes del calentamiento tras las respuestas de Oswaldo. Las teclas R–V no cambian. Capturas reales en `docs/manual/` (se regeneran con `python tools/capturas_manual.py`; los paneles usan alumnos ficticios de ejemplo).
 - **Bloqueo obligatorio de drills** (`entrenamiento.progresion.bloqueo_obligatorio`, por defecto `true`):

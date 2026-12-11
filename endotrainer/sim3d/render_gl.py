@@ -807,7 +807,9 @@ class LapRenderer:
                 extra_ = list(t.extra_meshes()) if hasattr(t, "extra_meshes") else []
                 tools_ = list(self._tool_meshes_fast(tools) if cache_ else self._tool_meshes(tools))
             with tm.pase("sombra_mapa"):
-                self._pase_sombra(F_, tools_, extra_)
+                # 1.3.48: una pinza invisible (AR sin pinza virtual) tampoco proyecta sombra, salvo tool["sombra"] (3 mallas por herramienta)
+                sh_ = [m for i, m in enumerate(tools_) if i // 3 >= len(tools) or not tools[i // 3].get("novis") or tools[i // 3].get("sombra")]
+                self._pase_sombra(F_, sh_, extra_)
             pre = (x_, F_, tools_, extra_)
         near, far = 0.005, 2.0
         P = gl_projection(K, self.w, self.h, near, far)
@@ -819,6 +821,9 @@ class LapRenderer:
             with tm.pase("oclusion"):
                 occ_on = self._occ_pass(tools, mvp, eye)
         hidden = {i for i, tl in enumerate(tools) if tl.get("occ")} if occ_on else set()
+        hidden |= {i for i, tl in enumerate(tools) if tl.get("novis")}      # 1.3.48: AR sin pinza virtual (punta/mordaza invisibles; solo interaccion)
+        # 1.3.48: sombra proyectada y oclusion ambiental de una pinza invisible (AR sin pinza virtual): tampoco se calculan
+        tools_fx = [tl for tl in tools if not tl.get("novis") or tl.get("sombra")]
         self.occ_last = {"oclusores": sum(1 for tl in tools if tl.get("occ")) if occ_on else 0, "ocultas": len(hidden)}
         self.fbo.use(); ctx.viewport = (0, 0, self.w, self.h)
         with tm.pase("bg"):
@@ -837,7 +842,7 @@ class LapRenderer:
         with tm.cpu("cpu_sombra"):             # incluye el heightmap del tejido si nadie lo calculo antes en el frame
             if self._sombra_on:                # sombra sobre estructuras estaticas y tejido; nunca sobre instrumentos
                 from .sombra import project_tools
-                n_, A_, B_, P_ = self.sombra_last = project_tools(tools, t, self.sombra)
+                n_, A_, B_, P_ = self.sombra_last = project_tools(tools_fx, t, self.sombra)
                 _u(pm, "nsh", int(n_)); _u(pm, "shA", A_); _u(pm, "shB", B_); _u(pm, "shP", P_)
                 _u(pm, "shI", float(self.sombra["intensidad"])); _u(pm, "shV", float(self.sombra["vastago_intensidad"]))
         if self.sangrado is not None:          # charco tambien sobre estructuras (huecos de diseccion); mancha solo tejido
@@ -846,7 +851,7 @@ class LapRenderer:
         if self.ao is not None:                # F3a: volumen (unidad 6) + capsulas de los instrumentos de este frame
             with tm.cpu("cpu_ao"):
                 from .ao_vol import capsulas_instr, AO as _AO
-                nc, cA, cB, cR = capsulas_instr(tools)
+                nc, cA, cB, cR = capsulas_instr(tools_fx)
                 _u(pm, "ao_on", 1.0); _u(pm, "ao_vol", 0.0); _u(pm, "ao_I", float(_AO["intensidad"])); _u(pm, "ao_n", int(nc))
                 _u(pm, "aoA", cA); _u(pm, "aoB", cB); _u(pm, "aoR", cR)
                 if self.ao_tex is not None:

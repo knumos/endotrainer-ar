@@ -64,6 +64,16 @@ ROTATION_WARN_DEG = 45.0
 # 1.3.22: minimo de marcadores para ACTUALIZAR la pose (aruco.min_markers). Sesion real 1.3.21: faltaba el ID 0 y las
 # mordazas tapaban el ID 1; con 2 (o 1) marcadores la pose se recalculaba y bailaba. Con menos se conserva la ultima
 # pose buena (se sigue informando "n/4"). 2 = comportamiento de 1.3.21 con 2 marcadores; 1 = exactamente 1.3.21.
+# 1.3.48 (sesion real LOQ, 10 dic 2026: "2/4 - pose retenida (<3 marcadores)" en 1667 de 4167 frames: las manos tapan
+# marcadores y la pose quedaba CONGELADA mientras la hoja/camara se movian). Con 2 marcadores visibles (>= 2 y < min_markers)
+# la pose ya no se congela: se REFINA desde la pose anterior (solvePnP iterativo con suposicion inicial) y solo se acepta si
+# pasa tres guardas (reproyeccion, giro y traslacion maximos por frame); si no, se retiene como antes. Con 1 marcador, o
+# sin una pose vigente, se retiene siempre. Se suaviza mas que con 3-4 marcadores. aruco.dos_marcadores: "retener" = 1.3.47.
+DOS_MARCADORES = "refinar"
+DOS_MAX_REPROJ_PX = 4.0
+DOS_MAX_GIRO_DEG = 4.0
+DOS_MAX_TRASLACION_MM = 15.0
+DOS_SUAVIZADO = 0.7
 MIN_MARKERS = 3     # el eje x del campo (trocar izq. -> der.) debe verse de izquierda a derecha en la imagen
 
 
@@ -92,6 +102,13 @@ class ArucoRegistrar:
         self.max_reproj = float(a.get("max_reproj_px", MAX_REPROJ_PX))
         self.min_markers = max(1, min(4, int(a.get("min_markers", MIN_MARKERS))))
         self.held = False; self.held_frames = 0      # frames con 1..min_markers-1 marcadores (pose anterior conservada)
+        # 1.3.48: seguimiento con 2 marcadores (refinado desde la pose anterior + guardas)
+        self.dos_modo = str(a.get("dos_marcadores", DOS_MARCADORES)).lower()
+        self.dos_max_reproj = float(a.get("dos_max_reproj_px", DOS_MAX_REPROJ_PX))
+        self.dos_max_giro = float(a.get("dos_max_giro_deg", DOS_MAX_GIRO_DEG))
+        self.dos_max_tras = float(a.get("dos_max_traslacion_mm", DOS_MAX_TRASLACION_MM)) / 1000.0
+        self.dos_k = float(a.get("dos_suavizado", DOS_SUAVIZADO))
+        self.refined = False; self.refined_frames = 0; self.refine_rejected = 0; self.last_refine = None
         self.full_res = False       # True si el collar (marcadores de 3 mm) necesita la deteccion a resolucion completa
         self.detect_min_w = int(a.get("detect_half_from_px", DETECT_HALF_FROM_PX))
         W, H = cfg["field_m"]; self._centre = np.array([W / 2, H / 2, 0.0]); self.giro = hoja_giro_deg(cfg)
@@ -122,8 +139,10 @@ class ArucoRegistrar:
             for c, i in zip(corners, ids.ravel()):
                 if int(i) in self.obj:
                     O.append(self.obj[int(i)]); I.append(c.reshape(4, 2)); self.n_seen += 1
-            self.held = False
+            self.held = False; self.refined = False
             if O and self.n_seen < self.min_markers:
+                if self.n_seen >= 2 and self.dos_modo == "refinar" and self.ok() and self._refine_dos(O, I):
+                    return True
                 # pocos marcadores: no se recalcula la pose (2 marcadores casi alineados la giraban); se conserva la ultima
                 self.held_frames += 1
                 if self.ok():                    # solo una pose vigente (nunca se revive una pose caducada)
@@ -161,6 +180,26 @@ class ArucoRegistrar:
         if self.n_seen == 0:
             self.warning = None          # sin marcadores de la hoja no hay nada que avisar sobre su colocacion
         return self.ok()
+
+    def _refine_dos(self, O, I):
+        """Pose con 2 marcadores refinada desde la anterior. True si pasa las guardas (y se aplica); False = retener."""
+        Oc = np.concatenate(O).astype(np.float64); Ic = np.concatenate(I).astype(np.float64)
+        ok, r, t = cv2.solvePnP(Oc, Ic, self.K, self.dist, self.rvec.copy(), self.tvec.copy(), True, cv2.SOLVEPNP_ITERATIVE)
+        if not ok:
+            self.refine_rejected += 1; return False
+        pr, _ = cv2.projectPoints(Oc, r, t, self.K, self.dist)
+        rep = float(np.sqrt(((pr.reshape(-1, 2) - Ic) ** 2).sum(1).mean()))
+        Rp, _ = cv2.Rodrigues(self.rvec); Rn, _ = cv2.Rodrigues(r)
+        ang = math.degrees(math.acos(max(-1.0, min(1.0, (float(np.trace(Rp.T @ Rn)) - 1.0) / 2.0))))
+        dt = float(np.linalg.norm(np.ravel(t) - np.ravel(self.tvec)))
+        self.last_refine = {"reproj_px": rep, "giro_deg": ang, "traslacion_mm": dt * 1000.0}
+        if not (np.isfinite(rep) and rep <= self.dos_max_reproj and ang <= self.dos_max_giro and dt <= self.dos_max_tras):
+            self.refine_rejected += 1; return False
+        Rm = self.dos_k * Rp + (1 - self.dos_k) * Rn; U, _, Vt = np.linalg.svd(Rm)
+        self.rvec = cv2.Rodrigues(U @ Vt)[0]; self.tvec = self.dos_k * self.tvec + (1 - self.dos_k) * t
+        self.reproj = rep; self.lost = 0; self.refined = True; self.refined_frames += 1; self.held = False
+        self.rotation_deg = sheet_rotation_deg(self.rvec, self.tvec, self.K, self._centre, self.giro)
+        return True
 
     def ok(self):
         return self.rvec is not None and self.lost <= self.hold

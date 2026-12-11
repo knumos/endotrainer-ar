@@ -138,6 +138,11 @@ También puedes lanzar uno directamente, por ejemplo `run3d_windows.bat tamis` o
   | `s` | captura |
   | `n` / `b` | paso siguiente / anterior (`p` = alias de `n`) |
   | `d` | diagnóstico: colores + telemetría |
+  | `c` | **calibrar las pinzas, una mano a la vez** (1.3.48; con el flujo en marcha, `c` captura ya) |
+  | `1` / `2` | recalibrar **solo** la izquierda / la derecha (mordazas + alineación) |
+  | `a` | repetir solo la **alineación** de las dos manos; `3` / `4` = solo la izquierda / la derecha |
+  | `z` o Retroceso | cancelar la calibración (se conservan los valores anteriores) |
+  | `x` | pinza real delante del tejido (oclusión) on/off |
   | `h` | ayuda (atajos) |
   | `q` | salir |
 
@@ -155,8 +160,49 @@ También puedes lanzar uno directamente, por ejemplo `run3d_windows.bat tamis` o
 - **Al salir (`q`)** aparece el **RESUMEN** con la puntuación orientativa, la seguridad, el progreso y consejos. Cada intento se añade a **`sessions\progreso.csv`** (ahora con columna `alumno`; un CSV antiguo se actualiza solo), que se abre con Excel (separador «;»). En el menú, **P = Mi progreso** muestra tus sesiones recientes y la tendencia por procedimiento.
   La puntuación es **APROXIMADA y no está validada**; sirve para comparar tus propios intentos.
 
+### Calibrar las pinzas, una a una (1.3.48)
+Antes había que cerrar/abrir las dos pinzas a la vez y pulsar `C` dos veces. Ahora se calibra **una mano cada vez y se captura sola**: no hay que teclear con las manos ocupadas. Pulsa **`C`** una vez y sigue el cartel grande de abajo. Cada paso se captura cuando lo que pide se ve **estable ~1,5 s** (barra y cuenta atrás: «Mantenla quieta… 0,9 s»). Si te mueves o la pinza se pierde, la cuenta vuelve a empezar y el cartel dice por qué.
+
+Pasos para **cada mano** (primero la izquierda y luego la derecha; con las dos son 12 pasos):
+
+| Paso | Cartel | Qué hacer |
+|---|---|---|
+| 1 | «ABRE la pinza IZQUIERDA del todo» | Abierta, frente a la cámara, con **las dos cintas** a la vista, quieta |
+| 2 | «CIERRA la pinza IZQUIERDA por completo» | Cerrada del todo (las cintas se juntan), quieta |
+| 3-6 | «TOCA con la punta CERRADA el marcador 0 (arriba-izquierda)» → 1 (arriba-derecha) → 2 (abajo-derecha) → 3 (abajo-izquierda) | Con la pinza **cerrada**, apoya la punta en el **centro** de cada marcador ArUco de la hoja (IDs 0-1-2-3) y mantenla quieta |
+
+  ![Cartel de calibración, pinza abierta](manual/calibracion_abierta.png)
+
+- **Comprobación de color (en el mismo cartel):** «Color IZQ: 0,8 % de la imagen · 2 cinta(s) · OK». Si el color marca más del 5 % de la imagen (fondo o piel del mismo tono) o no ves las cintas, pone **REVISA**, no captura y dice qué corregir. Así compruebas el color antes de capturar.
+
+  ![Aviso de color en el cartel](manual/calibracion_color.png)
+
+- **Alineación (pasos 3-6):** compara dónde ve el sistema la punta con el punto real de la hoja (centros de los marcadores, que son puntos 3D conocidos). Calcula, **por mano**, un desplazamiento y, solo si es robusto, una pequeña escala y giro (≤ ±10 % y ≤ 6°). Se aplica a la **punta de interacción (invisible)**: agarre, contacto y corte caen donde de verdad está la punta. Al terminar la mano, la consola y el informe dan el **error residual en mm** (y el que había antes) y el mensaje final lo repite: «alineación OK: error 1,8 mm (antes 7,4)». Si el error queda por encima de 15 mm, esa mano repite los 4 toques. Necesita la hoja ArUco a la vista (≥ 2 marcadores).
+
+  ![Paso de alineación](manual/calibracion_alineacion.png)
+
+- **Una sola mano:** `1` = izquierda, `2` = derecha (mordazas + alineación); `a` = solo alineación de las dos; `3` / `4` = solo alineación izquierda / derecha. `Z` o Retroceso cancela y conserva lo anterior. Con el flujo en marcha, `C` captura ya la lectura actual si es válida.
+- **Se empieza por la pinza abierta** (no por la cerrada) porque así el tracker aprende primero el tamaño de UNA cinta y reconoce bien la fusión al cerrar. Si la cerrada sale casi igual que la abierta, no se captura («Casi igual que ABIERTA: cierra más»).
+- **Dónde se guarda:** al terminar, los umbrales por mano y la alineación se escriben en **`calibracion_pinzas.json`** (junto a `config.yaml`; no se sube a git) y se **cargan solos al abrir**. Los umbrales siguen imprimiéndose para `config.yaml` (`grasp.por_mano`), que **manda** sobre el archivo. `calibracion_mordazas.archivo: ""` desactiva el archivo. La alineación se puede apagar sin borrarla con `calibracion_mordazas.alineacion.aplicar: false`.
+- **Ajustes (`config.yaml`, ver `config.yaml.example`):**
+
+```yaml
+calibracion_mordazas:
+  hold_s: 1.5                  # segundos estables para capturar solo
+  auto: true                   # false = solo con la tecla c
+  archivo: calibracion_pinzas.json
+  alineacion: {activar: true, aplicar: true}   # activar: false = solo mordazas, sin los 4 toques
+```
+
+#### Sin pinza virtual en AR (1.3.48)
+En AR (hoja ArUco) ya **no se dibuja la pinza virtual** sobre la imagen: nunca coincidía con la real. Lo que se ve es tu pinza real; las puntas rastreadas y el estado ABIERTA/CERRADA siguen siendo los **puntos de interacción invisibles** (agarrar, tocar objetivos, cortar) y la pinza real sigue **tapando el tejido** donde está delante (oclusión, tecla `x`). En el laparoscopio virtual (`v`) o sin hoja a la vista sí se dibuja el instrumento virtual, porque no hay pinza real alineada. El cursor del ratón (`u`) sigue dibujando una pinza para depurar. `render.pinza_virtual_ar: true` devuelve el comportamiento de 1.3.47; `render.pinza_sombra_ar: true` conserva solo la sombra de la punta.
+
+#### Seguimiento de la hoja con 2 marcadores y jaw-pairing (1.3.48)
+- Si tapas marcadores y quedan **2 visibles**, la pose de la hoja **ya no se congela**: se refina desde la anterior y solo se acepta si pasa tres guardas por frame (reproyección ≤ 4 px, giro ≤ 4°, traslación ≤ 15 mm); si no, se retiene como antes. Con 1 marcador se retiene siempre. El HUD dice «pose seguida con 2 marcadores». En `config.yaml`: `aruco.dos_marcadores: refinar | retener` (y `dos_max_reproj_px`, `dos_max_giro_deg`, `dos_max_traslacion_mm`, `dos_suavizado`).
+- La **segunda cinta** de una mordaza se acepta a mayor distancia si la pinza está cerca de la cámara (la cinta crece): separación máxima = `max(límite fijo, 7 × √área de una cinta)` con tope 3× el límite fijo, y a esa distancia la 2.ª cinta debe medir 0,4-2,5 × una cinta. El mínimo de la 2.ª cinta (25 %) se mide contra UNA cinta, no contra un blob principal inflado. Claves: `tracking.jaw_second_far_size_mult` (0 = apagado), `jaw_second_far_cap_mult`, `jaw_second_far_area_min` / `_max`, `jaw_second_ref_base`. El informe cuenta `frames_pareja_separacion_escalada` y `frames_pose_refinada_2_marcadores`.
+
 ### Calentamiento antes de operar (1.3.46; bloqueo e instructor desde 1.3.47)
-Cinco ejercicios cortos, tipo FLS, con tus pinzas reales sobre la hoja ArUco. No hacen falta sensores: basta con las cintas cian (izquierda) y verde (derecha) y las mordazas calibradas (tecla `C`).
+Cinco ejercicios cortos, tipo FLS, con tus pinzas reales sobre la hoja ArUco. No hacen falta sensores: basta con las cintas cian (izquierda) y verde (derecha) y las mordazas calibradas (tecla `C`, ver «Calibrar las pinzas, una a una» más abajo).
 
 > **Sobre las capturas de esta sección.** Son imágenes reales del simulador, generadas sin cámara con `python tools/capturas_manual.py`. Los paneles usan **alumnos ficticios de ejemplo** (AR, BM, CL, DS, EP, FT) con sesiones inventadas solo para llenar las pantallas; no son datos de nadie. Las capturas de los drills salen del guion automático de `--demo` (marcadores ArUco sintéticos y puntas con trayectoria guionizada): enseñan el aspecto del HUD y de la capa, no miden habilidad.
 
@@ -246,6 +292,8 @@ No publicar la raiz del proyecto, `.git`, `sessions/`, `screenshots/`, `informes
 | Pinza siempre «CERRADA» | Las dos cintas están demasiado juntas, solo hay una o un mismo trozo envuelve las dos mordazas; pon una vuelta de cinta en cada mordaza, por separado. |
 | AR inestable o desplazado | La hoja no está impresa al 100 % o no está plana. Mide los 25 mm. Pulsa `v` para el modo virtual. |
 | El 3D no arranca | Se abre **la versión 2D automáticamente** y se guarda `informes\error_3d_*.txt`. |
+| La calibración no captura («Mantén la pinza QUIETA», «Veo 1 sola cinta», «Color … REVISA») | Es lo que el cartel te pide corregir: pinza quieta ~1,5 s, las dos cintas a la vista al abrir, una sola al cerrar, y sin objetos del mismo color en la imagen. `C` captura a mano la lectura actual; `Z` cancela. |
+| La punta de interacción cae a unos mm de la real | Repite solo la alineación con `a` (o `3` / `4` por mano), tocando el centro de cada marcador con la pinza cerrada y quieta. |
 | Un drill sale con candado o «BLOQUEADO» | Es el bloqueo de 1.3.47: consigue ≥2★ en el drill anterior, o que el instructor te deje «libre» (P → 3 → L). Para quitar el bloqueo a todos: `entrenamiento.progresion.bloqueo_obligatorio: false` en `config.yaml`. |
 | El HUD dice «Dificultad … BLOQUEADA» | Forzaste una dificultad mayor que la ganada: se usa la ganada. Se sube jugando, o con un alumno libre. |
 

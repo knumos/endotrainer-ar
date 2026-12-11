@@ -38,7 +38,16 @@ JAW_DEFAULTS = {
     # siempre dentro del campo; si se sale, la medida no vale): se descarta, y tambien los fragmentos pegados a el.
     "border_px": 2,         # px desde el borde que cuentan como "toca el borde" (0 = sin filtro, comportamiento 1.3.44)
     "border_margin_frac": 0.03,  # fragmentos a menos de esta fraccion de la altura de un blob de borde: mismo objeto
-}
+    # 1.3.48 (sesion real LOQ, 10 dic 2026: de 3509 frames con un solo blob, la izquierda tuvo 1145 "segundo_lejos" y 1206
+    # "segundo_pequeno"; la derecha 1867 "sin_segundo": dos blobs solo el 9,6 % / 27 % del tiempo). El limite de separacion
+    # era FIJO (max_jaw_distance x media altura = 108 px a 720p) aunque la pinza se acerque a la camara y la cinta (y la
+    # separacion real de las mordazas) crezca. Ahora:
+    "second_far_size_mult": 7.0,   # separacion maxima = max(limite fijo, esto x sqrt(area de UNA cinta)); 0 = solo el limite fijo (1.3.47)
+    "second_far_cap_mult": 3.0,    # ... nunca mas de esto x el limite fijo
+    "second_far_area_min": 0.4,    # un 2o blob mas alla del limite fijo debe medir entre estas fracciones (x area de UNA cinta:
+    "second_far_area_max": 2.5,    #   jaw_ref, o el blob principal sin ref) para ser la otra mordaza y no ruido
+    "second_ref_base": True,       # el minimo del 2o blob (second_blob_min_ratio) se mide contra UNA cinta (min(principal, jaw_ref)), no
+}                                  # contra un principal inflado; False = 1.3.47
 
 # PROTOTIPO phys/deteccion-mordazas (tracking.jaw_robust, OFF por defecto = 1.3.24 identico). APROXIMADOS.
 # 1) una cinta perdida mas de hold_s NUNCA da apertura 0 (CERRADA): pasa a "sin dato" (None) y GraspMonitor suelta/no cierra;
@@ -165,6 +174,7 @@ class ColorMarkerTracker(InstrumentTracker):
         self._ang = None
         # 1.3.22, solo diagnostico (no cambia la deteccion): 2 = se emparejaron dos blobs (mordazas separadas),
         # 1 = un solo blob; motivo del blob unico: sin_segundo | segundo_pequeno | segundo_lejos. None = no detectado
+        self.ext_pairs = {}      # 1.3.48: frames con pareja aceptada gracias al limite de separacion escalado
         self.jaw_blobs = {k: None for k in self.markers}; self.pair_reason = {k: None for k in self.markers}
         self._pair = None
         # 1.3.24: con un solo blob la apertura es DESCONOCIDA salvo que el blob sea la fusion de las dos cintas (cerrada).
@@ -265,18 +275,32 @@ class ColorMarkerTracker(InstrumentTracker):
         others = [b for b in blobs if b is not best]
         self._pair = "sin_segundo" if not others else None
         floor = float(self.jaw["second_min_area"])
+        ref_ = self.jaw_ref.get(name) if name is not None else None
+        one = min(a, ref_) if (ref_ and self.jaw.get("second_ref_base", True)) else a      # area de UNA cinta (1.3.48)
+        sz_mult = float(self.jaw.get("second_far_size_mult", 0.0) or 0.0)
+        lim_px = max_jaw_px
+        if max_jaw_px is not None and sz_mult > 0:
+            lim_px = min(max(max_jaw_px, sz_mult * math.sqrt(max(ref_ or a, 1.0))),
+                         max(1.0, float(self.jaw.get("second_far_cap_mult", 3.0))) * max_jaw_px)
         for a2, (x2, y2), _c2 in others[:3]:
-            if a2 < max(floor, second_ratio * a) or a2 <= 0:
+            if a2 < max(floor, second_ratio * one) or a2 <= 0:
                 self._pair = self._pair or "segundo_pequeno"
                 break
-            if self.scale_norm and a2 < self.area_ratio_min * a:
+            if self.scale_norm and a2 < self.area_ratio_min * one:
                 self._pair = self._pair or "segundo_pequeno"
                 break                                   # 2o blob de area muy distinta: no es la otra mordaza
             d = float(np.hypot(x2 - x, y2 - y))
             self._pair = self._pair or "segundo_lejos"
             if self._far is None and max_jaw_px is not None and d > max_jaw_px:
-                self._far = (float(a2), d)               # solo lo usa jaw_robust (fix C); OFF no lo lee
-            if max_jaw_px is None or d <= max_jaw_px:
+                self._far = (float(a2), d)               # solo lo usa jaw_robust (fix C); OFF no lee esto
+            ext_ok = False
+            if max_jaw_px is not None and lim_px is not None and max_jaw_px < d <= lim_px:
+                base = float(ref_ or a)                  # mas alla del limite fijo: el 2o blob debe parecerse a UNA cinta
+                ext_ok = (float(self.jaw.get("second_far_area_min", 0.4)) * base <= a2
+                          <= float(self.jaw.get("second_far_area_max", 2.5)) * base)
+            if max_jaw_px is None or d <= max_jaw_px or ext_ok:
+                if ext_ok and name is not None:
+                    self.ext_pairs[name] = self.ext_pairs.get(name, 0) + 1
                 self._pair = "dos"
                 self._ang = math.degrees(math.atan2(y2 - y, x2 - x)) % 180.0   # linea sin sentido: [0, 180)
                 if self.scale_norm:

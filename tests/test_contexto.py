@@ -70,8 +70,8 @@ class Datos(unittest.TestCase):
 
     def test_version_y_changelog(self):
         import endotrainer
-        self.assertEqual(endotrainer.__version__, "1.3.47")
-        self.assertEqual(shared.data()["version"], "1.3.47")
+        self.assertEqual(endotrainer.__version__, "1.3.48")
+        self.assertEqual(shared.data()["version"], "1.3.48")
         # 1.3.47: el README publicado ya no lleva el changelog por versión (queda en FEATURES.md y en git): se comprueba ahí.
         with open(os.path.join(ROOT, "FEATURES.md"), encoding="utf-8") as f:
             txt = f.read()

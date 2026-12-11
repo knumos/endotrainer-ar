@@ -226,6 +226,7 @@ class HUD:
         self.compact = False        # 1.3.45: lo fija Sim3D en cada frame (tecla h / d = detalle completo)
         self.compact_head = None    # linea de cabecera del compacto (procedimiento · paso · cronometro · puntaje)
         self.compact_keep = ()      # lineas extra que el compacto no debe ocultar (p. ej. aviso_hud de TAMIS)
+        self.big = None             # 1.3.48: cartel grande de la calibracion de mordazas (jaw_cal_big) o None
         try:
             from PIL import ImageFont   # noqa: F401
             cands = ["C:/Windows/Fonts/segoeui.ttf", "/System/Library/Fonts/Supplemental/Arial.ttf",
@@ -428,6 +429,7 @@ class HUD:
                 cv2.putText(img, shared_ascii(banner), (w // 2 - 300, h - 40 - hint_h), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 255), 2, cv2.LINE_AA)
             for i, s in enumerate(hint_lines):
                 cv2.putText(img, shared_ascii(s), (12, h - hint_h + 16 + (hint_size + 4) * i), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 200), 1, cv2.LINE_AA)
+            self._draw_big(img)
             return img
         # El panel compacto solo es identico al camino por linea si el texto cabe en el interlineado.
         if has_rows or not (self.panel and self._text_panel(img, wrapped, 16, 14, row_h, size, (240, 240, 240))):
@@ -447,7 +449,48 @@ class HUD:
             self._text(img, banner, int(w / 2 - tw / 2), by0 + 4, banner_size, (255, 255, 255))
         for i, s in enumerate(hint_lines):
             self._text(img, s, 12, h - hint_h + 3 + (hint_size + 4) * i, hint_size, (210, 255, 255))
+        self._draw_big(img)
         return img
+
+    def _draw_big(self, img):
+        """1.3.48: cartel GRANDE centrado de la calibracion guiada de mordazas: titulo, instruccion, estado/cuenta atras
+        con barra de progreso y comprobacion de color de la mano. Solo existe mientras dura la calibracion."""
+        b = self.big
+        if not b:
+            return
+        title, instr, status, prog, ok, color, extra = b
+        h, w = img.shape[:2]; k = h / 720.0
+        s_t, s_s = max(14, int(round(20 * k))), max(18, int(round(30 * k)))
+        pw = int(min(w - 24, max(640 * k, w * 0.74))); ph = int(round(262 * k))
+        x0 = (w - pw) // 2; y0 = max(0, h - ph - int(64 * k))            # abajo: no tapa el campo ni las pinzas
+        pad = int(18 * k)
+        s_i = max(22, int(round(46 * k)))
+        while s_i > 22 and self.font is not None and self._text_width(instr, s_i) > pw - 2 * pad:
+            s_i -= 2                                                       # la instruccion cabe en una linea
+        while s_s > 13 and self.font is not None and self._text_width(status, s_s) > pw - 2 * pad:
+            s_s -= 1                                                       # el estado tambien cabe en una linea
+        r = img[y0:y0 + ph, x0:x0 + pw]
+        r[:] = cv2.addWeighted(np.full_like(r, (30, 20, 10)), 0.78, r, 0.22, 0)
+        col = (80, 200, 80) if ok else (0, 190, 255)
+        cv2.rectangle(img, (x0, y0), (x0 + pw - 1, y0 + ph - 1), col, max(2, int(3 * k)))
+        by = y0 + ph - int(44 * k); bh = max(10, int(20 * k))
+        if self.font is None:
+            for i, (txt, sc, c) in enumerate(((title, 0.6, (230, 230, 230)), (instr, 0.9, (255, 255, 255)), (status, 0.8, col),
+                                               (color, 0.6, (230, 230, 230)))):
+                cv2.putText(img, shared_ascii(txt), (x0 + pad, y0 + int(34 * k) + int(46 * k) * i), cv2.FONT_HERSHEY_SIMPLEX, sc * k, c, 2, cv2.LINE_AA)
+        else:
+            self._text(img, title, x0 + pad, y0 + pad, s_t, (230, 230, 230))
+            self._text(img, instr, x0 + pad, y0 + pad + int(32 * k), s_i, (255, 255, 255))
+            self._text(img, status, x0 + pad, y0 + pad + int(32 * k) + s_i + int(14 * k), s_s, col)
+            self._text(img, color, x0 + pad, y0 + ph - int(88 * k), s_t, (200, 255, 200) if "OK" in color else (150, 200, 255))
+        cv2.rectangle(img, (x0 + pad, by), (x0 + pw - pad, by + bh), (70, 70, 70), -1)
+        fw = int(round((pw - 2 * pad) * max(0, min(100, prog)) / 100.0))
+        if fw > 0:
+            cv2.rectangle(img, (x0 + pad, by), (x0 + pad + fw, by + bh), (80, 200, 80), -1)
+        if self.font is None:
+            cv2.putText(img, shared_ascii(extra), (x0 + pad, by + bh + int(20 * k)), cv2.FONT_HERSHEY_SIMPLEX, 0.45 * k, (210, 210, 210), 1, cv2.LINE_AA)
+        else:
+            self._text(img, extra, x0 + pad, by + bh + int(4 * k), max(12, int(15 * k)), (210, 210, 210))
 
     def _mask(self, s, size):
         """Mascara alfa (uint8) del texto con la misma fuente/tamano que ImageDraw.text; cache acotada (se vacia al llegar a 512)."""
@@ -548,6 +591,9 @@ GL_FRAME = _GLFrame()
 
 
 class Sim3D:
+    # 1.3.48: valores por defecto de clase (instancias creadas con __new__ en pruebas/guiones no pasan por __init__)
+    pose_ar = False; jcal = None; pinza_virtual_ar = False; pinza_sombra_ar = False; cal_path = None; cal_cfg = {}
+
     def __init__(self, w=1280, h=720, preset="auto", backend_name=None, local_cfg=None, calib=None, verbose=True, procedure="pelvis",
                  gl_ctx=None):
         self.c = proc_cfg(procedure); local_cfg = local_cfg or {}
@@ -612,6 +658,14 @@ class Sim3D:
         mm = (local_cfg.get("aruco") or {}).get("min_markers")     # config.yaml (aruco.min_markers); por defecto 3
         if mm is not None:
             self.reg.min_markers = max(1, min(4, int(mm)))
+        _ar = local_cfg.get("aruco") or {}                           # 1.3.48: seguimiento con 2 marcadores (ver ar.py)
+        if _ar.get("dos_marcadores") is not None:
+            self.reg.dos_modo = str(_ar["dos_marcadores"]).lower()
+        for _k, _a in (("dos_max_reproj_px", "dos_max_reproj"), ("dos_max_giro_deg", "dos_max_giro"), ("dos_suavizado", "dos_k")):
+            if _ar.get(_k) is not None:
+                setattr(self.reg, _a, float(_ar[_k]))
+        if _ar.get("dos_max_traslacion_mm") is not None:
+            self.reg.dos_max_tras = float(_ar["dos_max_traslacion_mm"]) / 1000.0
         self.scope = VirtualScope(self.c)
         self.mode = "auto"                  # auto (AR si hay marcadores) | virtual
         self._mode_prev = None; self.mode_changes = 0; self._virt_i = 0; self.sheet_visible_virtual = False
@@ -657,6 +711,12 @@ class Sim3D:
         # oclusion de la pinza REAL (feat/oclusion-pinza): config.yaml oclusion_pinza; tecla x la alterna en vivo
         from .oclusion import occ_cfg
         self.renderer.occ_cfg = occ_cfg((local_cfg or {}).get("oclusion_pinza"))
+        _cm = (local_cfg or {}).get("calibracion_mordazas")           # 1.3.48: calibracion guiada (hold_s, auto, tolerancias)
+        self.cal_cfg = dict(_cm) if isinstance(_cm, dict) else {}
+        _rn = (local_cfg or {}).get("render")                          # 1.3.48: render.pinza_virtual_ar (false = sin pinza virtual en AR)
+        self.pinza_virtual_ar = bool(_rn.get("pinza_virtual_ar", False)) if isinstance(_rn, dict) else False
+        self.pinza_sombra_ar = bool(_rn.get("pinza_sombra_ar", False)) if isinstance(_rn, dict) else False   # sombra de la punta invisible
+        self.jcal = None; self.pose_ar = False; self.align_models = {}; self.cal_path = None
         self._real_hands = set(); self._occ_pos = {}
         self.occ_stats = new_occ_stats()
         self.jaw_cal = None; self.jaw_cal_closed = {}; self.jaw_cal_msg = None; self._openings = {}
@@ -700,11 +760,12 @@ class Sim3D:
             held = getattr(self.reg, "held", False)
             self.last_pose_src = (f"AR ArUco ({self.reg.n_seen}/4, {self.reg.reproj or 0:.1f} px)"
                                   + (f" · pose retenida (< {self.reg.min_markers} marcadores)" if held else "")
+                                  + (" · pose seguida con 2 marcadores" if getattr(self.reg, "refined", False) else "")
                                   + (" · AVISO hoja" if self.reg.warning else ""))
             self._warn_sheet()
-            self.pose_frames["ar"] += 1
+            self.pose_frames["ar"] += 1; self.pose_ar = True
             return self.reg.pose()
-        self._warn_sheet()
+        self._warn_sheet(); self.pose_ar = False
         if self.mode == "virtual":
             self.pose_frames["virtual"] += 1
             self._virt_i += 1
@@ -810,6 +871,7 @@ class Sim3D:
                            "apertura_retenida_pct": pct(md.get("retenida", 0)),
                            "reenganches": jc.get("reenganche", 0), "blobs_descartados_grandes": jc.get("descartado_grande", 0),
                            "frames_blob_en_borde_descartado": jc.get("descartado_borde", 0),
+                           "frames_pareja_separacion_escalada": int((getattr(self.tracker, "ext_pairs", None) or {}).get(k, 0)),
                            "area_cinta_ref_px": None if getattr(self.tracker, "jaw_ref", {}).get(k) is None
                            else round(float(self.tracker.jaw_ref[k]), 1)})
         return out
@@ -945,7 +1007,7 @@ class Sim3D:
         self._vmark = t0; self._vstage("reescalado")
         R, tv = self.pose(raw)
         self._vstage("aruco_hoja")
-        vis = {"raw": raw, "now": now, "R": R, "tv": tv, "tips_px": {}, "jaws": {}, "tracked": [], "areas": None,
+        vis = {"raw": raw, "now": now, "R": R, "tv": tv, "pose_ar": bool(self.pose_ar), "tips_px": {}, "jaws": {}, "tracked": [], "areas": None,
                "collar": None, "closing": {}, "entry_px": {}, "meta": job.get("meta"), "seq": job.get("seq")}
         if self.tracker is not None and not tips_given:
             hu = self.h / 2
@@ -964,6 +1026,8 @@ class Sim3D:
             self._color_sanity()
             openings = {k: (None if tips.get(k) is None else self.tracker.opening_units(self.tracker.opening.get(k), hu)) for k in tips}
             self._openings = dict(openings)            # tecla c (calibracion de mordazas en 3D)
+            if self.jcal is not None and self.jcal.active:
+                self.jaw_cal_feed(now, openings, vis, tips, R, tv)  # 1.3.48: captura automatica por mano (cuenta atras ~1,5 s)
             held = self.tracker.held_hands() if hasattr(self.tracker, "held_hands") else None
             stale = self.tracker.stale_hands() if hasattr(self.tracker, "stale_hands") else None
             self.grasp.update(openings, tips, [], None, now, held=held, stale=stale)
@@ -1094,6 +1158,8 @@ class Sim3D:
                         self._occ_pos[hand] = q_
             if p is None:
                 continue
+            if getattr(self, "align_models", None) and hand in self._real_hands and not scripted:
+                p = self._align_xy(hand, p)          # 1.3.48: alineacion punta-hoja por mano (punta de interaccion invisible)
             if hand == m["hand"] and m["px"] is not None:
                 p = p + np.array([0, 0, m["lift"]])
             tools[hand] = {"pos": p, "jaw": jaws.get(hand), "cautery": bool(cautery.get(hand))}
@@ -1115,12 +1181,21 @@ class Sim3D:
         self._stage("tejido_paso")
         r0 = time.perf_counter()
         draw_tools = []
+        ar_now = bool(vis.get("pose_ar", self.mode != "virtual"))
+        # 1.3.48: en AR la pinza virtual no se dibuja (nunca coincidia con la real); la punta rastreada sigue siendo el punto de
+        # interaccion (agarre, contacto, corte) y el oclusor de la pinza real se conserva. En el laparoscopio virtual (v) o sin
+        # hoja se dibuja como siempre. render.pinza_virtual_ar: true devuelve el comportamiento de 1.3.47.
+        ocultar_virtual = ar_now and not self.pinza_virtual_ar
         occ_en = bool(self.renderer.occ_cfg.get("enabled", True)); self.occ_stats["frames"] += 1; n_occ = 0
         for hand, tl in tools.items():
             pos = tl["pos"] + (np.array([0, 0, self.c["grasp"]["lift_m"]]) if hand in self.tissue.grab else 0)
             ax, L = self._tool_geom(hand, pos, R, tv)
             dt_ = {"pos": pos, "axis": ax, "len": L, "jaw": tl["jaw"], "cautery": tl["cautery"]}
-            if occ_en and hand in self._real_hands:   # pinza real seguida: oclusor (pose perdida = sin oclusor, como 1.3.35)
+            if ocultar_virtual and hand in self._real_hands:
+                dt_["novis"] = True
+                if self.pinza_sombra_ar:
+                    dt_["sombra"] = True
+            if occ_en and ar_now and hand in self._real_hands:   # pinza real seguida (1.3.48: solo en AR): oclusor (pose perdida = sin oclusor, como 1.3.35)
                 dt_["occ"] = True; dt_["occ_eje"] = self.axis_src.get(hand) == "imagen"; n_occ += 1
                 st_ = self.occ_stats
                 st_["por_mano"][hand] = st_["por_mano"].get(hand, 0) + 1
@@ -1188,7 +1263,7 @@ class Sim3D:
                 glp = self.gl_panel_lines() if self.show_gl else None
                 dbg = bool(self.debug and self.tracker is not None)
                 key = (self.w, self.h, HUD._key(args[0]), args[1], None if not args[2] else int(args[2][0]), args[3],
-                       self.hud.compact, self.hud.compact_head, self.hud.compact_keep, glp,
+                       self.hud.compact, self.hud.compact_head, self.hud.compact_keep, glp, self.hud.big,
                        id(self.renderer), id(self.renderer.__dict__.get("hud_tex")))   # textura nueva -> subir
                 prev = self.__dict__.get("_gl_hud_prev")
                 if dbg or prev is None or prev[0] != key:    # depuracion d: miniaturas de camara, cambia cada frame
@@ -1464,8 +1539,8 @@ class Sim3D:
             lines.append(f"{'PELIGRO' if worst[0] == 2 else 'Cerca'}: {worst[1]} a {worst[2] * 1000:.1f} mm")
         if getattr(self, "size_warning", None):
             lines.append("AVISO: " + self.size_warning)
-        if getattr(self, "jaw_cal", None) is not None:
-            lines[1:1] = self.jaw_cal_lines()          # calibracion en curso: arriba, debajo del titulo
+        self.hud.big = self.jaw_cal_big() if getattr(self, "jaw_cal", None) is not None else None
+        # (1.3.48: la calibracion en curso se dice en el cartel grande de HUD.draw, no se repite en el panel)
         if getattr(self, "jaw_cal_msg", None):
             if time.perf_counter() > getattr(self, "_jaw_msg_until", 0.0):
                 self.jaw_cal_msg = None
@@ -1474,7 +1549,7 @@ class Sim3D:
         if (self.tracker is not None and getattr(self, "jaw_cal", None) is None and not getattr(self, "jaw_cal_msg", None)
                 and hasattr(self, "jaw_calibrated") and not self.jaw_calibrated()):
             if self.t_start is not None and getattr(T, "t", 0.0) < 30.0:
-                lines.insert(1, "Mordazas SIN CALIBRAR: presiona C (2 pasos: cerrada y abierta) para que ABIERTA/CERRADA no se inviertan")
+                lines.insert(1, "Mordazas SIN CALIBRAR: presiona C (guiada, una mano a la vez; 1 = solo IZQ, 2 = solo DER) para que ABIERTA/CERRADA no se inviertan")
             else:
                 lines.append("C = calibrar mordazas (sin calibrar)")
         if self.mode != "virtual" and getattr(self.reg, "warning", None):
@@ -1509,7 +1584,7 @@ class Sim3D:
             lines += ["n/b paso · h ayuda · d diagnóstico · q salir y resumen",
                       "u cursor · v AR/virtual · [ ] óptica · , . horizonte · +/- avance",
                       "o opacidad · m espejo · r reiniciar · j informe · s captura",
-                      "x pinza real delante (oclusión) · c calibrar mordazas (cerrada, abierta)"]
+                      "x pinza real delante (oclusión) · c calibrar mordazas (guiada, una mano a la vez; 1/2 = solo IZQ/DER)"]
         elif not self.debug:
             lines.append("h = ayuda")
         hint = f"Paso {self.hint_i + 1}/{len(self.hints)}: {self.hints[self.hint_i]}   (n = siguiente · b = anterior)" if self.hints else None
@@ -1680,99 +1755,231 @@ class Sim3D:
         return bool(self.jaw_cal_from_cfg or (g is not None and g.thr))
 
     def jaw_cal_lines(self):
-        """Lineas del HUD durante la calibracion: paso, instruccion, estado en vivo por mano y como cancelar."""
-        if self.jaw_cal is None:
+        """Lineas del HUD durante la calibracion (1.3.48: secuencia por mano; el cartel grande lo dibuja HUD.draw)."""
+        jc = self.jcal
+        if self.jaw_cal is None or jc is None:
             return []
-        step = 1 if self.jaw_cal == "closed" else 2
-        accion = ("CIERRA por completo las DOS pinzas (IZQ y DER)" if step == 1 else "ABRE por completo las DOS pinzas (IZQ y DER)")
-        out = [f"CALIBRAR MORDAZAS ({step}/2) [{'#' * step}{'-' * (2 - step)}]: {accion} frente a la cámara, cintas a la vista, y presiona C",
-               "Retroceso o Z = cancelar"]
-        tr = self.tracker; vivo = []
+        return jc.lines()
+
+    def jaw_cal_big(self):
+        """Cartel grande de la calibracion guiada (hashable, entra en la clave de la capa GPU) o None."""
+        jc = self.jcal
+        return jc.big() if (jc is not None and self.jaw_cal is not None) else None
+
+    def _jaw_cal_sync(self):
+        """Copia el estado del calibrador a los campos publicos (jaw_cal = fase del paso actual; resultado; mensaje)."""
+        jc = self.jcal
+        if jc is None:
+            return
+        st = jc.step
+        self.jaw_cal = None if st is None else st[1]
+        if not jc.active and jc.result is not None and jc.result is not self.jaw_cal_result:
+            self.jaw_cal_result = jc.result
+            for h_, m_ in jc.align.items():
+                self.__dict__.setdefault("align_models", {})[h_] = m_              # 1.3.48: se aplica de inmediato a la punta de interaccion
+            self.jaw_cal_msg = jc.msg
+            self._jaw_msg_until = time.perf_counter() + (10.0 if jc.result.get("ok") else 15.0)
+            print("[pinza]", jc.msg)
+            sn = jc.yaml_snippet()
+            if sn:
+                print("[pinza] válido en esta sesión; para fijarlo copia a config.yaml:\n" + sn.rstrip())
+            for h_, m_ in jc.align.items():
+                print(f"[alineacion] {h_}: {m_['modelo']} · error {m_['residual_mm']:.1f} mm (antes {m_['residual_antes_mm']:.1f} mm)")
+            if not jc.result.get("cancelada"):
+                self.cal_save(jc)
+
+    def tip_world_xy(self, px, R, tv):
+        """Punta (pixel de la imagen) -> (x, y) en el plano de la hoja (z = 0 del mundo) cortando el rayo de la camara.
+        None si el rayo no corta delante de la camara. Es la medida cruda (sin la correccion de alineacion)."""
+        if px is None or R is None:
+            return None
+        o, d = pixel_ray(px, self.K, R, tv)
+        if abs(d[2]) < 1e-6:
+            return None
+        s_ = -o[2] / d[2]
+        if s_ <= 0:
+            return None
+        q = o + s_ * d
+        return (float(q[0]), float(q[1]))
+
+    def jaw_cal_feed(self, now, openings, vis, tips=None, R=None, tv=None):
+        """Hilo de vision (despues de leer las cintas): alimenta la captura automatica de la calibracion guiada."""
+        jc = self.jcal
+        if jc is None or not jc.active:
+            return
+        tr = self.tracker
+        stale = set(tr.stale_hands()) if hasattr(tr, "stale_hands") else set()
+        pose_ok = bool(vis.get("pose_ar")) and int(getattr(self.reg, "n_seen", 0) or 0) >= 2
+        live = {}
         for k in self.jaw_cal_hands():
-            o = self._openings.get(k); nb = (getattr(tr, "jaw_blobs", None) or {}).get(k)
-            if o is None:
-                vivo.append(f"{self._hand_name(k)}: NO SE VE")
-            else:
-                vivo.append(f"{self._hand_name(k)}: {nb or '?'} cinta(s) · apertura {o:.2f}")
-        if vivo:
-            out.append("En vivo: " + " · ".join(vivo))
-        if step == 2 and self.jaw_cal_closed:
-            out.append("Cerrada guardada: " + " · ".join(f"{self._hand_name(k)} {v:.2f}" for k, v in sorted(self.jaw_cal_closed.items())))
-        return out
+            tw = None if (k in stale or not pose_ok) else self.tip_world_xy((tips or {}).get(k), R, tv)
+            live[k] = {"opening": openings.get(k), "blobs": (vis.get("jaw_blobs") or {}).get(k),
+                       "mode": (vis.get("jaw_mode") or {}).get(k),
+                       "mask_pct": 100.0 * float((getattr(tr, "mask_frac", None) or {}).get(k, 0.0)),
+                       "tip_world": tw, "pose_ok": pose_ok}
+        jc.feed(now, live)
+        self._jaw_cal_sync()
 
     def jaw_calibration_cancel(self):
-        if self.jaw_cal is None:
+        if self.jaw_cal is None or self.jcal is None:
             return None
+        self.jcal.cancel()
         self.jaw_cal = None; self.jaw_cal_closed = {}
-        self.jaw_cal_msg = "Calibración de mordazas CANCELADA (se conservan los umbrales anteriores) · C = empezar de nuevo"
+        self.jaw_cal_msg = self.jcal.msg
         self._jaw_msg_until = time.perf_counter() + 6.0
         return self.jaw_cal_msg
 
-    def jaw_calibration_step(self):
-        """Tecla c (3D). Bajo vision_lock con timeout (Sec 1.3.38): el hilo de vision escribe _openings/grasp. Con el lock
-        ocupado no avanza el paso: mensaje en el HUD («vuelve a presionar C») y se devuelve ese mensaje."""
+    def jaw_calibration_step(self, hand=None, modo="todo"):
+        """Tecla c (3D) = calibracion guiada de AMBAS manos (IZQ y luego DER); teclas 1 / 2 = SOLO izquierda / derecha
+        (hand='izquierda'|'derecha'). Con el flujo en marcha, c captura YA la lectura actual (la captura normal es
+        automatica). Bajo vision_lock con timeout (Sec 1.3.38): el hilo de vision escribe _openings/grasp."""
         if not self.try_vision_lock("tecla c"):
             self.jaw_cal_msg = "Visión ocupada: vuelve a presionar C"
             self._jaw_msg_until = time.perf_counter() + 3.0
             return self.jaw_cal_msg
         try:
-            return self._jaw_calibration_step()
+            return self._jaw_calibration_step(hand, modo)
         finally:
             self.vision_lock.release()
 
-    def _jaw_calibration_step(self):
-        """Tecla c (3D), 2 pasos con instrucciones en el HUD: 1/2 pinzas CERRADAS -> c, 2/2 ABIERTAS del todo -> c.
-        Umbrales por mano para ESTA sesion (y se imprimen para config.yaml). Una mano que no se ve no avanza el paso si
-        ninguna se ve; si falta solo una, sigue con la otra y avisa. Cerrada > abierta = invertida: no se aplica."""
-        if self.grasp is None:
-            self.jaw_cal_msg = "No hay tracking de color: no se pueden calibrar las mordazas"
+    def _jaw_cal_new(self):
+        from endotrainer.tracking.jaw_calib import JawCalibrator, POS_TXT
+        cc = getattr(self, "cal_cfg", None) or {}
+        al = cc.get("alineacion") if isinstance(cc.get("alineacion"), dict) else {}
+        kw = {}
+        for k_src, k_dst, dic in (("hold_s", "hold_s", cc), ("tolerancia_cerrada", "tol_cerrada", cc),
+                                  ("tolerancia_abierta", "tol_abierta", cc), ("tolerancia_mm", "tol_toque_mm", al),
+                                  ("max_lejos_mm", "max_lejos_mm", al)):
+            try:
+                if dic.get(k_src) is not None:
+                    kw[k_dst] = float(dic[k_src])
+            except (TypeError, ValueError):
+                pass
+        jc = JawCalibrator(self.grasp, **kw); jc.auto = bool(cc.get("auto", True))
+        # puntos de alineacion: centro de cada marcador de la hoja (ID 0 arriba-izq. ... 3 abajo-izq.), z = 0
+        ids = list(self.c["aruco"]["ids"])
+        for n_, i_ in enumerate(ids[:4]):
+            o_ = self.reg.obj.get(int(i_))
+            if o_ is not None:
+                c_ = np.asarray(o_, float).mean(0)
+                jc.targets.append((int(i_), (float(c_[0]), float(c_[1])), POS_TXT[n_]))
+        return jc
+
+    def alineacion_activa(self):
+        """config.yaml calibracion_mordazas.alineacion.activar (por defecto true): pasos de toque en la calibracion."""
+        al = (getattr(self, "cal_cfg", None) or {}).get("alineacion")
+        return bool(al.get("activar", True)) if isinstance(al, dict) else True
+
+    def alineacion_aplicar(self):
+        al = (getattr(self, "cal_cfg", None) or {}).get("alineacion")
+        return bool(al.get("aplicar", True)) if isinstance(al, dict) else True
+
+    def _align_xy(self, hand, p):
+        """Aplica el modelo de alineacion de la mano al punto 3D p (solo x, y; z intacta). Sin modelo: p."""
+        m = getattr(self, "align_models", {}).get(hand)
+        if m is None or not self.alineacion_aplicar():
+            return p
+        from endotrainer.tracking.jaw_calib import aplicar_alineacion
+        q = np.array(p, float); q[:2] = aplicar_alineacion(m, q[:2])
+        return q
+
+    def _jaw_calibration_step(self, hand=None, modo="todo"):
+        """modo: 'todo' (mordazas + alineacion), 'alineacion' (solo toques). hand=None -> todas las manos."""
+        if self.grasp is None or self.tracker is None:
+            self.jaw_cal_msg = "No hay tracking de color: no se pueden calibrar las pinzas"
             self._jaw_msg_until = time.perf_counter() + 6.0; return self.jaw_cal_msg
-        now = time.perf_counter(); hands = self.jaw_cal_hands()
-        seen = {k: v for k, v in self._openings.items() if v is not None and k in hands}
-        if self.jaw_cal is None:
-            self.jaw_cal, self.jaw_cal_closed, self.jaw_cal_result = "closed", {}, None
-            self.jaw_cal_msg = None
-            return "1/2"
-        if not seen:
-            self.jaw_cal_msg = "No veo ninguna pinza: acércalas a la cámara con las cintas a la vista y presiona C otra vez"
-            self._jaw_msg_until = now + 5.0
+        hands = [h for h in ("izquierda", "derecha") if h in self.jaw_cal_hands()] + \
+                [h for h in self.jaw_cal_hands() if h not in ("izquierda", "derecha")]      # IZQ primero, luego DER
+        if self.jcal is not None and self.jcal.active and hand is None and modo == "todo":
+            r = self.jcal.capture_now(time.perf_counter()); self._jaw_cal_sync()
+            return r if isinstance(r, str) else self.jcal.progress_txt()
+        if hand is not None:
+            if hand not in hands:
+                self.jaw_cal_msg = f"No hay seguimiento de la mano {hand}"; self._jaw_msg_until = time.perf_counter() + 5.0
+                return self.jaw_cal_msg
+            hands = [hand]
+        if not hands:
+            self.jaw_cal_msg = "No hay manos configuradas para calibrar"; self._jaw_msg_until = time.perf_counter() + 5.0
             return self.jaw_cal_msg
-        if self.jaw_cal == "closed":
-            self.jaw_cal_closed = dict(seen); self.jaw_cal = "open"
-            falta = [self._hand_name(k) for k in hands if k not in seen]
-            self.jaw_cal_msg = ("Paso 1/2 guardado" + (f" (sin {', '.join(falta)}: no se calibrará)" if falta else ""))
-            self._jaw_msg_until = now + 4.0
-            return "2/2"
-        self.jaw_cal = None
-        closed = {k: v for k, v in self.jaw_cal_closed.items() if k in seen}
-        inv = set(self.grasp.inverted_hands(closed, seen))
+        if self.jcal is None:
+            self.jcal = self._jaw_cal_new()
+        jaws = modo != "alineacion"
+        align = self.alineacion_activa() and bool(self.jcal.targets) and bool(self.pose_ar)
+        if not jaws and not align:
+            self.jaw_cal_msg = ("La alineación necesita la hoja ArUco a la vista (modo AR): pon la hoja y repite"
+                                if self.alineacion_activa() else "Alineación desactivada en config.yaml (calibracion_mordazas.alineacion.activar)")
+            self._jaw_msg_until = time.perf_counter() + 6.0
+            return self.jaw_cal_msg
+        self.jaw_cal_result = None; self.jaw_cal_msg = None; self.jaw_cal_closed = {}
+        txt = self.jcal.start(hands, jaws=jaws, align=align)
+        self._jaw_cal_sync()
+        return txt
+
+    # ---- 1.3.48: archivo de calibracion (umbrales de mordazas + alineacion por mano)
+    def cal_save(self, jc):
+        """Guarda/mezcla umbrales y alineacion de las manos calibradas en self.cal_path (None = no guarda: tests)."""
+        path = getattr(self, "cal_path", None)
+        if not path:
+            return False
+        import json as _json
         try:
-            r = self.grasp.calibrate(closed, seen)
-        except ValueError:
-            r = {}
-        partes = []
-        for k in hands:
-            n = self._hand_name(k)
-            if k in r:
-                partes.append(f"{n} OK (cierra < {r[k][0]:.2f}, abre > {r[k][1]:.2f})")
-            elif k in inv:
-                partes.append(f"{n} FALLÓ: salió INVERTIDA (cerrada {closed[k]:.2f} > abierta {seen[k]:.2f})")
-            elif k in closed:
-                partes.append(f"{n} FALLÓ: casi no cambió (cerrada {closed[k]:.2f} / abierta {seen[k]:.2f})")
-            else:
-                partes.append(f"{n} sin calibrar (no se vio en los 2 pasos)")
-        ok = bool(r) and len(r) == len(hands)
-        self.jaw_cal_result = {"ok": ok, "umbrales": {k: [round(a, 4), round(b, 4)] for k, (a, b) in r.items()},
-                               "invertidas": sorted(inv), "cerrada": dict(closed), "abierta": dict(seen)}
-        self.jaw_cal_msg = ("MORDAZAS CALIBRADAS: " if ok else "CALIBRACIÓN INCOMPLETA: ") + " · ".join(partes)
-        if not ok:
-            self.jaw_cal_msg += " — " + self.JAW_CAL_TIPS + " · C = repetir"
-        if r:
-            print("[pinza]", {k: [round(a, 4), round(b, 4)] for k, (a, b) in r.items()},
-                  "(válido en esta sesión; para fijarlo copia a config.yaml -> grasp)")
-        print("[pinza]", self.jaw_cal_msg)
-        self._jaw_msg_until = now + (10.0 if ok else 15.0)
-        return self.jaw_cal_msg
+            d = {}
+            if os.path.exists(path):
+                with open(path, "r", encoding="utf-8") as f:
+                    d = _json.load(f)
+                    d = d if isinstance(d, dict) else {}
+            d["version"] = __version__; d["fecha"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            if jc.done:
+                d.setdefault("mordazas", {}).update({k: [round(a, 4), round(b, 4)] for k, (a, b) in jc.done.items()})
+            if jc.align:
+                from endotrainer.tracking.jaw_calib import alineacion_a_json
+                d.setdefault("alineacion", {}).update({k: alineacion_a_json(m) for k, m in jc.align.items()})
+            tmp = path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                _json.dump(d, f, ensure_ascii=False, indent=1)
+            os.replace(tmp, path)
+            print(f"[pinza] calibración guardada en {path} (se carga sola al abrir; config.yaml grasp.por_mano manda sobre ella)")
+            return True
+        except (OSError, ValueError) as e:
+            print("[pinza] no se pudo guardar la calibración:", e)
+            return False
+
+    def cal_load(self, path, cfg_hands=()):
+        """Carga umbrales y alineacion del archivo. Los umbrales de config.yaml (cfg_hands) tienen prioridad."""
+        import json as _json
+        self.cal_path = path
+        if not path or not os.path.exists(path):
+            return {}
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                d = _json.load(f)
+        except (OSError, ValueError) as e:
+            print("[pinza] archivo de calibración ilegible, se ignora:", e); return {}
+        if not isinstance(d, dict):
+            return {}
+        out = {}
+        for h, pair in (d.get("mordazas") or {}).items():
+            try:
+                lo, hi = float(pair[0]), float(pair[1])
+            except (TypeError, ValueError, IndexError, KeyError):
+                continue
+            if self.grasp is not None and h not in cfg_hands and lo < hi:
+                self.grasp.thr[str(h)] = (lo, hi); out.setdefault("mordazas", []).append(h)
+        from endotrainer.tracking.jaw_calib import alineacion_de_json
+        for h, m in (d.get("alineacion") or {}).items():
+            mm = alineacion_de_json(m) if isinstance(m, dict) else None
+            am = self.__dict__.setdefault("align_models", {})
+            if mm is not None and h not in am:
+                am[str(h)] = mm; out.setdefault("alineacion", []).append(h)
+        return out
+
+    def cal_cfg_align(self, por_mano):
+        """config.yaml calibracion_mordazas.alineacion.por_mano: {mano: {medido_mm, real_mm, escala, giro_deg}}."""
+        from endotrainer.tracking.jaw_calib import alineacion_de_json
+        for h, m in (por_mano or {}).items():
+            mm = alineacion_de_json(m) if isinstance(m, dict) else None
+            if mm is not None:
+                self.__dict__.setdefault("align_models", {})[str(h)] = mm
 
     def tracking_report(self):
         """Diagnostico del montaje (1.3.20): camara real vs configurada, hoja ArUco, pinzas (GraspMonitor), HSV,
@@ -1789,7 +1996,18 @@ class Sim3D:
                               "poses_aceptadas": getattr(reg, "accepted", 0), "poses_rechazadas": getattr(reg, "rejected", 0),
                               "reproyeccion_rechazada_px": r1(getattr(reg, "last_rejected_reproj", None)),
                               "min_marcadores": getattr(reg, "min_markers", None),
-                              "frames_pose_retenida": getattr(reg, "held_frames", 0)},
+                              "frames_pose_retenida": getattr(reg, "held_frames", 0),
+                              "dos_marcadores": getattr(reg, "dos_modo", None),
+                              "frames_pose_refinada_2_marcadores": getattr(reg, "refined_frames", 0),
+                              "refinados_rechazados": getattr(reg, "refine_rejected", 0)},
+               "calibracion_pinzas": {
+                   "umbrales": {k: [round(a, 4), round(b, 4)] for k, (a, b) in (self.grasp.thr.items() if self.grasp is not None else [])},
+                   "alineacion": {k: {"modelo": m["modelo"], "error_mm": None if m.get("residual_mm") is None else round(float(m["residual_mm"]), 2),
+                                      "escala": round(float(m["s"]), 4), "giro_deg": round(math.degrees(float(m["rot"])), 3),
+                                      "traslacion_mm": [round((m["gc"][0] - m["mc"][0]) * 1000.0, 2), round((m["gc"][1] - m["mc"][1]) * 1000.0, 2)]}
+                                  for k, m in getattr(self, "align_models", {}).items()},
+                   "alineacion_aplicada": bool(getattr(self, "align_models", None)) and self.alineacion_aplicar(),
+                   "pinza_virtual_ar": bool(self.pinza_virtual_ar), "archivo": getattr(self, "cal_path", None)},
                "eje_vastago": self.shaft.report(),
                "profundidad": dict(self.depth_cfg),
                "oclusion_pinza": self.occ_report(),
@@ -2341,6 +2559,17 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
             print("[pinza]", n_)
         sim.setup_tracking(markers, t, g_)
         sim.jaw_cal_from_cfg = bool(g_ and (("close_threshold" in g_ and "open_threshold" in g_) or g_.get("por_mano")))
+        # 1.3.48: calibracion guardada (umbrales por mano + alineacion). config.yaml grasp.por_mano manda sobre el archivo.
+        _al = sim.cal_cfg.get("alineacion") if isinstance(sim.cal_cfg.get("alineacion"), dict) else {}
+        sim.cal_cfg_align(_al.get("por_mano"))
+        _ruta = sim.cal_cfg.get("archivo", "calibracion_pinzas.json")
+        _got = sim.cal_load(str(_ruta) if _ruta else None, set((g_ or {}).get("por_mano") or {}))
+        if _got.get("mordazas"):
+            sim.jaw_cal_from_cfg = True
+            print(f"    Umbrales de mordazas cargados de {_ruta}: {', '.join(_got['mordazas'])}")
+        if sim.align_models:
+            print(f"    Alineación de punta cargada: {', '.join(sorted(sim.align_models))}"
+                  + ("" if sim.alineacion_aplicar() else " (NO se aplica: alineacion.aplicar = false)"))
     sim.mouse["enabled"] = mouse_default_enabled(local_cfg, test, bool(t.get("enabled", True)) and sim.tracker is not None)
     if (local_cfg.get("mouse") or {}).get("enabled") and not sim.mouse["enabled"]:
         print("    mouse.enabled de config.yaml ignorado con cámara y pinzas físicas (u lo enciende si lo necesitas)")
@@ -2564,6 +2793,11 @@ def _handle_key(sim, kc, clock, m, get_out, private_png):
     elif kc == ord('m'): sim.mirror = not sim.mirror
     elif kc == ord('x'): sim.toggle_occlusion()
     elif kc in (ord('c'), ord('C')): sim.jaw_calibration_step()
+    elif kc == ord('1') and sim.tracker is not None: sim.jaw_calibration_step("izquierda")   # 1.3.48: recalibrar SOLO la izquierda
+    elif kc == ord('2') and sim.tracker is not None: sim.jaw_calibration_step("derecha")      # ... o SOLO la derecha
+    elif kc == ord('a') and sim.tracker is not None: sim.jaw_calibration_step(None, "alineacion")        # 1.3.48: solo alineacion (ambas)
+    elif kc == ord('3') and sim.tracker is not None: sim.jaw_calibration_step("izquierda", "alineacion")  # ... solo alineacion IZQ
+    elif kc == ord('4') and sim.tracker is not None: sim.jaw_calibration_step("derecha", "alineacion")    # ... solo alineacion DER
     elif kc in (8, ord('z')) and sim.jaw_cal is not None: sim.jaw_calibration_cancel()
     elif kc in (ord('k'), ord('K')) and hasattr(sim.tissue, "tie_knot"):
         sim.tissue.tie_knot(sim.tissue.t, [2, 1, 1] if kc == ord('k') else [1, 1, 1])

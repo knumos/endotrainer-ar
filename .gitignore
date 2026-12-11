@@ -8,6 +8,8 @@ out/
 *.mp4
 sessions/
 preset_medido.json
+calibracion_pinzas.json
+calibracion_pinzas.json.tmp
 informes/
 config.yaml.bak*
 config.yaml
