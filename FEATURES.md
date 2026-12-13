@@ -40,6 +40,13 @@
 - Colon: anastomosis termino-terminal de colon. Nudo de cirujano en todas las anastomosis.
 
 
+## 1.3.50 (sobre 1.3.49)
+Pinza virtual fuera en todas las modalidades y profundidad con la pinza cerrada. Las teclas R–V no cambian.
+- **Sin pinza virtual en ninguna modalidad** (`render.pinza_virtual`, por defecto `false`): además de AR (`render.pinza_virtual_ar`, 1.3.48), el laparoscopio virtual (`v`) o sin hoja ya no dibuja la pinza de las manos reales (la punta rastreada sigue siendo el punto de interacción). `true` = como 1.3.48/1.3.49.
+- **`_tip_depth` con la pinza cerrada sin referencia abierta** (`app3d.py`, `jaw_calib.py`): sin frame abierto previo (nada congelado) y con 1 blob, el área (2 fundas fusionadas) se divide por `k_fusion_de(mano)` (`k_fusion` calibrado, acotado a [1, 2], guardado en `calibracion_pinzas.json`; archivos viejos sin la clave usan `K_FUSION_DEFECTO` = 1,5) y luego se usa el `marker_mm` de UNA funda. Con la pinza abierta y 1 funda ocluida NO se divide (fix 1.3.43); con profundidad congelada se conserva. Informe: `calibracion_pinzas.k_fusion_por_mano`.
+- **Mira de calibración con `dist`** (Phys): `jaw_cal_overlay_data` proyecta con `cv2.projectPoints(..., K, dist)`.
+- **Continuidad de borde más estricta** (Phys, `tracking.jaw_border_continuity_frac`, 0,10 × altura ≈ 70 px en 720p; antes 0,25): evita que un objeto fijo del borde robe el seguimiento.
+
 ## 1.3.49 (sobre 1.3.48)
 Ajustes de la calibración guiada y de la punta tras las pruebas con las fundas reales (grasper 18,6 mm, Maryland 17,5 mm, tijera 16,8 mm y portaagujas 11 mm de largo interior), revisados con Phys. Las teclas R–V no cambian.
 - **UI de la calibración:** mientras dura, el panel del HUD de arriba a la izquierda no se dibuja (tapaba el ID 0). En los 4 toques el cartel grande va al **centro** (en abierta/cerrada sigue abajo) y se dibuja una **mira** sobre el marcador pedido (proyectada con la pose congelada; verde = congelada, naranja = en vivo, roja = hoja movida) y un **punto en la punta detectada**, con la línea del offset.

@@ -182,6 +182,7 @@ class JawCalibrator:
         self.values = {}                 # (mano, fase) -> lectura capturada
         self.done = {}                   # mano -> (cierre, apertura)
         self.align = {}                  # mano -> modelo de alineacion
+        self.k_fusion_por_mano = {}      # 1.3.50: mano -> k_fusion (A_cerrada / A_una funda) de los pasos ABIERTA/CERRADA
         self.marker_mm = {}              # 1.3.49: mano -> marker_mm efectivo (UNA funda) medido en los toques
         self.extra = {}                  # 1.3.49: (mano, fase) -> {area, jaw_ref, d_rayo, f_px} capturados
         self.failed = {}                 # mano -> texto
@@ -210,7 +211,7 @@ class JawCalibrator:
             return None
         self.jaws, self.do_align = bool(jaws), bool(align and self.targets)
         self.active = True; self.i = 0; self.values = {}; self.done = {}; self.align = {}; self.failed = {}
-        self.marker_mm = {}; self.extra = {}
+        self.marker_mm = {}; self.extra = {}; self.k_fusion_por_mano = {}
         self.afailed = {}; self.retries = {}
         self.result = None; self.msg = None; self._t_step = now; self._reset_hold()
         return self.progress_txt()
@@ -419,6 +420,7 @@ class JawCalibrator:
             mm = self.marker_mm_mano(hand)
             if mm is not None:
                 self.marker_mm[hand] = mm
+                self.k_fusion_por_mano[hand] = self.k_fusion_mano(hand)
             self.msg = (f"{_hs(hand)} alineada: error {fit['residual_mm']:.1f} mm (antes {fit['residual_antes_mm']:.1f} mm, "
                         f"{'traslación + escala/giro' if fit['modelo'] == 'similitud' else 'traslación'})"
                         + (f" · tamaño de funda {mm:.1f} mm" if mm is not None else ""))
@@ -434,6 +436,12 @@ class JawCalibrator:
         for q in range(n):
             self.values.pop((hand, f"touch{q}"), None)
         self.msg = f"{_hs(hand)} alineación con {self.afailed[hand]}: repite los 4 toques"
+
+    def k_fusion_mano(self, hand):
+        """1.3.50: k_fusion de la mano = A_cerrada / A_una funda (pasos ABIERTA/CERRADA), acotado a [1, 2]; 1,5 si falta algo."""
+        op = self.extra.get((hand, "open")) or {}; cl = self.extra.get((hand, "closed")) or {}
+        a_single = op.get("jaw_ref") or (None if not op.get("area") else op["area"] / 2.0)
+        return k_fusion(cl.get("area"), a_single)
 
     def marker_mm_mano(self, hand):
         """1.3.49: marker_mm efectivo de la mano con sus 4 toques (o None si faltan distancias/areas/focal)."""
@@ -473,7 +481,8 @@ class JawCalibrator:
                        "cerrada": cerr, "abierta": abi,
                        "alineacion": {h: alineacion_a_json(m) | {"residual_antes_mm": round(m["residual_antes_mm"], 2)}
                                       for h, m in self.align.items()},
-                       "marker_mm": {h: round(v, 2) for h, v in self.marker_mm.items()}}
+                       "marker_mm": {h: round(v, 2) for h, v in self.marker_mm.items()},
+                       "k_fusion": {h: round(v, 3) for h, v in self.k_fusion_por_mano.items()}}
         self.msg = ("PINZAS CALIBRADAS: " if ok else "CALIBRACIÓN INCOMPLETA: ") + " | ".join(partes)
         if not ok:
             self.msg += " · C = repetir (1 = solo IZQ, 2 = solo DER)"

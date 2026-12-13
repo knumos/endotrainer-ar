@@ -69,6 +69,9 @@ JAW_DEFAULTS = {
     # de borde se CONSERVA si esta a <= max_jump_frac de la posicion previa de esa mano (continuidad); sin posicion previa
     # o lejos, se descarta como antes (objetos fijos de la caja).
     "border_continuity": True,
+    # 1.3.50 (Phys): radio de esa continuidad (fraccion de la altura): 0,10 (~70 px en 720p). Antes 0,25 (max_jump_frac, ~180 px):
+    # un objeto fijo del borde a ~150 px de la mano podia entrar y ganar por area.
+    "border_continuity_frac": 0.10,
 }
 
 # PROTOTIPO phys/deteccion-mordazas (tracking.jaw_robust, OFF por defecto = 1.3.24 identico). APROXIMADOS.
@@ -316,7 +319,7 @@ class ColorMarkerTracker(InstrumentTracker):
             cont = [False] * len(blobs)
             if prev_b is not None and self.jaw.get("border_continuity", True):
                 # 1.3.49: continuidad: la cinta seguida que llega al borde (toque del ID 3 / esquinas) se conserva
-                jump_b = float(self.jaw["max_jump_frac"]) * hh
+                jump_b = float(self.jaw.get("border_continuity_frac", 0.10)) * hh   # 1.3.50: radio propio (antes max_jump_frac)
                 cont = [e and float(np.hypot(b[1][0] - prev_b[0], b[1][1] - prev_b[1])) <= jump_b for e, b in zip(en_borde, blobs)]
             self._border_kept = sum(cont)
             borde = [r_ for r_, e, k_ in zip(rects, en_borde, cont) if e and not k_]

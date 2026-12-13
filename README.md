@@ -4,7 +4,7 @@ Prototipo de realidad aumentada para entrenar cirugía laparoscópica y de míni
 
 An augmented-reality prototype for practicing laparoscopic and minimally invasive surgery in a box trainer, using real instruments and a USB camera.
 
-**Versión actual / Current version: 1.3.49.** Repositorio: [knumos/endotrainer-ar](https://github.com/knumos/endotrainer-ar).
+**Versión actual / Current version: 1.3.50.** Repositorio: [knumos/endotrainer-ar](https://github.com/knumos/endotrainer-ar).
 
 ---
 
@@ -131,6 +131,12 @@ La anatomía y las métricas son aproximadas. No se recogen datos de pacientes: 
 
 La carpeta [`web/`](web/) es un **simulador web anterior, congelado**. Ya no se actualiza a la par del motor 3D de escritorio.
 
+### Novedades de la 1.3.50
+
+- **Sin pinza virtual en ninguna modalidad:** tampoco en el laparoscopio virtual (`v`) se dibuja ya la pinza de las manos reales (`render.pinza_virtual: false`; `true` la devuelve). Las puntas rastreadas siguen siendo los puntos de interacción.
+- **Profundidad con la pinza cerrada sin frame abierto previo** (p. ej. al entrar a un ejercicio con la pinza ya cerrada): el área de las 2 fundas fusionadas se divide por el `k_fusion` de esa mano (calibrado, guardado en `calibracion_pinzas.json`; 1,5 si falta) antes de usar su `marker_mm`. Antes la punta salía flotando sobre el tejido.
+- **Mira de la calibración con distorsión de lente** (`dist`) y **continuidad de borde más estricta** (`tracking.jaw_border_continuity_frac: 0.10`, ~70 px en 720p).
+
 ### Novedades de la 1.3.49
 
 - **Punta = extremo distal de la funda** (no su centroide, que quedaba ~9-10 mm atrás con fundas de 11-19 mm). Mismo punto con la pinza abierta (2 cintas) y cerrada. `tracking.jaw_tip_mode: centroide` vuelve a 1.3.48.
@@ -158,7 +164,7 @@ La carpeta [`web/`](web/) es un **simulador web anterior, congelado**. Ya no se 
 
 ### Versionado
 
-La versión actual del código es **1.3.49** (`endotrainer.__version__`). El historial local tiene cientos de commits acumulados (el detalle de cada entrega está en el historial de git). La idea de este repositorio es mantener esa evolución ordenada, con etiquetas de versión al publicar.
+La versión actual del código es **1.3.50** (`endotrainer.__version__`). El historial local tiene cientos de commits acumulados (el detalle de cada entrega está en el historial de git). La idea de este repositorio es mantener esa evolución ordenada, con etiquetas de versión al publicar.
 
 ### Autor
 
@@ -293,6 +299,12 @@ Anatomy and scores are approximate. The project does not collect patient data: p
 
 The [`web/`](web/) folder is a **frozen earlier web simulator**. It is no longer kept in step with the desktop 3D engine.
 
+### What's new in 1.3.50
+
+- **No virtual forceps in any mode:** the tracked hands' forceps are no longer drawn in the virtual laparoscope (`v`) either (`render.pinza_virtual: false`; `true` restores it). Tracked tips remain the interaction points.
+- **Depth with closed forceps and no earlier open frame** (e.g. entering an exercise already closed): the merged two-sleeve area is divided by that hand's `k_fusion` (calibrated, saved in `calibracion_pinzas.json`; 1.5 if missing) before applying its `marker_mm`. Previously the tip floated above the tissue.
+- **Calibration crosshair uses lens distortion** (`dist`) and **tighter border continuity** (`tracking.jaw_border_continuity_frac: 0.10`, ~70 px at 720p).
+
 ### What's new in 1.3.49
 
 - **Tip = distal end of the sleeve** (not its centroid, which sat ~9-10 mm behind with 11-19 mm sleeves). Same point with the forceps open (2 tapes) or closed. `tracking.jaw_tip_mode: centroide` restores 1.3.48.
@@ -320,7 +332,7 @@ The [`web/`](web/) folder is a **frozen earlier web simulator**. It is no longer
 
 ### Versioning
 
-The current code version is **1.3.49** (`endotrainer.__version__`). Local history contains hundreds of commits; the detail of each release lives in git history. This repository is meant to keep that evolution organized, with version tags when it is published.
+The current code version is **1.3.50** (`endotrainer.__version__`). Local history contains hundreds of commits; the detail of each release lives in git history. This repository is meant to keep that evolution organized, with version tags when it is published.
 
 ### Author
 

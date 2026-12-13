@@ -307,13 +307,18 @@ class SinPinzaVirtualEnAR(unittest.TestCase):
         return seen[-1]
 
     def test_ar_oculta_la_pinza_virtual_de_manos_reales_y_virtual_la_dibuja(self):
+        # 1.3.50: ya NO se dibuja tampoco en el laparoscopio virtual por defecto (render.pinza_virtual: true la devuelve)
         sim = self.sim; sim.mouse["enabled"] = False
         tools = self._frame_con_pinza(sim, True)
         self.assertTrue(tools and all(x.get("novis") for x in tools))              # AR: invisible (la punta sigue en 'pos')
         self.assertTrue(all("pos" in x for x in tools))
-        tools = self._frame_con_pinza(sim, False)
-        self.assertTrue(tools and not any(x.get("novis") for x in tools))           # laparoscopio virtual: se dibuja
-        self.assertFalse(any(x.get("occ") for x in tools))                          # ...y sin oclusor de camara real
+        sim.pinza_virtual = True
+        try:
+            tools = self._frame_con_pinza(sim, False)
+            self.assertTrue(tools and not any(x.get("novis") for x in tools))       # laparoscopio virtual con render.pinza_virtual: true
+            self.assertFalse(any(x.get("occ") for x in tools))                      # ...y sin oclusor de camara real
+        finally:
+            sim.pinza_virtual = False
         sim.pinza_virtual_ar = True
         try:
             tools = self._frame_con_pinza(sim, True)
@@ -404,8 +409,8 @@ class VersionYDocs(unittest.TestCase):
 
     def test_version_y_claves_documentadas(self):
         import endotrainer
-        self.assertEqual(endotrainer.__version__, "1.3.49")
-        self.assertEqual(json.load(open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8"))["version"], "1.3.49")
+        self.assertEqual(endotrainer.__version__, "1.3.50")
+        self.assertEqual(json.load(open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8"))["version"], "1.3.50")
         for rel in ("README.md", "FEATURES.md", os.path.join("docs", "GUIA_PRIMER_USO.md")):
             self.assertIn("1.3.48", self._read(rel), rel)
         g = self._read(os.path.join("docs", "GUIA_PRIMER_USO.md"))

@@ -597,7 +597,7 @@ GL_FRAME = _GLFrame()
 
 class Sim3D:
     # 1.3.48: valores por defecto de clase (instancias creadas con __new__ en pruebas/guiones no pasan por __init__)
-    pose_ar = False; jcal = None; pinza_virtual_ar = False; pinza_sombra_ar = False; cal_path = None; cal_cfg = {}
+    pose_ar = False; jcal = None; pinza_virtual_ar = False; pinza_virtual = False; pinza_sombra_ar = False; cal_path = None; cal_cfg = {}
 
     def __init__(self, w=1280, h=720, preset="auto", backend_name=None, local_cfg=None, calib=None, verbose=True, procedure="pelvis",
                  gl_ctx=None):
@@ -735,12 +735,15 @@ class Sim3D:
                 pass
         self.pose_congelada_on = bool(_pc.get("activar", True))
         self.cal_pose = FrozenPose(self.reg.obj, self.K, self.dist, max_reproj=self.reg.max_reproj, **_pk)
+        self.k_fusion_mano = {}          # 1.3.50: mano -> k_fusion (A_cerrada / A_una funda) de la calibracion; vacio = K_FUSION_DEFECTO
         self.marker_mm_mano = {}         # mano -> marker_mm efectivo (UNA funda), de los toques; vacio = tracking.depth.marker_mm
         self._shaft_ref = {}             # entrada del vastago del frame anterior -> direccion de la punta distal
         self._cal_tip_px = {}            # punta (px de la camara) de la mano en calibracion (mira del cartel de toques)
         self.cal_pose_frames = 0
         _rn = (local_cfg or {}).get("render")                          # 1.3.48: render.pinza_virtual_ar (false = sin pinza virtual en AR)
         self.pinza_virtual_ar = bool(_rn.get("pinza_virtual_ar", False)) if isinstance(_rn, dict) else False
+        # 1.3.50: render.pinza_virtual (false = sin pinza virtual de manos reales TAMBIEN en el laparoscopio virtual, tecla v)
+        self.pinza_virtual = bool(_rn.get("pinza_virtual", False)) if isinstance(_rn, dict) else False
         self.pinza_sombra_ar = bool(_rn.get("pinza_sombra_ar", False)) if isinstance(_rn, dict) else False   # sombra de la punta invisible
         self.jcal = None; self.pose_ar = False; self.align_models = {}; self.cal_path = None
         self._real_hands = set(); self._occ_pos = {}
@@ -951,6 +954,16 @@ class Sim3D:
         v = (getattr(self, "marker_mm_mano", None) or {}).get(hand)
         return float(v) if v else self.depth_cfg["marker_mm"]
 
+    def k_fusion_de(self, hand):
+        """1.3.50: k_fusion = A_cerrada / A_una funda de la mano (calibracion guiada, acotado a [1, 2]) o K_FUSION_DEFECTO (1,5)."""
+        from endotrainer.tracking.jaw_calib import K_FUSION_DEFECTO, K_FUSION_RANGO
+        v = (getattr(self, "k_fusion_mano", None) or {}).get(hand)
+        try:
+            v = float(v)
+        except (TypeError, ValueError):
+            return K_FUSION_DEFECTO
+        return min(K_FUSION_RANGO[1], max(K_FUSION_RANGO[0], v)) if math.isfinite(v) else K_FUSION_DEFECTO
+
     def _tip_depth(self, hand):
         """Profundidad monocular APROXIMADA de la punta (m) o None (= superficie). Usa el area de las dos marcas /2
         (tracking.depth.marker_mm = diametro de UNA marca) y se congela mientras la pinza cierra o esta cerrada:
@@ -971,7 +984,13 @@ class Sim3D:
         if single and hand in self._depth_frozen:
             return self._depth_frozen[hand]
         a = self._areas.get(hand)
-        z = depth_from_area(None if not a else (float(a) if single else a / 2.0), float(self.K[0, 0]), self.marker_mm_de(hand))
+        if a and closing and nb == 1:
+            # 1.3.50: pinza cerrada SIN frame abierto previo (nada congelado): el blob son las 2 fundas fusionadas
+            # (A_cerrada ~ k_fusion x A_una) y marker_mm es de UNA funda: se divide por k_fusion, no por 2 ni se usa tal cual.
+            a_ef = float(a) / self.k_fusion_de(hand)
+        else:
+            a_ef = None if not a else (float(a) if single else a / 2.0)
+        z = depth_from_area(a_ef, float(self.K[0, 0]), self.marker_mm_de(hand))
         if closing:
             return z
         if z is None:
@@ -1253,8 +1272,9 @@ class Sim3D:
         ar_now = bool(vis.get("pose_ar", self.mode != "virtual"))
         # 1.3.48: en AR la pinza virtual no se dibuja (nunca coincidia con la real); la punta rastreada sigue siendo el punto de
         # interaccion (agarre, contacto, corte) y el oclusor de la pinza real se conserva. En el laparoscopio virtual (v) o sin
-        # hoja se dibuja como siempre. render.pinza_virtual_ar: true devuelve el comportamiento de 1.3.47.
-        ocultar_virtual = ar_now and not self.pinza_virtual_ar
+        # hoja se dibujaba como siempre. 1.3.50: tampoco en el laparoscopio virtual (v) ni sin hoja: render.pinza_virtual (false)
+        # manda fuera de AR y render.pinza_virtual_ar (false) en AR; true en cada una devuelve el comportamiento de 1.3.47/1.3.48.
+        ocultar_virtual = (not self.pinza_virtual_ar) if ar_now else (not self.pinza_virtual)
         occ_en = bool(self.renderer.occ_cfg.get("enabled", True)); self.occ_stats["frames"] += 1; n_occ = 0
         for hand, tl in tools.items():
             pos = tl["pos"] + (np.array([0, 0, self.c["grasp"]["lift_m"]]) if hand in self.tissue.grab else 0)
@@ -1531,7 +1551,10 @@ class Sim3D:
         C = P @ R.T + tv[None]
         if np.any(C[:, 2] <= 1e-4):
             return None
-        uv = np.stack([K[0, 0] * C[:, 0] / C[:, 2] + K[0, 2], K[1, 1] * C[:, 1] / C[:, 2] + K[1, 2]], 1)
+        # 1.3.50 (Phys): con la distorsion de la camara (self.dist) para empatar con reproj_error; dist None/0 = pinhole de antes
+        dist = getattr(self, "dist", None)
+        uv = cv2.projectPoints(P.reshape(-1, 1, 3), cv2.Rodrigues(R)[0], tv.reshape(3, 1), np.asarray(K, float),
+                               None if dist is None else np.asarray(dist, float))[0].reshape(-1, 2)
         sc = self._src_to_screen(uv)
         c = (int(round(sc[0, 0])), int(round(sc[0, 1]))); rad = max(6, int(round(float(np.hypot(*(sc[1] - sc[0]))))))
         tp = (self._cal_tip_px or {}).get(hand)
@@ -1909,6 +1932,8 @@ class Sim3D:
             self.jaw_cal_result = jc.result
             for h_, m_ in jc.align.items():
                 self.__dict__.setdefault("align_models", {})[h_] = m_              # 1.3.48: se aplica de inmediato a la punta de interaccion
+            for h_, v_ in (getattr(jc, "k_fusion_por_mano", None) or {}).items():
+                self.__dict__.setdefault("k_fusion_mano", {})[h_] = float(v_)       # 1.3.50: para _tip_depth con la pinza cerrada
             for h_, v_ in (getattr(jc, "marker_mm", None) or {}).items():
                 self.__dict__.setdefault("marker_mm_mano", {})[h_] = float(v_)     # 1.3.49: profundidad con el tamano de SU funda
                 self._depth_frozen.pop(h_, None)
@@ -2091,6 +2116,8 @@ class Sim3D:
                 d.setdefault("alineacion", {}).update({k: alineacion_a_json(m) for k, m in jc.align.items()})
             if getattr(jc, "marker_mm", None):          # 1.3.49 (archivos viejos sin la clave: se usa tracking.depth.marker_mm)
                 d.setdefault("marker_mm", {}).update({k: round(float(v), 2) for k, v in jc.marker_mm.items()})
+            if getattr(jc, "k_fusion_por_mano", None):  # 1.3.50 (archivos viejos sin la clave: K_FUSION_DEFECTO = 1,5)
+                d.setdefault("k_fusion", {}).update({k: round(float(v), 3) for k, v in jc.k_fusion_por_mano.items()})
             tmp = path + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
                 _json.dump(d, f, ensure_ascii=False, indent=1)
@@ -2136,6 +2163,14 @@ class Sim3D:
                 continue
             if math.isfinite(v) and MARKER_MM_RANGO[0] <= v <= MARKER_MM_RANGO[1]:
                 self.__dict__.setdefault("marker_mm_mano", {})[str(h)] = v; out.setdefault("marker_mm", []).append(h)
+        from endotrainer.tracking.jaw_calib import K_FUSION_RANGO
+        for h, v in (d.get("k_fusion") or {}).items() if isinstance(d.get("k_fusion"), dict) else ():
+            try:
+                v = float(v)
+            except (TypeError, ValueError):
+                continue
+            if math.isfinite(v) and K_FUSION_RANGO[0] <= v <= K_FUSION_RANGO[1]:
+                self.__dict__.setdefault("k_fusion_mano", {})[str(h)] = v; out.setdefault("k_fusion", []).append(h)
         return out
 
     def cal_cfg_align(self, por_mano):
@@ -2175,6 +2210,8 @@ class Sim3D:
                    "alineacion_aplicada": bool(getattr(self, "align_models", None)) and self.alineacion_aplicar(),
                    "pinza_virtual_ar": bool(self.pinza_virtual_ar), "archivo": getattr(self, "cal_path", None),
                    "marker_mm_por_mano": {k: round(float(v), 2) for k, v in (getattr(self, "marker_mm_mano", None) or {}).items()},
+                   "k_fusion_por_mano": {k: round(float(v), 3) for k, v in (getattr(self, "k_fusion_mano", None) or {}).items()},
+                   "pinza_virtual": bool(getattr(self, "pinza_virtual", False)),
                    "pose_congelada": {"activada": bool(getattr(self, "pose_congelada_on", True)),
                                       "frames": getattr(self, "cal_pose_frames", 0),
                                       "congelados": getattr(getattr(self, "cal_pose", None), "freezes", 0),
