@@ -4,7 +4,7 @@ Prototipo de realidad aumentada para entrenar cirugía laparoscópica y de míni
 
 An augmented-reality prototype for practicing laparoscopic and minimally invasive surgery in a box trainer, using real instruments and a USB camera.
 
-**Versión actual / Current version: 1.3.53.** Repositorio: [knumos/endotrainer-ar](https://github.com/knumos/endotrainer-ar).
+**Versión actual / Current version: 1.3.54.** Repositorio: [knumos/endotrainer-ar](https://github.com/knumos/endotrainer-ar).
 
 ---
 
@@ -131,6 +131,11 @@ La anatomía y las métricas son aproximadas. No se recogen datos de pacientes: 
 
 La carpeta [`web/`](web/) es un **simulador web anterior, congelado**. Ya no se actualiza a la par del motor 3D de escritorio.
 
+### Novedades de la 1.3.54
+
+- **Shader realista de tejido húmedo (`render.shader_realista`, activo por defecto en la colecistectomía):** look tipo LAP Mentor sin salir de Python/ModernGL. Doble lóbulo especular (película serosa nítida + brillo ancho) con luz coaxial del laparoscopio, *subsurface scattering* aproximado (tejido traslúcido, no plástico), relieve procedural por material en coordenadas de reposo (no se desliza al deformar): **grasa** en glóbulos amarillo-dorados con surcos y capilares, **vesícula** verde oliva traslúcida con red de capilares, **hígado/lecho** rojo-marrón con microlobulillos, **conductos y arterias** con brillo tubular y realce de silueta, **duodeno** con serosa rosada y vasos subserosos. Oclusión por pliegues y por contacto entre estructuras, rebote rojizo de cavidad, viñeta óptica y *tone-mapping* fílmico ACES (los brillos ya no se queman en blanco).
+- **Tecla `w`:** alterna el aspecto realista / clásico en vivo (sin recompilar). En `config.yaml`: `render: {shader_realista: true}` lo activa en cualquier procedimiento y `false` lo apaga (imagen idéntica a la 1.3.53).
+
 ### Novedades de la 1.3.53
 
 - **Needle Targeting (drill D, `drill_needle_targeting`):** dianas 3D a distintas alturas y orientaciones (4/5/6 según nivel). Se pasa la punta de la aguja curva por el centro de la diana activa (amarilla); el anillo queda **verde** si la aguja entra casi paralela a la normal (≤ 30/25/20° según nivel) y **amarillo** si entra oblicua. Golpear el borde o soltar la aguja penaliza; en residente y cirujano cada diana pide una mano (obliga a **transferir** la aguja). Flechas de pronación/supinación (`l`/`L`), **Reset Needle** con `N` o el botón.
@@ -190,7 +195,7 @@ La carpeta [`web/`](web/) es un **simulador web anterior, congelado**. Ya no se 
 
 ### Versionado
 
-La versión actual del código es **1.3.53** (`endotrainer.__version__`). El historial local tiene cientos de commits acumulados (el detalle de cada entrega está en el historial de git). La idea de este repositorio es mantener esa evolución ordenada, con etiquetas de versión al publicar.
+La versión actual del código es **1.3.54** (`endotrainer.__version__`). El historial local tiene cientos de commits acumulados (el detalle de cada entrega está en el historial de git). La idea de este repositorio es mantener esa evolución ordenada, con etiquetas de versión al publicar.
 
 ### Autor
 
@@ -325,6 +330,11 @@ Anatomy and scores are approximate. The project does not collect patient data: p
 
 The [`web/`](web/) folder is a **frozen earlier web simulator**. It is no longer kept in step with the desktop 3D engine.
 
+### What's new in 1.3.54
+
+- **Realistic wet-tissue shader (`render.shader_realista`, on by default in cholecystectomy):** LAP Mentor-like look without leaving Python/ModernGL. Two specular lobes (sharp serous film + broad sheen) under the coaxial laparoscope light, approximate subsurface scattering, per-material procedural relief in rest coordinates (does not slide when the mesh deforms): golden lobulated **fat** with grooves and capillaries, translucent olive **gallbladder** with a capillary network, red-brown **liver bed** with micro-lobules, **ducts and arteries** with tubular gloss and Fresnel rim, pink **duodenal serosa** with subserosal vessels. Crease and contact occlusion, reddish cavity bounce, optical vignette and ACES filmic tone mapping (wet highlights no longer clip to flat white).
+- **Key `w`:** toggles realistic / classic look live (no recompile). In `config.yaml`: `render: {shader_realista: true}` enables it for any procedure and `false` disables it (image identical to 1.3.53).
+
 ### What's new in 1.3.53
 
 - **Needle Targeting (drill D, `drill_needle_targeting`):** 3D targets at different heights and orientations (4/5/6 by level). Pass the curved needle tip through the centre of the active (yellow) target; the ring turns **green** when the needle enters nearly along the normal (≤ 30/25/20° by level) and **yellow** when oblique. Hitting the rim or dropping the needle is penalized; at resident and surgeon levels each target asks for a hand (forcing a needle **transfer**). Pronation/supination arrows (`l`/`L`), **Reset Needle** with `N` or the button.
@@ -384,7 +394,7 @@ The [`web/`](web/) folder is a **frozen earlier web simulator**. It is no longer
 
 ### Versioning
 
-The current code version is **1.3.53** (`endotrainer.__version__`). Local history contains hundreds of commits; the detail of each release lives in git history. This repository is meant to keep that evolution organized, with version tags when it is published.
+The current code version is **1.3.54** (`endotrainer.__version__`). Local history contains hundreds of commits; the detail of each release lives in git history. This repository is meant to keep that evolution organized, with version tags when it is published.
 
 ### Author
 

@@ -657,6 +657,8 @@ class Sim3D:
         self.port = self.c.get("port"); self.port_hits = 0; self.port_conflict_s = 0.0; self._port_in = False; self._port_last_hit = -1e9; self.port_min_mm = None
         self.max_sub = self.tissue.substeps
         self.w, self.h = w, h
+        from .shader_realista import resolver as _sr_resolver         # 1.3.54: render.shader_realista (auto por procedimiento)
+        self.c["render"] = {**self.c["render"], "shader_realista": _sr_resolver(self.c, local_cfg, procedure)}
         self.renderer = LapRenderer(self.tissue, w, h, self.c, self.c["colors"], ctx=gl_ctx)
         self.K, self.dist = intrinsics(w, h, self.c["camera"]["hfov_deg"], calib)
         self.reg = ArucoRegistrar(self.c, self.K, self.dist)
@@ -3331,6 +3333,8 @@ def _handle_key(sim, kc, clock, m, get_out, private_png):
     elif kc == ord('h'): sim.show_help = not sim.show_help
     elif kc == ord('d'): sim.debug = not sim.debug
     elif kc == ord('g'): sim.show_gl = not sim.show_gl      # panel de pasadas GL (opcion D; datos con --gl-timers)
+    elif kc == ord('w') and getattr(sim.renderer, "realista", False):   # 1.3.54: shader realista ON/OFF en vivo
+        print("Shader realista:", "ON" if sim.renderer.set_realista(not sim.renderer.real_on) else "OFF")
     elif kc in (ord('n'), ord('p')): sim.step_hint(+1)       # n oficial; p alias (versiones <= 1.3.32)
     elif kc == ord('b'): sim.step_hint(-1)
     elif kc == ord('r'):

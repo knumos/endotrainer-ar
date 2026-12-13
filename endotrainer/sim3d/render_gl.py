@@ -312,6 +312,8 @@ class LapRenderer:
                     rel_()
                     self.rd_act[e_] = False; self.rd_motivos[e_] = f"init fallo: {e!r}"[:160]
                     self.rd_avisos.append(f"render_d.{e_} desactivado: fallo al crear {que}")
+        # 1.3.54: shader realista (render.shader_realista; Sim3D lo resuelve por procedimiento). OFF = sin inyeccion.
+        self.realista = bool(self.rc.get("shader_realista", False)); self.real_on = self.realista
         self._vs_mesh_src, fs = self._mesh_sources()
         self._fs_mesh_src = inject(fs) if self._sombra_on else fs
         if self.smap is not None and self._sombra_on and self.smap["modo"] == "mapa":
@@ -327,11 +329,13 @@ class LapRenderer:
                 if self.rd_act.get(e_):
                     rel_(); self.rd_act[e_] = False; self.rd_motivos[e_] = f"shader fallo: {e!r}"[:160]
                     self.rd_avisos.append(f"render_d.{e_} desactivado: el shader no compila")
+            if self.realista:
+                self.realista = self.real_on = False; self.rd_avisos.append("shader_realista desactivado: el shader no compila")
             self._vs_mesh_src = VS_MESH; self._fs_mesh_src = inject(FS_MESH) if self._sombra_on else FS_MESH
             self.p_mesh = ctx.program(vertex_shader=VS_MESH, fragment_shader=self._fs_mesh_src)
         self.sombra_last = None                # (n, A, B, P) del ultimo frame (tests y capturas)
         self.p_pts = ctx.program(vertex_shader=VS_PTS, fragment_shader=FS_PTS)
-        self.p_post = ctx.program(vertex_shader=VS_POST, fragment_shader=FS_POST)
+        self.p_post = ctx.program(vertex_shader=VS_POST, fragment_shader=self._fs_post())
         quad = self.b_quad = ctx.buffer(np.array([-1, -1, 1, -1, -1, 1, 1, 1], np.float32))
         self.vao_bg = ctx.vertex_array(self.p_bg, [(quad, "2f", "p")])
         self.vao_post = ctx.vertex_array(self.p_post, [(quad, "2f", "p")])
@@ -381,6 +385,15 @@ class LapRenderer:
         self.b_pos = ctx.buffer(reserve=n * 12); self.b_nrm = ctx.buffer(reserve=n * 12)
         self.b_col = ctx.buffer(self.vcol.tobytes()); self.b_bld = ctx.buffer(reserve=n * 4)
         self.b_idx = None; self._topo = -1; self.vao_t = None
+        self.b_rp_r = None
+        if self.realista:                      # 1.3.54: posicion de reposo (relieve que no se desliza al deformar)
+            from . import shader_realista as SR
+            self.b_rp_r = ctx.buffer(np.ascontiguousarray(tissue.scene.X, np.float32).tobytes())
+            self._smid = [SR.mat_estructura(s_) for s_ in tissue.scene.structures]
+            self._tmid = SR.mat_tejido(tissue)
+            nseg, sA, sB = SR.segmentos(tissue.scene.structures)
+            _u(self.p_mesh, "nseg", int(nseg)); _u(self.p_mesh, "segA", sA); _u(self.p_mesh, "segB", sB)
+            _u(self.p_mesh, "self_id", -1.0); _u(self.p_mesh, "mid", 0.0); _u(self.p_mesh, "use_rest", 0.0)
         self.b_smoke = ctx.buffer(reserve=4 * 4 * cfg["smoke"]["max"])
         self.vao_smoke = ctx.vertex_array(self.p_pts, [(self.b_smoke, "3f 1f", "pos", "age")])
         self.tool_vaos = []
@@ -419,7 +432,7 @@ class LapRenderer:
         self.occ_d.compare_func = ""           # se lee como sampler2D (valor), no como comparacion
         self.occ_fbo = ctx.framebuffer([self.occ_a], self.occ_d)
         self.p_occ = ctx.program(vertex_shader=VS_OCC, fragment_shader=FS_OCC)
-        self.p_post_occ = ctx.program(vertex_shader=VS_POST, fragment_shader=post_with_occlusion(FS_POST))
+        self.p_post_occ = ctx.program(vertex_shader=VS_POST, fragment_shader=post_with_occlusion(self._fs_post()))
         self.vao_post_occ = ctx.vertex_array(self.p_post_occ, [(self.b_quad, "2f", "p")])
         self._occ_cap = (0, 0); self.b_occ_pos = self.b_occ_nrm = self.b_occ_idx = self.vao_occ = None
         self._occ_res = [self.occ_a, self.occ_d, self.occ_fbo, self.p_occ, self.p_post_occ, self.vao_post_occ]
@@ -523,6 +536,9 @@ class LapRenderer:
     def _mesh_sources(self):
         """(VS, FS sin sombra) con los efectos que siguen activos. Sin efectos = las constantes de 1.3.29 (mismo objeto)."""
         vs, fs = VS_MESH, FS_MESH
+        if getattr(self, "realista", False):  # 1.3.54: primero (solo inserta; las anclas de los demas siguen unicas)
+            from . import shader_realista as SR
+            vs = SR.inject_vs(vs); fs = SR.inject_fs(fs)
         if self.detalle is not None:
             from . import detalle_normal as DN
             vs = DN.inject_vs(vs); fs = DN.inject_fs(fs, self._det_gmax)
@@ -532,10 +548,27 @@ class LapRenderer:
         if self.ao is not None:
             from . import ao_vol as AV
             fs = AV.inject_fs(fs)
+            if getattr(self, "realista", False):
+                from .shader_realista import con_ao
+                fs = con_ao(fs)
         if self.smap is not None:
             from . import sombra_mapa as SM
             fs = SM.inject_fs(fs)
         return vs, fs
+
+    def _fs_post(self):
+        """1.3.54: FS_POST con el tone-mapping ACES/vineta del shader realista (uniform real_on) o el de siempre."""
+        if getattr(self, "realista", False):
+            from .shader_realista import inject_post
+            return inject_post(FS_POST)
+        return FS_POST
+
+    def set_realista(self, on):
+        """1.3.54 (tecla w): alterna el aspecto realista en vivo sin recompilar. Solo si se compilo con el."""
+        if not self.realista:
+            return False
+        self.real_on = bool(on)
+        return self.real_on
 
     def _init_detalle(self, tissue, n=None):
         """F2: texturas 3D (RGBA8 64^3 con mipmaps + R16F capilares) y buffer rp = scene.X. UNA vez (nada por frame)."""
@@ -652,6 +685,8 @@ class LapRenderer:
                 attrs.append((self.b_ruv, "3f", "ruv"))
             if self.detalle is not None:       # F2: posicion de reposo (indices de vertice estables con la topologia)
                 attrs.append((self.b_rp, "3f", "rp"))
+            if self.b_rp_r is not None:        # 1.3.54: reposo para el relieve del shader realista
+                attrs.append((self.b_rp_r, "3f", "rp_r"))
             self.vao_t = ctx.vertex_array(pm, attrs, self.b_idx, skip_errors=True)
             self._topo = t.topo
         with tm.cpu("cpu_normales"):
@@ -860,6 +895,8 @@ class LapRenderer:
         with tm.cpu("cpu_uniforms"):
             _u(pm, "mvp", mvp); _u(pm, "eye", eye); _u(pm, "power", self.rc["light_power"])
             _u(pm, "rough", 0.42); _u(pm, "wet", 0.7); _u(pm, "alpha", 1.0); _u(pm, "procedural", 0.0)
+            if self.realista:
+                _u(pm, "real_on", 1.0 if self.real_on else 0.0); _u(pm, "use_rest", 0.0)
         with tm.cpu("cpu_sombra"):             # incluye el heightmap del tejido si nadie lo calculo antes en el frame
             if self._sombra_on:                # sombra sobre estructuras estaticas y tejido; nunca sobre instrumentos
                 from .sombra import project_tools
@@ -884,9 +921,12 @@ class LapRenderer:
         if self.detalle is not None:           # F2: unidades 4/5 (0/1 = post, 2/3 = sangrado)
             self.det_tex.use(4); self.det_cap.use(5); _u(pm, "det_tex", 4); _u(pm, "det_cap", 5)
         with tm.pase("estaticas"):
-            for s, vao in zip(t.scene.structures, self.static):
+            for i_, (s, vao) in enumerate(zip(t.scene.structures, self.static)):
                 if s["name"] in getattr(t, "vasos_ligados", {}):
                     vao = self.static_done.get(s["name"], vao)
+                if self.realista:              # 1.3.54: material por tipo de estructura (ligada = gris didactico)
+                    ligada = s["name"] in getattr(t, "vasos_ligados", {})
+                    _u(pm, "mid", 10.0 if ligada else self._smid[i_]); _u(pm, "self_id", float(i_))
                 vao.render()
         if self.ctxgl is not None:             # 1.3.44: organos de contexto (programa propio, un draw call)
             with tm.pase("contexto"):
@@ -902,6 +942,10 @@ class LapRenderer:
         if self.sangrado is not None:
             _u(pm, "bl_t", float(self._bl_t))
         _u(pm, "rough", self.rc["spec_rough"]); _u(pm, "wet", 1.0); _u(pm, "procedural", self.proc_tex); _u(pm, "alpha", opacity)
+        if self.realista:                      # 1.3.54: grasa realista (la procedural de siempre solo si render_d.detalle)
+            _u(pm, "mid", self._tmid); _u(pm, "self_id", -1.0); _u(pm, "use_rest", 1.0)
+            if self.real_on and self.detalle is None:
+                _u(pm, "procedural", 0.0)
         if self.ao is not None and self.ao_tex is not None:
             _u(pm, "ao_vol", 1.0)              # volumen solo sobre el tejido (en los tubos se autoocluiria)
         with tm.pase("tejido"):
@@ -914,6 +958,8 @@ class LapRenderer:
             with tm.pase("halo"):              # 1.3.44: halo de la critica en alerta (aditivo, a traves de la grasa)
                 self.ctxgl.draw_halo(mvp, eye, getattr(t, "alert_levels", {}), now)
         _u(pm, "procedural", 0.0); _u(pm, "alpha", 1.0); _u(pm, "rough", 0.25); _u(pm, "wet", 1.6)
+        if self.realista:
+            _u(pm, "mid", 0.0); _u(pm, "use_rest", 0.0)   # instrumentos e hilo: aspecto de siempre
         if self._sombra_on:
             _u(pm, "nsh", 0)                   # instrumentos y mallas extra (hilo, aguja) sin sombra
         if self.sangrado is not None:
@@ -989,6 +1035,8 @@ class LapRenderer:
         _u(pp, "col", 0); _u(pp, "dep", 1); _u(pp, "res", (float(self.w), float(self.h))); _u(pp, "k1", self.rc["fisheye_k"])
         _u(pp, "vig", self.rc["vignette"]); _u(pp, "focus", self.rc["dof_focus_m"]); _u(pp, "dof", self.rc["dof_strength"])
         _u(pp, "znear", near); _u(pp, "zfar", far); _u(pp, "circle", self.rc.get("circle", 1.12) * self.w / self.h)
+        if self.realista:
+            _u(pp, "real_on", 1.0 if self.real_on else 0.0)
 
     def render(self, frame_bgr, K, R, tvec, now, tools=(), opacity=0.96, dim=1.0):
         """R,tvec: mundo(tejido, m) -> camara OpenCV. Devuelve imagen BGR uint8 (h,w,3)."""
@@ -1021,9 +1069,9 @@ class LapRenderer:
             return
         ctx, mgl = self.ctx, self.mgl
         from .oclusion import post_with_occlusion
-        self.p_post_scr = ctx.program(vertex_shader=VS_POST, fragment_shader=fs_post_screen(FS_POST))
+        self.p_post_scr = ctx.program(vertex_shader=VS_POST, fragment_shader=fs_post_screen(self._fs_post()))
         self.vao_post_scr = ctx.vertex_array(self.p_post_scr, [(self.b_quad, "2f", "p")])
-        self.p_post_scr_occ = ctx.program(vertex_shader=VS_POST, fragment_shader=fs_post_screen(post_with_occlusion(FS_POST)))
+        self.p_post_scr_occ = ctx.program(vertex_shader=VS_POST, fragment_shader=fs_post_screen(post_with_occlusion(self._fs_post())))
         self.vao_post_scr_occ = ctx.vertex_array(self.p_post_scr_occ, [(self.b_quad, "2f", "p")])
         self.p_hud = ctx.program(vertex_shader=VS_HUD, fragment_shader=FS_HUD)
         self.vao_hud = ctx.vertex_array(self.p_hud, [(self.b_quad, "2f", "p")])
@@ -1120,7 +1168,7 @@ class LapRenderer:
             except Exception:  # noqa
                 pass
         self._screen_res = []; self._screen_ready = False
-        objects = [self.vao_t, self.b_idx, self.b_pos, self.b_nrm, self.b_col, self.b_bld,
+        objects = [self.vao_t, self.b_idx, getattr(self, "b_rp_r", None), self.b_pos, self.b_nrm, self.b_col, self.b_bld,
                    self.vao_smoke, self.b_smoke, self.vao_bg, self.vao_post, self.b_quad,
                    self.fbo, self.out, self.out_rb, self.cam_tex, self.col_tex, self.dep_tex,
                    self.p_bg, self.p_mesh, self.p_pts, self.p_post]

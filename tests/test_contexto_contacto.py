@@ -281,7 +281,7 @@ class Integracion(unittest.TestCase):
 
     def test_apagado_como_v1_3_43(self):          # 1.3.45: salvo el recorte del duodeno critico (golden actualizado)
         from endotrainer.sim3d.app3d import proc_cfg
-        sim = self._sim({"contexto": "off"})
+        sim = self._sim({"contexto": "off", "render": {"shader_realista": False}})     # 1.3.54: golden sin shader realista
         try:
             self.assertFalse(sim.contexto_on); self.assertIsNone(sim.tissue.ctx_contacto); self.assertIsNone(sim.renderer.ctxgl)
             self.assertIsNone(sim.renderer.tool_cols)

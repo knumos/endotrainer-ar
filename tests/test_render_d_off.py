@@ -95,7 +95,7 @@ class RenderOff(unittest.TestCase):
 
     def test_golden_v1329(self):
         for proc, gold in GOLDEN_1329.items():
-            sim, imgs = _scene(None, proc)
+            sim, imgs = _scene({"render": {"shader_realista": False}}, proc)     # 1.3.54: golden = shaders de 1.3.29
             info = sim.renderer.ctx.info
             if info.get("GL_RENDERER") != GOLDEN_GL[0] or GOLDEN_GL[1] not in info.get("GL_VERSION", ""):
                 sim.renderer.release(); self.skipTest(f"golden solo en {GOLDEN_GL}: aqui {info.get('GL_RENDERER')}")
