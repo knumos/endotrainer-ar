@@ -152,7 +152,7 @@ class SinPinzas(unittest.TestCase):
 
     def test_cinta_real_se_sigue_detectando(self):
         from endotrainer.tracking.color_marker import ColorMarkerTracker
-        t = ColorMarkerTracker(min_area=40, smoothing=0.0, hold_frames=0)
+        t = ColorMarkerTracker(min_area=40, smoothing=0.0, hold_frames=0, jaw={"tip_mode": "centroide"})   # 1.3.49: mide el centroide
         dets = t.update(frame_sin_pinzas(cinta=(160, 100)), max_jaw_px=60, now=0.0)
         iz = [d for d in dets if d.name == "izquierda"]
         self.assertEqual(len(iz), 1); self.assertLess(abs(iz[0].x - 160) + abs(iz[0].y - 100), 4)

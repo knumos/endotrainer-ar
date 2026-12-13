@@ -161,7 +161,7 @@ También puedes lanzar uno directamente, por ejemplo `run3d_windows.bat tamis` o
   La puntuación es **APROXIMADA y no está validada**; sirve para comparar tus propios intentos.
 
 ### Calibrar las pinzas, una a una (1.3.48)
-Antes había que cerrar/abrir las dos pinzas a la vez y pulsar `C` dos veces. Ahora se calibra **una mano cada vez y se captura sola**: no hay que teclear con las manos ocupadas. Pulsa **`C`** una vez y sigue el cartel grande de abajo. Cada paso se captura cuando lo que pide se ve **estable ~1,5 s** (barra y cuenta atrás: «Mantenla quieta… 0,9 s»). Si te mueves o la pinza se pierde, la cuenta vuelve a empezar y el cartel dice por qué.
+Antes había que cerrar/abrir las dos pinzas a la vez y pulsar `C` dos veces. Ahora se calibra **una mano cada vez y se captura sola**: no hay que teclear con las manos ocupadas. Pulsa **`C`** una vez y sigue el cartel grande de abajo (en los toques, al centro; 1.3.49). Cada paso se captura cuando lo que pide se ve **estable ~1,5 s** (barra y cuenta atrás: «Mantenla quieta… 0,9 s»). Si te mueves o la pinza se pierde, la cuenta vuelve a empezar y el cartel dice por qué.
 
 Pasos para **cada mano** (primero la izquierda y luego la derecha; con las dos son 12 pasos):
 
@@ -193,6 +193,15 @@ calibracion_mordazas:
   archivo: calibracion_pinzas.json
   alineacion: {activar: true, aplicar: true}   # activar: false = solo mordazas, sin los 4 toques
 ```
+
+#### Cambios de la calibración en 1.3.49
+- Mientras calibras, el panel de texto de **arriba a la izquierda se oculta** (tapaba el marcador ID 0).
+- En los **4 toques** el cartel va al **centro** y ves una **mira** sobre el marcador que toca (verde = hoja fijada) y un **punto rosa en la punta** que detecta el sistema, unidos por una línea: es el offset real en vivo.
+- La hoja se **fija (pose congelada)** al empezar los toques, con los 4 marcadores a la vista unos instantes: así puedes tapar esquinas con la pinza. Si la hoja o la cámara se mueven, el cartel dice «Se movió la hoja o la cámara» y se vuelve a fijar en cuanto ve los 4 marcadores quietos.
+- El toque vale si el marcador pedido es **el más cercano** a la punta y está a **≤ 100 mm**; si estás más cerca de otro, el cartel te dice cuál.
+- La **punta** es ahora el **extremo de la funda** (no su centro), igual con la pinza abierta o cerrada (`tracking.jaw_tip_mode`).
+- Los toques miden además el **tamaño de la funda de cada pinza** (`marker_mm` por mano, para la profundidad) y se guarda en `calibracion_pinzas.json`.
+- Calibrar el color ya no pide un brillo mínimo alto (V mínimo ≤ 85): la funda en sombra no se pierde.
 
 #### Sin pinza virtual en AR (1.3.48)
 En AR (hoja ArUco) ya **no se dibuja la pinza virtual** sobre la imagen: nunca coincidía con la real. Lo que se ve es tu pinza real; las puntas rastreadas y el estado ABIERTA/CERRADA siguen siendo los **puntos de interacción invisibles** (agarrar, tocar objetivos, cortar) y la pinza real sigue **tapando el tejido** donde está delante (oclusión, tecla `x`). En el laparoscopio virtual (`v`) o sin hoja a la vista sí se dibuja el instrumento virtual, porque no hay pinza real alineada. El cursor del ratón (`u`) sigue dibujando una pinza para depurar. `render.pinza_virtual_ar: true` devuelve el comportamiento de 1.3.47; `render.pinza_sombra_ar: true` conserva solo la sombra de la punta.

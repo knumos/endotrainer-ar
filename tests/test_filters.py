@@ -24,7 +24,7 @@ class TestOneEuro(unittest.TestCase):
         hsv_col = cv2.cvtColor(np.uint8([[[90, 255, 255]]]), cv2.COLOR_HSV2BGR)[0, 0].tolist()
         mk = {"izquierda": {"lower": [80, 100, 100], "upper": [100, 255, 255]}}
         for oe in (None, {"min_cutoff": 1.0, "beta": 0.02}):
-            tr = ColorMarkerTracker(mk, one_euro=oe)
+            tr = ColorMarkerTracker(mk, one_euro=oe, jaw={"tip_mode": "centroide"})   # 1.3.49: estas pruebas miden el CENTROIDE (la punta distal es nueva por defecto)
             for i in range(5):
                 im = img.copy(); cv2.circle(im, (100 + i, 120), 10, hsv_col, -1)
                 d = tr.update(im, now=i / 30)

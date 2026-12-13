@@ -33,11 +33,21 @@ HINT_AFTER_S = 25.0     # tras este tiempo sin capturar se anade la pista de mon
 MAX_REINTENTOS = 5
 # alineacion
 TOL_TOQUE_MM = 3.0      # la punta (en el plano de la hoja) no se mueve mas de esto durante la cuenta atras
-MAX_LEJOS_MM = 60.0     # punta mas lejos que esto del marcador pedido: no se captura (tocas otro sitio)
+# 1.3.49 (Phys): antes de calibrar, la punta cruda (centroide) quedaba a 60+ mm y no se capturaba nunca. Ahora el toque vale
+# si el marcador PEDIDO es el mas cercano de los 4 y la punta esta a <= MAX_LEJOS_MM de el (la toma mala se sigue
+# rechazando con MAX_RESIDUAL_MM tras fit_alineacion).
+MAX_LEJOS_MM = 100.0
 MAX_RESIDUAL_MM = 15.0  # tras el ajuste, error medio mayor que esto = toma mala: se repiten los 4 toques
 SIM_ESCALA = (0.90, 1.10)   # el modelo con escala/giro solo si ambos quedan dentro de estos limites
 SIM_GIRO_MAX_DEG = 6.0
 SIM_MEJORA_MIN_MM = 1.0     # ... y mejora el error al menos esto (y a 3/4 o menos) respecto a la sola traslacion
+# 1.3.49 (Phys): marker_mm EFECTIVO por mano (tracking.depth.marker_mm = diametro equivalente de UNA funda) medido en los
+# 4 toques: distancia real camara -> marcador a lo largo del rayo (pose congelada) y area del blob CERRADO. El blob cerrado
+# es la fusion de las dos fundas (A_cerrada ~1,25-1,6 x UNA funda por el solape), y _tip_depth usa UNA funda (area / 2 con
+# dos cintas): se divide por k_fusion = A_cerrada / A_una (pasos ABIERTA/CERRADA de la misma mano), acotado a [1, 2].
+MARKER_MM_RANGO = (5.0, 35.0)
+K_FUSION_RANGO = (1.0, 2.0)
+K_FUSION_DEFECTO = 1.5
 
 PHASE_TXT = {"open": "ABIERTA", "closed": "CERRADA"}
 HAND_TXT = {"izquierda": "IZQUIERDA", "derecha": "DERECHA"}
@@ -56,6 +66,46 @@ def _hs(k):
 
 def is_touch(phase):
     return str(phase).startswith("touch")
+
+
+def k_fusion(a_closed, a_single):
+    """A_cerrada / A_una funda acotado a K_FUSION_RANGO; K_FUSION_DEFECTO si falta alguna."""
+    try:
+        a_closed, a_single = float(a_closed), float(a_single)
+    except (TypeError, ValueError):
+        return K_FUSION_DEFECTO
+    if not (math.isfinite(a_closed) and math.isfinite(a_single)) or a_closed <= 0 or a_single <= 0:
+        return K_FUSION_DEFECTO
+    return min(K_FUSION_RANGO[1], max(K_FUSION_RANGO[0], a_closed / a_single))
+
+
+def marker_mm_de_toques(toques, f_px, a_single=None, a_closed=None):
+    """marker_mm (mm, diametro equivalente de UNA funda) desde los toques [(distancia por el rayo en m, area del blob
+    cerrado en px)], con la focal f_px. Inversa de depth_from_area: d = f * D / diam -> D = d * diam / f. Mediana de los
+    toques validos, acotada a MARKER_MM_RANGO; None sin toques validos."""
+    k = k_fusion(a_closed, a_single); vals = []
+    for d_m, a in toques or ():
+        try:
+            d_m, a = float(d_m), float(a)
+        except (TypeError, ValueError):
+            continue
+        if not (math.isfinite(d_m) and math.isfinite(a)) or d_m <= 0 or a <= 0 or not f_px or f_px <= 0:
+            continue
+        diam = math.sqrt(4.0 * (a / k) / math.pi)
+        vals.append(d_m * diam / float(f_px) * 1000.0)
+    if not vals:
+        return None
+    return float(min(MARKER_MM_RANGO[1], max(MARKER_MM_RANGO[0], median(vals))))
+
+
+def ray_distance(target_xy, cam_o):
+    """Distancia (m) del centro optico o = -R^T t al punto (x, y, 0) de la hoja (a lo largo del rayo, no z_cam)."""
+    if cam_o is None:
+        return None
+    o = np.asarray(cam_o, float).ravel()
+    if o.size != 3 or not np.all(np.isfinite(o)):
+        return None
+    return float(np.linalg.norm(np.array([target_xy[0], target_xy[1], 0.0]) - o))
 
 
 def fit_alineacion(meas, truth):
@@ -132,6 +182,8 @@ class JawCalibrator:
         self.values = {}                 # (mano, fase) -> lectura capturada
         self.done = {}                   # mano -> (cierre, apertura)
         self.align = {}                  # mano -> modelo de alineacion
+        self.marker_mm = {}              # 1.3.49: mano -> marker_mm efectivo (UNA funda) medido en los toques
+        self.extra = {}                  # 1.3.49: (mano, fase) -> {area, jaw_ref, d_rayo, f_px} capturados
         self.failed = {}                 # mano -> texto
         self.afailed = {}                # mano -> texto (alineacion)
         self.retries = {}
@@ -158,6 +210,7 @@ class JawCalibrator:
             return None
         self.jaws, self.do_align = bool(jaws), bool(align and self.targets)
         self.active = True; self.i = 0; self.values = {}; self.done = {}; self.align = {}; self.failed = {}
+        self.marker_mm = {}; self.extra = {}
         self.afailed = {}; self.retries = {}
         self.result = None; self.msg = None; self._t_step = now; self._reset_hold()
         return self.progress_txt()
@@ -179,7 +232,7 @@ class JawCalibrator:
         return f"{min(self.i + 1, len(self.steps))}/{len(self.steps)}"
 
     def _reset_hold(self):
-        self._hold_t0 = None; self._vals = []
+        self._hold_t0 = None; self._vals = []; self._xvals = []
 
     # ------------------------------------------------------------ evaluacion
     def _touch_idx(self, phase):
@@ -196,13 +249,21 @@ class JawCalibrator:
         if is_touch(phase):
             if nb > 1:
                 return False, "Veo 2 cintas: CIERRA la pinza y toca con la punta"
+            if info.get("pose_movida"):
+                return False, "Se movió la hoja o la cámara: deja ver los 4 marcadores para volver a fijar la hoja"
             if not info.get("pose_ok", True):
                 return False, "La hoja ArUco no se ve bien (necesito ≥ 2 marcadores): no la tapes del todo"
             tw = info.get("tip_world")
             if tw is None:
                 return False, f"No localizo la punta {_hs(hand)} sobre la hoja"
-            tid, txy, _ = self.targets[self._touch_idx(phase)]
+            j = self._touch_idx(phase); tid, txy, _ = self.targets[j]
             d = float(np.hypot(tw[0] - txy[0], tw[1] - txy[1]))
+            # 1.3.49: el marcador pedido debe ser el MAS CERCANO de los 4 y estar a <= max_lejos
+            ds = [float(np.hypot(tw[0] - t_[1][0], tw[1] - t_[1][1])) for t_ in self.targets]
+            jn = int(np.argmin(ds))
+            if jn != j:
+                return False, (f"La punta está más cerca del marcador ID {self.targets[jn][0]} ({ds[jn] * 1000:.0f} mm): "
+                               f"toca el ID {tid}")
             if d > self.max_lejos:
                 return False, f"La punta está a {d * 1000:.0f} mm del marcador ID {tid}: toca el CENTRO de ese marcador"
             return True, ""
@@ -259,12 +320,34 @@ class JawCalibrator:
         if moved:
             self._reset_hold()                               # se movio: reinicia la cuenta atras con esta lectura
         if self._hold_t0 is None:
-            self._hold_t0 = now; self._vals = []
-        self._vals.append(o)
+            self._hold_t0 = now; self._vals = []; self._xvals = []
+        self._vals.append(o); self._xvals.append(self._extra_sample(phase, info))
         self.reason = "Mantén la pinza QUIETA" if moved else ""
         if self.auto and now - self._hold_t0 >= self.hold_s:
-            return self._capture(now, self._median(phase, self._vals))
+            return self._capture(now, self._median(phase, self._vals), self._extra_median(self._xvals))
         return False
+
+    def _extra_sample(self, phase, info):
+        """1.3.49: lecturas para marker_mm por mano: area del blob, area de UNA cinta (jaw_ref), distancia por el rayo."""
+        x = {"area": info.get("area"), "jaw_ref": info.get("jaw_ref"), "f_px": info.get("f_px")}
+        if is_touch(phase) and self.targets:
+            x["d_rayo"] = ray_distance(self.targets[self._touch_idx(phase)][1], info.get("cam_o"))
+        return x
+
+    @staticmethod
+    def _extra_median(xs):
+        out = {}
+        for k in ("area", "jaw_ref", "f_px", "d_rayo"):
+            v = []
+            for x in xs or ():
+                try:
+                    f = float(x.get(k))
+                except (TypeError, ValueError):
+                    continue
+                if math.isfinite(f) and f > 0:
+                    v.append(f)
+            out[k] = float(median(v)) if v else None
+        return out
 
     def capture_now(self, now=None):
         """Captura manual (tecla c en pleno flujo): la lectura actual si es valida; si no, el motivo."""
@@ -276,12 +359,13 @@ class JawCalibrator:
         if not ok:
             self.reason = why
             return why
-        self._capture(now, self._sample(phase, info))
+        self._capture(now, self._sample(phase, info), self._extra_median([self._extra_sample(phase, info)]))
         return self.msg
 
-    def _capture(self, now, value):
+    def _capture(self, now, value, extra=None):
         hand, phase = self.step
         self.values[(hand, phase)] = value
+        self.extra[(hand, phase)] = dict(extra or {})
         if is_touch(phase):
             j = self._touch_idx(phase)
             self.msg = f"{_hs(hand)} punto {j + 1}/{len(self.targets)} guardado (marcador ID {self.targets[j][0]})"
@@ -332,8 +416,12 @@ class JawCalibrator:
         fit = fit_alineacion(meas, truth)
         if fit["residual_mm"] <= MAX_RESIDUAL_MM:
             self.align[hand] = fit; self.afailed.pop(hand, None)
+            mm = self.marker_mm_mano(hand)
+            if mm is not None:
+                self.marker_mm[hand] = mm
             self.msg = (f"{_hs(hand)} alineada: error {fit['residual_mm']:.1f} mm (antes {fit['residual_antes_mm']:.1f} mm, "
-                        f"{'traslación + escala/giro' if fit['modelo'] == 'similitud' else 'traslación'})")
+                        f"{'traslación + escala/giro' if fit['modelo'] == 'similitud' else 'traslación'})"
+                        + (f" · tamaño de funda {mm:.1f} mm" if mm is not None else ""))
             self.i += 1
             return
         k = self.retries[(hand, "align")] = self.retries.get((hand, "align"), 0) + 1
@@ -346,6 +434,16 @@ class JawCalibrator:
         for q in range(n):
             self.values.pop((hand, f"touch{q}"), None)
         self.msg = f"{_hs(hand)} alineación con {self.afailed[hand]}: repite los 4 toques"
+
+    def marker_mm_mano(self, hand):
+        """1.3.49: marker_mm efectivo de la mano con sus 4 toques (o None si faltan distancias/areas/focal)."""
+        toques = []; f_px = None
+        for j in range(len(self.targets)):
+            x = self.extra.get((hand, f"touch{j}")) or {}
+            toques.append((x.get("d_rayo"), x.get("area"))); f_px = f_px or x.get("f_px")
+        op = self.extra.get((hand, "open")) or {}; cl = self.extra.get((hand, "closed")) or {}
+        a_single = op.get("jaw_ref") or (None if not op.get("area") else op["area"] / 2.0)
+        return marker_mm_de_toques(toques, f_px, a_single, cl.get("area"))
 
     def _finish(self):
         self.active = False
@@ -374,7 +472,8 @@ class JawCalibrator:
                        "invertidas": sorted(h for h in hands if h in self.failed and "INVERTIDA" in self.failed[h]),
                        "cerrada": cerr, "abierta": abi,
                        "alineacion": {h: alineacion_a_json(m) | {"residual_antes_mm": round(m["residual_antes_mm"], 2)}
-                                      for h, m in self.align.items()}}
+                                      for h, m in self.align.items()},
+                       "marker_mm": {h: round(v, 2) for h, v in self.marker_mm.items()}}
         self.msg = ("PINZAS CALIBRADAS: " if ok else "CALIBRACIÓN INCOMPLETA: ") + " | ".join(partes)
         if not ok:
             self.msg += " · C = repetir (1 = solo IZQ, 2 = solo DER)"

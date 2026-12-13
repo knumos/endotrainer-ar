@@ -123,7 +123,7 @@ class TestDissection(unittest.TestCase):
 
 class TestTracker(unittest.TestCase):
     def test_two_hands(self):
-        tr = ColorMarkerTracker(smoothing=0.0)
+        tr = ColorMarkerTracker(smoothing=0.0, jaw={"tip_mode": "centroide"})   # 1.3.49: estas pruebas miden el CENTROIDE (la punta distal es nueva por defecto)
         for w, h in SIZES:
             tips = {"izquierda": (int(w * 0.3), int(h * 0.4)), "derecha": (int(w * 0.7), int(h * 0.5))}
             got = tr.tips(tr.update(synthetic_frame(w, h, tips=tips)))

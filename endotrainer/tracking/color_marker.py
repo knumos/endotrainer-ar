@@ -22,6 +22,11 @@ DEFAULT_MARKERS = {k: dict(v) for k, v in shared.data()["markers_default"].items
 HUE_MAX_SPAN = 40
 SAT_MIN = 50            # S minima por debajo de esto entran blancos, grises y piel
 MASK_MAX_FRAC = 0.05    # si un color marca > 5 % de la imagen no es la cinta de una mordaza
+# 1.3.49 (Phys): techo del minimo de V (brillo) al calibrar un color. Con SAT_MIN ya se filtran grises/piel; un V minimo
+# alto (caso real: 243 - 60 = 183) solo hace que la funda en sombra desaparezca. lower V = min(V_MIN_TECHO, max(30, v - dv)).
+V_MIN_TECHO = 85
+V_MIN_PISO = 30
+V_MIN_AVISO = 120       # hsv_problems avisa (no es fatal) si lower V > esto
 
 # Mordazas (1.3.24, config.yaml tracking.jaw_<clave>). APROXIMADOS.
 JAW_DEFAULTS = {
@@ -47,7 +52,24 @@ JAW_DEFAULTS = {
     "second_far_area_min": 0.4,    # un 2o blob mas alla del limite fijo debe medir entre estas fracciones (x area de UNA cinta:
     "second_far_area_max": 2.5,    #   jaw_ref, o el blob principal sin ref) para ser la otra mordaza y no ruido
     "second_ref_base": True,       # el minimo del 2o blob (second_blob_min_ratio) se mide contra UNA cinta (min(principal, jaw_ref)), no
-}                                  # contra un principal inflado; False = 1.3.47
+                                   # contra un principal inflado; False = 1.3.47
+    # 1.3.49 (pruebas con las fundas reales de Oswaldo: grasper 18,6 mm, Maryland 17,5 mm, tijera 16,8 mm, portaagujas 11 mm
+    # de largo interior): el CENTROIDE de la funda quedaba ~9-10 mm detras de la punta real. La punta es ahora el EXTREMO
+    # DISTAL robusto de la funda: eje = PCA del blob si es alargado (l1/l2 >= tip_pca_ratio) y esta a <= tip_pca_max_deg
+    # de la direccion del vastago (entrada del vastago -> centroide; sin entrada, esquina inferior de la mano); si no, la
+    # direccion del vastago. Se toma el percentil tip_pct de los pixeles sobre ese eje (no el pixel extremo, que tiembla) y
+    # el desplazamiento desde el centroide se acota a tip_max_off_mult x sqrt(area). Con 2 cintas se usa la UNION de las dos
+    # (mismo criterio abierta y cerrada: no salta al abrir/cerrar). La apertura sigue midiendose entre centroides.
+    "tip_mode": "distal",          # distal | centroide (= 1.3.48)
+    "tip_pct": 95.0,
+    "tip_pca_ratio": 2.5,
+    "tip_pca_max_deg": 40.0,
+    "tip_max_off_mult": 1.5,
+    # 1.3.49 (Phys): el filtro de borde (1.3.45) tambien quitaba la cinta REAL al tocar el marcador ID 3 o una esquina. Un blob
+    # de borde se CONSERVA si esta a <= max_jump_frac de la posicion previa de esa mano (continuidad); sin posicion previa
+    # o lejos, se descarta como antes (objetos fijos de la caja).
+    "border_continuity": True,
+}
 
 # PROTOTIPO phys/deteccion-mordazas (tracking.jaw_robust, OFF por defecto = 1.3.24 identico). APROXIMADOS.
 # 1) una cinta perdida mas de hold_s NUNCA da apertura 0 (CERRADA): pasa a "sin dato" (None) y GraspMonitor suelta/no cierra;
@@ -111,6 +133,8 @@ def hsv_problems(markers):
             why.append(f"ventana de tono H {lo[0]}-{hi[0]} ({hi[0] - lo[0]} > {HUE_MAX_SPAN})")
         if lo[1] < SAT_MIN:
             why.append(f"saturacion minima S>={lo[1]} (< {SAT_MIN}: entra fondo/piel)")
+        if len(lo) > 2 and lo[2] > V_MIN_AVISO:
+            why.append(f"brillo minimo V>={lo[2]} (> {V_MIN_AVISO}: la funda en sombra se pierde; recalibra o baja lower V)")
         if why:
             out[k] = why
     ks = list(markers)
@@ -130,7 +154,7 @@ def sanitize_markers(markers, defaults=None):
     defaults = DEFAULT_MARKERS if defaults is None else defaults
     out = {k: dict(v) for k, v in markers.items()}; warns = []
     for k, why in hsv_problems(out).items():
-        fatal = [w for w in why if not w.startswith("tono solapado")]
+        fatal = [w for w in why if not (w.startswith("tono solapado") or w.startswith("brillo minimo"))]   # 1.3.49: V solo avisa
         d = defaults.get(k)
         if fatal and d is not None:
             bad = f"H {out[k]['lower'][0]}-{out[k]['upper'][0]} S>={out[k]['lower'][1]}"
@@ -146,7 +170,49 @@ def hsv_from_sample(frame, x, y, k=7, dh=10, ds=70, dv=70):
     hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
     patch = hsv[max(0, y - k):y + k + 1, max(0, x - k):x + k + 1].reshape(-1, 3)
     h, s, v = np.median(patch, 0).astype(int)
-    return {"lower": [max(0, h - dh), max(0, s - ds), max(0, v - dv)], "upper": [min(179, h + dh), 255, 255]}
+    return {"lower": [max(0, h - dh), max(0, s - ds), v_min(v, dv)], "upper": [min(179, h + dh), 255, 255]}
+
+
+def v_min(v, dv):
+    """1.3.49: minimo de V de un rango calibrado, con techo (V_MIN_TECHO) y piso (V_MIN_PISO)."""
+    return int(min(V_MIN_TECHO, max(V_MIN_PISO, int(v) - int(dv))))
+
+
+def blob_pixels(contours):
+    """Pixeles (N, 2) float (x, y) del interior de uno o varios contornos."""
+    pts = np.vstack([np.asarray(c).reshape(-1, 2) for c in contours])
+    x, y, w, h = cv2.boundingRect(pts.astype(np.int32))
+    m = np.zeros((max(1, h), max(1, w)), np.uint8)
+    cv2.drawContours(m, [np.asarray(c, np.int32) for c in contours], -1, 255, -1, offset=(-x, -y))
+    ys, xs = np.nonzero(m)
+    if not len(xs):
+        return pts.astype(float)
+    return np.stack([xs + x, ys + y], 1).astype(float)
+
+
+def distal_tip(pts, ref_dir=None, pct=95.0, ratio_min=2.5, max_deg=40.0, max_off_mult=1.5, area=None):
+    """1.3.49: extremo distal robusto de una funda (o de la union de las dos cintas). pts: (N, 2) pixeles; ref_dir:
+    direccion del vastago (entrada -> centroide). Devuelve (punta (x, y), eje u, 'pca' | 'vastago' | 'centroide')."""
+    P = np.asarray(pts, float).reshape(-1, 2)
+    C = P.mean(0)
+    if len(P) < 3 or ref_dir is None:
+        return (float(C[0]), float(C[1])), None, "centroide"
+    v = np.asarray(ref_dir, float); nv = float(np.hypot(v[0], v[1]))
+    if nv < 1e-9:
+        return (float(C[0]), float(C[1])), None, "centroide"
+    v = v / nv
+    w_, V = np.linalg.eigh(np.cov((P - C).T))
+    l1, l2 = float(w_[1]), max(float(w_[0]), 1e-9)
+    u_p = V[:, 1]; cosang = float(u_p @ v)
+    if l1 / l2 >= ratio_min and abs(cosang) >= math.cos(math.radians(max_deg)):
+        u = u_p if cosang > 0 else -u_p; src = "pca"
+    else:
+        u = v; src = "vastago"                           # escorzo o blob corto: el eje PCA gira con el ruido
+    s = (P - C) @ u
+    off = float(np.percentile(s, pct))
+    cap = float(max_off_mult) * math.sqrt(float(area) if area else float(len(P)))
+    off = max(0.0, min(off, cap, float(s.max())))
+    return (float(C[0] + off * u[0]), float(C[1] + off * u[1])), (float(u[0]), float(u[1])), src
 
 
 class ColorMarkerTracker(InstrumentTracker):
@@ -169,6 +235,11 @@ class ColorMarkerTracker(InstrumentTracker):
         self.lost = {k: 0 for k in self.markers}
         self.mask_frac = {k: 0.0 for k in self.markers}   # fraccion de la imagen que marca cada color (sanidad)
         self.border_now = {k: False for k in self.markers}   # 1.3.45: este frame se descarto un blob en el borde
+        self.shaft_ref = {}      # 1.3.49: {mano: (x, y)} pixel de entrada del vastago (app3d, ShaftEstimator); None = esquina
+        self.tip_src = {k: None for k in self.markers}       # 1.3.49: pca | vastago | centroide (eje de la punta distal)
+        self.tip_counts = {k: {"pca": 0, "vastago": 0, "centroide": 0} for k in self.markers}
+        self.border_kept = {k: 0 for k in self.markers}      # 1.3.49: frames con un blob de borde conservado por continuidad
+        self._tip = None
         self.blobs = {k: [] for k in self.markers}        # [(area, (x, y), (x, y, w, h))] de los 3 mayores (depuracion d)
         self.roll = {k: None for k in self.markers}      # grados (proxy visual) o None
         self._ang = None
@@ -222,7 +293,8 @@ class ColorMarkerTracker(InstrumentTracker):
         jaw_max_area_frac de la imagen no es una cinta."""
         mask = self.mask(hsv, r)
         cnts = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[-2]   # 3.x devolvia 3 valores
-        self._a2 = None; self._big = 0; self._reacq = False; self._far = None; self._border = 0
+        self._a2 = None; self._big = 0; self._reacq = False; self._far = None; self._border = 0; self._tip = None
+        self._border_kept = 0
         if name is not None:
             self.mask_frac[name] = cv2.countNonZero(mask) / float(mask.size)
             self.blobs[name] = []
@@ -239,13 +311,21 @@ class ColorMarkerTracker(InstrumentTracker):
         bpx = int(self.jaw.get("border_px", 0) or 0)
         if bpx > 0 and blobs:                            # 1.3.45: objetos que entran por el borde (no son la cinta)
             hh, ww = mask.shape[:2]; rects = [cv2.boundingRect(b[2]) for b in blobs]
-            borde = [r_ for r_ in rects if r_[0] < bpx or r_[1] < bpx or r_[0] + r_[2] > ww - bpx or r_[1] + r_[3] > hh - bpx]
+            en_borde = [r_[0] < bpx or r_[1] < bpx or r_[0] + r_[2] > ww - bpx or r_[1] + r_[3] > hh - bpx for r_ in rects]
+            prev_b = self._raw.get(name) if name is not None else None
+            cont = [False] * len(blobs)
+            if prev_b is not None and self.jaw.get("border_continuity", True):
+                # 1.3.49: continuidad: la cinta seguida que llega al borde (toque del ID 3 / esquinas) se conserva
+                jump_b = float(self.jaw["max_jump_frac"]) * hh
+                cont = [e and float(np.hypot(b[1][0] - prev_b[0], b[1][1] - prev_b[1])) <= jump_b for e, b in zip(en_borde, blobs)]
+            self._border_kept = sum(cont)
+            borde = [r_ for r_, e, k_ in zip(rects, en_borde, cont) if e and not k_]
             if borde:
                 mg = float(self.jaw.get("border_margin_frac", 0.0)) * hh
                 def junto(r_):
                     return any(r_[0] < q[0] + q[2] + mg and q[0] - mg < r_[0] + r_[2] and r_[1] < q[1] + q[3] + mg and q[1] - mg < r_[1] + r_[3]
                                for q in borde)
-                keep = [b for b, r_ in zip(blobs, rects) if not junto(r_)]
+                keep = [b for b, r_, k_ in zip(blobs, rects, cont) if k_ or not junto(r_)]
                 mx = float(self.jaw["max_area_frac"]) * mask.size
                 self._big = sum(1 for b in blobs if b not in keep and mx > 0 and b[0] > mx)   # se siguen contando como grandes
                 self._border = len(blobs) - len(keep); blobs = keep
@@ -271,6 +351,7 @@ class ColorMarkerTracker(InstrumentTracker):
             jump = float(self.jaw["max_jump_frac"]) * hsv.shape[0]
             self._reacq = float(np.hypot(best[1][0] - prev[0], best[1][1] - prev[1])) > jump
         a, (x, y), _c = best
+        tip_cnts = [_c]                                  # 1.3.49: contornos de la funda (o de las dos cintas) para la punta
         opening = 0.0; self._ang = None; self._total = a
         others = [b for b in blobs if b is not best]
         self._pair = "sin_segundo" if not others else None
@@ -282,7 +363,7 @@ class ColorMarkerTracker(InstrumentTracker):
         if max_jaw_px is not None and sz_mult > 0:
             lim_px = min(max(max_jaw_px, sz_mult * math.sqrt(max(ref_ or a, 1.0))),
                          max(1.0, float(self.jaw.get("second_far_cap_mult", 3.0))) * max_jaw_px)
-        for a2, (x2, y2), _c2 in others[:3]:
+        for a2, (x2, y2), c2_ in others[:3]:
             if a2 < max(floor, second_ratio * one) or a2 <= 0:
                 self._pair = self._pair or "segundo_pequeno"
                 break
@@ -306,11 +387,32 @@ class ColorMarkerTracker(InstrumentTracker):
                 if self.scale_norm:
                     d = d / math.sqrt((a + a2) / 2)
                 x, y, opening = (x + x2) / 2, (y + y2) / 2, d
-                self._total = a + a2; self._a2 = a2
+                self._total = a + a2; self._a2 = a2; tip_cnts.append(c2_)
                 break
         if (self._total if self._pair == "dos" else a) < self.min_area:
             return None                                  # por debajo de min_area (pareja: sumando las dos cintas)
+        if str(self.jaw.get("tip_mode", "distal")).lower() == "distal":
+            self._tip = self.distal_of(tip_cnts, (x, y), name, hsv.shape[1], hsv.shape[0])
         return x, y, a, opening
+
+    def shaft_dir(self, name, c, w, h):
+        """Direccion del vastago (entrada -> centroide c) para la punta distal. Entrada: shaft_ref[name] (ShaftEstimator)
+        o, si no hay, la esquina inferior de la mano (izquierda abajo-izq., derecha abajo-der., otra abajo-centro)."""
+        e = (self.shaft_ref or {}).get(name) if name is not None else None
+        if e is None:
+            e = {"izquierda": (0.0, h - 1.0), "derecha": (w - 1.0, h - 1.0)}.get(name, (w / 2.0, h - 1.0))
+        d = (float(c[0]) - float(e[0]), float(c[1]) - float(e[1]))
+        return None if math.hypot(*d) < 1e-6 else d
+
+    def distal_of(self, contours, c, name, w, h):
+        """((x, y) punta distal, fuente) de la funda (1 contorno) o de la union de las dos cintas (2 contornos)."""
+        pts = blob_pixels(contours)
+        C = pts.mean(0)
+        j = self.jaw
+        tip, _u, src = distal_tip(pts, self.shaft_dir(name, C, w, h), float(j.get("tip_pct", 95.0)),
+                                  float(j.get("tip_pca_ratio", 2.5)), float(j.get("tip_pca_max_deg", 40.0)),
+                                  float(j.get("tip_max_off_mult", 1.5)), area=len(pts))
+        return tip, src
 
     def _jaw_single(self, name, a, now):
         """Un solo blob. Regla (1.3.24): fusion (cierre real) si su area >= jaw_merge_ratio x el area de UNA cinta vista
@@ -433,7 +535,13 @@ class ColorMarkerTracker(InstrumentTracker):
                 continue
             self.lost[name] = 0; self.stale[name] = False; self._lost_t0[name] = None
             x, y, a, op = d
-            self._raw[name] = (x, y)
+            self._raw[name] = (x, y)                     # continuidad / eleccion del blob: centroide (sin cambios)
+            self.border_kept[name] += int(self._border_kept > 0)
+            if self._tip is not None:                    # 1.3.49: punta = extremo distal (la apertura no cambia)
+                (x, y), src_ = self._tip
+                self.tip_src[name] = src_; self.tip_counts[name][src_] += 1
+            else:
+                self.tip_src[name] = None
             if self._reacq:
                 self.jaw_counts[name]["reenganche"] += 1
             self.area_total[name] = self._total

@@ -4,7 +4,7 @@ Prototipo de realidad aumentada para entrenar cirugía laparoscópica y de míni
 
 An augmented-reality prototype for practicing laparoscopic and minimally invasive surgery in a box trainer, using real instruments and a USB camera.
 
-**Versión actual / Current version: 1.3.48.** Repositorio: [knumos/endotrainer-ar](https://github.com/knumos/endotrainer-ar).
+**Versión actual / Current version: 1.3.49.** Repositorio: [knumos/endotrainer-ar](https://github.com/knumos/endotrainer-ar).
 
 ---
 
@@ -96,7 +96,7 @@ La guía completa está en [docs/GUIA_PRIMER_USO.md](docs/GUIA_PRIMER_USO.md).
 5. Sin argumentos, el lanzador abre el **menú gráfico**. También puedes pasar un procedimiento o un drill, por ejemplo:
    - `run3d_windows.bat colecistectomia`
    - `run3d_windows.bat drill_agarre`
-6. Utilidades: `run3d_windows.bat --setup` (asistente), `--check` (diagnóstico y calidad según FPS), `--selftest` (informe en `informes\`), `--2d` (versión 2D, sin GPU). `alta.bat` abre el menú con calidad alta.
+6. Utilidades: `run3d_windows.bat --setup` (asistente), `--check` (diagnóstico y calidad según FPS), `--selftest` (informe en `informes\`), `--2d` (versión 2D, sin GPU). `alta.bat` abre el menú con calidad alta. **`actualizar.bat`** (1.3.49) hace `git pull --ff-only` en tu clon y luego abre el simulador como `run3d_windows.bat` (si hay cambios locales que lo impiden, lo explica, hace pausa y abre la versión que ya tienes).
 
 **Linux o macOS:**
 
@@ -131,6 +131,13 @@ La anatomía y las métricas son aproximadas. No se recogen datos de pacientes: 
 
 La carpeta [`web/`](web/) es un **simulador web anterior, congelado**. Ya no se actualiza a la par del motor 3D de escritorio.
 
+### Novedades de la 1.3.49
+
+- **Punta = extremo distal de la funda** (no su centroide, que quedaba ~9-10 mm atrás con fundas de 11-19 mm). Mismo punto con la pinza abierta (2 cintas) y cerrada. `tracking.jaw_tip_mode: centroide` vuelve a 1.3.48.
+- **Calibración guiada más fácil de completar:** el panel de arriba a la izquierda se oculta (tapaba el ID 0); en los toques el cartel va al centro, con una **mira sobre el marcador pedido** y la **punta detectada** en pantalla. La hoja se **congela** durante los 4 toques (aunque la pinza tape esquinas) y avisa si se mueve. El toque vale si el marcador pedido es el más cercano y está a ≤ 100 mm.
+- **Profundidad por mano:** los 4 toques miden el tamaño efectivo de la funda de cada pinza (`marker_mm`), corregido por la fusión de las dos cintas al cerrar; se guarda en `calibracion_pinzas.json`.
+- **Hoja con 2 marcadores sin deriva acumulada** (guardas también respecto a la última pose con ≥ 3 marcadores). La cinta que toca el borde de la imagen ya no se descarta si es la que se seguía. Calibrar un color ya no exige brillo mínimo alto (V mínimo ≤ 85).
+
 ### Novedades de la 1.3.48
 
 - **Sin pinza virtual en AR:** la pinza virtual ya no se dibuja sobre la imagen (nunca coincidía con la real). Las puntas rastreadas y ABIERTA/CERRADA siguen siendo puntos de interacción invisibles y la pinza real sigue tapando el tejido. `render.pinza_virtual_ar: true` vuelve a 1.3.47; el laparoscopio virtual (`v`) sigue dibujando el instrumento.
@@ -151,7 +158,7 @@ La carpeta [`web/`](web/) es un **simulador web anterior, congelado**. Ya no se 
 
 ### Versionado
 
-La versión actual del código es **1.3.48** (`endotrainer.__version__`). El historial local tiene cientos de commits acumulados (el detalle de cada entrega está en el historial de git). La idea de este repositorio es mantener esa evolución ordenada, con etiquetas de versión al publicar.
+La versión actual del código es **1.3.49** (`endotrainer.__version__`). El historial local tiene cientos de commits acumulados (el detalle de cada entrega está en el historial de git). La idea de este repositorio es mantener esa evolución ordenada, con etiquetas de versión al publicar.
 
 ### Autor
 
@@ -286,6 +293,13 @@ Anatomy and scores are approximate. The project does not collect patient data: p
 
 The [`web/`](web/) folder is a **frozen earlier web simulator**. It is no longer kept in step with the desktop 3D engine.
 
+### What's new in 1.3.49
+
+- **Tip = distal end of the sleeve** (not its centroid, which sat ~9-10 mm behind with 11-19 mm sleeves). Same point with the forceps open (2 tapes) or closed. `tracking.jaw_tip_mode: centroide` restores 1.3.48.
+- **Guided calibration easier to finish:** the top-left panel is hidden (it covered ID 0); during the touches the prompt moves to the centre, with a **crosshair on the requested marker** and the **detected tip** on screen. The sheet pose is **frozen** for the 4 touches (even when the forceps cover corners) and a warning appears if it moves. A touch counts when the requested marker is the nearest one and within 100 mm.
+- **Per-hand depth:** the 4 touches measure each forceps' effective sleeve size (`marker_mm`), corrected for the two tapes merging when closed; stored in `calibracion_pinzas.json`.
+- **2-marker sheet tracking without accumulated drift** (guards also against the last pose with ≥ 3 markers). A tape touching the image border is no longer dropped if it is the one being tracked. Colour calibration no longer demands a high minimum brightness (V min ≤ 85).
+
 ### What's new in 1.3.48
 
 - **No virtual forceps in AR:** the virtual instrument is no longer drawn over the camera image (it never lined up with the real one). Tracked tips and OPEN/CLOSED stay as invisible interaction points and the real forceps still occlude the tissue. `render.pinza_virtual_ar: true` restores 1.3.47; the virtual laparoscope (`v`) still draws the instrument.
@@ -306,7 +320,7 @@ The [`web/`](web/) folder is a **frozen earlier web simulator**. It is no longer
 
 ### Versioning
 
-The current code version is **1.3.48** (`endotrainer.__version__`). Local history contains hundreds of commits; the detail of each release lives in git history. This repository is meant to keep that evolution organized, with version tags when it is published.
+The current code version is **1.3.49** (`endotrainer.__version__`). Local history contains hundreds of commits; the detail of each release lives in git history. This repository is meant to keep that evolution organized, with version tags when it is published.
 
 ### Author
 

@@ -74,6 +74,11 @@ DOS_MAX_REPROJ_PX = 4.0
 DOS_MAX_GIRO_DEG = 4.0
 DOS_MAX_TRASLACION_MM = 15.0
 DOS_SUAVIZADO = 0.7
+# 1.3.49 (Phys): con 2 marcadores las guardas por frame dejaban una deriva ACUMULADA tipo bisagra (cada frame <= 4 grados
+# respecto al anterior). Ahora tambien se comparan con un ANCLA: la ultima pose resuelta con >= min_markers marcadores.
+# aruco.dos_max_giro_ancla_deg / dos_max_traslacion_ancla_mm (por defecto los mismos limites que por frame).
+DOS_MAX_GIRO_ANCLA_DEG = 4.0
+DOS_MAX_TRASLACION_ANCLA_MM = 15.0
 MIN_MARKERS = 3     # el eje x del campo (trocar izq. -> der.) debe verse de izquierda a derecha en la imagen
 
 
@@ -108,6 +113,11 @@ class ArucoRegistrar:
         self.dos_max_giro = float(a.get("dos_max_giro_deg", DOS_MAX_GIRO_DEG))
         self.dos_max_tras = float(a.get("dos_max_traslacion_mm", DOS_MAX_TRASLACION_MM)) / 1000.0
         self.dos_k = float(a.get("dos_suavizado", DOS_SUAVIZADO))
+        self.dos_ancla_giro = float(a.get("dos_max_giro_ancla_deg", DOS_MAX_GIRO_ANCLA_DEG))
+        self.dos_ancla_tras = float(a.get("dos_max_traslacion_ancla_mm", DOS_MAX_TRASLACION_ANCLA_MM)) / 1000.0
+        self._anchor_rvec = self._anchor_tvec = None   # 1.3.49: ultima pose con >= min_markers (ancla de _refine_dos)
+        self.refine_rejected_ancla = 0
+        self.last_full = None    # 1.3.49: (rvec, tvec, reproj, n_seen) crudo del solvePnP completo aceptado ESTE frame
         self.refined = False; self.refined_frames = 0; self.refine_rejected = 0; self.last_refine = None
         self.full_res = False       # True si el collar (marcadores de 3 mm) necesita la deteccion a resolucion completa
         self.detect_min_w = int(a.get("detect_half_from_px", DETECT_HALF_FROM_PX))
@@ -133,7 +143,7 @@ class ArucoRegistrar:
     def update(self, frame):
         corners, ids = self.detect(frame)
         self.last = (corners, ids)          # reutilizado por CollarTracker (mismo diccionario, sin 2a deteccion)
-        self.n_seen = 0
+        self.n_seen = 0; self.last_full = None
         if ids is not None:
             O, I = [], []
             for c, i in zip(corners, ids.ravel()):
@@ -167,6 +177,9 @@ class ArucoRegistrar:
                     self.rotation_deg = sheet_rotation_deg(r, t, self.K, self._centre, self.giro)
                     self.warning = (None if abs(self.rotation_deg) <= ROTATION_WARN_DEG else
                                     f"Hoja ArUco girada ~{abs(round(self.rotation_deg / 90.0)) * 90:.0f}°: ID 0 arriba-izq., 1 arriba-der., 2 abajo-der., 3 abajo-izq. (vista de la cámara)")
+                    if self.n_seen >= self.min_markers:          # 1.3.49: ancla para el seguimiento con 2 marcadores
+                        self._anchor_rvec, self._anchor_tvec = r.copy(), t.copy()
+                    self.last_full = (r.copy(), t.copy(), rep, self.n_seen)
                     if self.rvec is None or self.lost > self.hold:
                         self.rvec, self.tvec = r, t
                     else:
@@ -192,14 +205,27 @@ class ArucoRegistrar:
         Rp, _ = cv2.Rodrigues(self.rvec); Rn, _ = cv2.Rodrigues(r)
         ang = math.degrees(math.acos(max(-1.0, min(1.0, (float(np.trace(Rp.T @ Rn)) - 1.0) / 2.0))))
         dt = float(np.linalg.norm(np.ravel(t) - np.ravel(self.tvec)))
-        self.last_refine = {"reproj_px": rep, "giro_deg": ang, "traslacion_mm": dt * 1000.0}
+        ang_a, dt_a = self._anchor_delta(Rn, t)
+        self.last_refine = {"reproj_px": rep, "giro_deg": ang, "traslacion_mm": dt * 1000.0,
+                            "giro_ancla_deg": ang_a, "traslacion_ancla_mm": None if dt_a is None else dt_a * 1000.0}
         if not (np.isfinite(rep) and rep <= self.dos_max_reproj and ang <= self.dos_max_giro and dt <= self.dos_max_tras):
             self.refine_rejected += 1; return False
+        if ang_a is None or ang_a > self.dos_ancla_giro or dt_a > self.dos_ancla_tras:
+            # 1.3.49: deriva acumulada respecto a la ultima pose con >= min_markers (o sin ancla): se retiene
+            self.refine_rejected += 1; self.refine_rejected_ancla += 1; return False
         Rm = self.dos_k * Rp + (1 - self.dos_k) * Rn; U, _, Vt = np.linalg.svd(Rm)
         self.rvec = cv2.Rodrigues(U @ Vt)[0]; self.tvec = self.dos_k * self.tvec + (1 - self.dos_k) * t
         self.reproj = rep; self.lost = 0; self.refined = True; self.refined_frames += 1; self.held = False
         self.rotation_deg = sheet_rotation_deg(self.rvec, self.tvec, self.K, self._centre, self.giro)
         return True
+
+    def _anchor_delta(self, Rn, t):
+        """(giro en grados, traslacion en m) de la pose candidata respecto al ancla; (None, None) sin ancla."""
+        if self._anchor_rvec is None:
+            return None, None
+        Ra, _ = cv2.Rodrigues(self._anchor_rvec)
+        ang = math.degrees(math.acos(max(-1.0, min(1.0, (float(np.trace(Ra.T @ Rn)) - 1.0) / 2.0))))
+        return ang, float(np.linalg.norm(np.ravel(t) - np.ravel(self._anchor_tvec)))
 
     def ok(self):
         return self.rvec is not None and self.lost <= self.hold
@@ -207,6 +233,113 @@ class ArucoRegistrar:
     def pose(self):
         R, _ = cv2.Rodrigues(self.rvec)
         return R, self.tvec.ravel()
+
+
+# 1.3.49 (Phys): pose CONGELADA durante los 4 toques de la alineacion de la calibracion guiada. Al tocar un marcador la
+# pinza tapa esquinas (n_seen < 2) y la pose en vivo se retenia/caducaba justo cuando se mide la punta. Se fija la pose con
+# varios frames estables con los 4 marcadores (rotacion: media cordal por SVD; traslacion: mediana) y se usa durante los
+# toques. Guarda anti-movimiento: con >= 2 marcadores visibles se mide su reproyeccion contra la pose congelada; si supera
+# move_px durante move_frames frames seguidos, se avisa (se movio la hoja o la camara) y se vuelve a congelar en cuanto se
+# vean otra vez los 4 marcadores estables.
+FREEZE_FRAMES = 8           # frames con los 4 marcadores (5-10)
+FREEZE_MAX_DT_MM = 3.0      # dispersion maxima de la traslacion dentro de la ventana
+FREEZE_MAX_DEG = 1.5        # ... y del giro
+FREEZE_MOVE_PX = 13.0       # reproyeccion (px) que indica que la hoja/camara se movio (12-15)
+FREEZE_MOVE_FRAMES = 6      # frames seguidos por encima (5-8)
+
+
+def mean_rotation(Rs):
+    """Media cordal de matrices de rotacion (proyeccion SVD de la suma a SO(3))."""
+    M = np.sum(np.asarray(Rs, float), axis=0)
+    U, _, Vt = np.linalg.svd(M)
+    R = U @ Vt
+    if np.linalg.det(R) < 0:
+        U[:, -1] *= -1; R = U @ Vt
+    return R
+
+
+def rot_angle_deg(Ra, Rb):
+    return math.degrees(math.acos(max(-1.0, min(1.0, (float(np.trace(np.asarray(Ra).T @ np.asarray(Rb))) - 1.0) / 2.0))))
+
+
+class FrozenPose:
+    def __init__(self, obj, K, dist=None, n_frames=FREEZE_FRAMES, max_reproj=MAX_REPROJ_PX, move_px=FREEZE_MOVE_PX,
+                 move_frames=FREEZE_MOVE_FRAMES, max_dt_mm=FREEZE_MAX_DT_MM, max_deg=FREEZE_MAX_DEG):
+        self.obj, self.K, self.dist = obj, K, dist
+        self.n = max(2, int(n_frames)); self.max_reproj = float(max_reproj)
+        self.move_px = float(move_px); self.move_frames = max(1, int(move_frames))
+        self.max_dt = float(max_dt_mm) / 1000.0; self.max_deg = float(max_deg)
+        self.freezes = 0; self.moves = 0
+        self.reset()
+
+    def reset(self):
+        self.buf = []; self.R = self.t = self.rvec = None; self.frozen = False; self.moved = False
+        self.bad = 0; self.last_err = None
+
+    def feed(self, rvec, tvec, n_seen, reproj, lock=False):
+        """Un frame. rvec/tvec = solvePnP CRUDO con n_seen marcadores (None si no hubo). lock=True (toques): una pose
+        congelada no se refresca. True si la pose (re)queda congelada en este frame."""
+        good = (rvec is not None and tvec is not None and int(n_seen or 0) >= 4 and reproj is not None
+                and float(reproj) <= self.max_reproj)
+        if not good:
+            self.buf = []                       # frames estables CONSECUTIVOS
+            return False
+        if self.frozen and lock:
+            return False
+        R, _ = cv2.Rodrigues(np.asarray(rvec, np.float64).reshape(3, 1))
+        self.buf.append((R, np.ravel(np.asarray(tvec, float)).copy()))
+        if len(self.buf) > self.n:
+            self.buf.pop(0)
+        if len(self.buf) < self.n:
+            return False
+        Rs = [b[0] for b in self.buf]; ts = np.array([b[1] for b in self.buf])
+        Rm = mean_rotation(Rs); tm = np.median(ts, axis=0)
+        if (float(np.max(np.linalg.norm(ts - tm, axis=1))) > self.max_dt
+                or max(rot_angle_deg(Rm, R_) for R_ in Rs) > self.max_deg):
+            self.buf.pop(0)                     # aun se mueve: se espera a una ventana estable
+            return False
+        new = not self.frozen
+        self.R, self.t = Rm, tm; self.rvec = cv2.Rodrigues(Rm)[0]
+        self.frozen = True; self.moved = False; self.bad = 0
+        if new:
+            self.freezes += 1
+        return True
+
+    def reproj_error(self, corners, ids):
+        """Error RMS (px) de los marcadores visibles de la hoja contra la pose congelada; None con < 2 marcadores."""
+        if not self.frozen or ids is None:
+            return None
+        O, I = [], []
+        for c, i in zip(corners, np.ravel(ids)):
+            if int(i) in self.obj:
+                O.append(self.obj[int(i)]); I.append(np.asarray(c, float).reshape(4, 2))
+        if len(O) < 2:
+            return None
+        O = np.concatenate(O).astype(np.float64); I = np.concatenate(I).astype(np.float64)
+        pr, _ = cv2.projectPoints(O, self.rvec, self.t.reshape(3, 1), self.K, self.dist)
+        return float(np.sqrt(((pr.reshape(-1, 2) - I) ** 2).sum(1).mean()))
+
+    def check(self, corners, ids):
+        """Guarda anti-movimiento. Devuelve el error (px) o None. Si se movio: moved=True y se descongela."""
+        err = self.reproj_error(corners, ids)
+        self.last_err = err
+        if err is None:
+            return None                         # con < 2 marcadores no hay con que comparar: se conserva
+        self.bad = self.bad + 1 if err > self.move_px else 0
+        if self.bad >= self.move_frames:
+            self.moves += 1
+            self.frozen = False; self.moved = True; self.buf = []; self.bad = 0
+            self.R = self.t = self.rvec = None
+        return err
+
+    def pose(self):
+        return (self.R, self.t) if self.frozen else None
+
+    def origin(self):
+        """Centro optico de la camara en el mundo (o = -R^T t) con la pose congelada, o None."""
+        if not self.frozen:
+            return None
+        return -self.R.T @ self.t
 
 
 class VirtualScope:

@@ -35,7 +35,7 @@ def maryland(cx=640, cy=380, gap=60, w=4, h=40):
 
 
 def tracker(**jaw):
-    return ColorMarkerTracker({"derecha": dict(DEFAULT_MARKERS["derecha"])}, smoothing=0.0, jaw={**JAW_DEFAULTS, **jaw})
+    return ColorMarkerTracker({"derecha": dict(DEFAULT_MARKERS["derecha"])}, smoothing=0.0, jaw={**JAW_DEFAULTS, "tip_mode": "centroide", **jaw})   # 1.3.49: estas pruebas miden el CENTROIDE (la punta distal es nueva por defecto)
 
 
 def step(tr, g, img, t):

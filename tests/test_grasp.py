@@ -21,7 +21,7 @@ def hyst_states(seq, dt=0.1, **over):
 
 class TestGrasp(unittest.TestCase):
     def test_tracker_measures_jaw_opening(self):
-        tr = ColorMarkerTracker(smoothing=0.0)
+        tr = ColorMarkerTracker(smoothing=0.0, jaw={"tip_mode": "centroide"})   # 1.3.49: estas pruebas miden el CENTROIDE (la punta distal es nueva por defecto)
         for op, lo, hi in ((40, 34, 46), (0, -0.1, 0.1)):
             f = synthetic_frame(1280, 720, tips={"izquierda": (600, 380, op), "derecha": (900, 400)})
             tr.update(f, max_jaw_px=108)

@@ -29,7 +29,7 @@ def range_from_hsv_samples(samples, dh=8, ds=50, dv=60):
     """(rango, descartados). Se descartan muestras sin color (S < SAT_MIN: blanco/gris/piel palida) y las de tono
     lejano a la mediana (clic fuera de la cinta). Antes (<= 1.3.20) se unia el min/max de TODOS los clics: un clic en el
     borde daba H 0-99 y la mano detectaba el fondo (caso real 9 nov 2026: H 0-91, S>=30 en las dos manos)."""
-    from endotrainer.tracking.color_marker import SAT_MIN, HUE_MAX_SPAN
+    from endotrainer.tracking.color_marker import SAT_MIN, HUE_MAX_SPAN, v_min   # 1.3.49: V minimo con techo (85)
     m = np.array([s for s in samples if s is not None], float).reshape(-1, 3)
     if not len(m):
         return None, 0
@@ -45,7 +45,7 @@ def range_from_hsv_samples(samples, dh=8, ds=50, dv=60):
     span = hi[0] - lo[0] + 2 * dh
     if span > HUE_MAX_SPAN:                  # no deberia pasar tras el filtro; por si acaso se recorta a la mediana
         lo[0] = hi[0] = hmed; dh = HUE_MAX_SPAN // 2
-    return ({"lower": [int(max(0, lo[0] - dh)), int(max(SAT_MIN, lo[1] - ds)), int(max(30, lo[2] - dv))],
+    return ({"lower": [int(max(0, lo[0] - dh)), int(max(SAT_MIN, lo[1] - ds)), v_min(lo[2], dv)],
              "upper": [int(min(179, hi[0] + dh)), 255, 255]}, len(m) - len(keep))
 
 

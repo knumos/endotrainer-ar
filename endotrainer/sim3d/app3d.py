@@ -227,6 +227,7 @@ class HUD:
         self.compact_head = None    # linea de cabecera del compacto (procedimiento · paso · cronometro · puntaje)
         self.compact_keep = ()      # lineas extra que el compacto no debe ocultar (p. ej. aviso_hud de TAMIS)
         self.big = None             # 1.3.48: cartel grande de la calibracion de mordazas (jaw_cal_big) o None
+        self.big_center = False     # 1.3.49: cartel en el CENTRO (pasos de toque); False = abajo (abierta / cerrada)
         try:
             from PIL import ImageFont   # noqa: F401
             cands = ["C:/Windows/Fonts/segoeui.ttf", "/System/Library/Fonts/Supplemental/Arial.ttf",
@@ -411,13 +412,15 @@ class HUD:
             r = img[h - hint_h:h]
             r[:] = cv2.addWeighted(np.full_like(r, (60, 40, 0)), 0.7, r, 0.3, 0)
         y0, x0 = 8, 8
-        r = img[y0:y1, x0:x1]
-        r[:] = cv2.convertScaleAbs(r, alpha=0.40)
+        panel = not self.big             # 1.3.49: durante la calibracion guiada no se dibuja el panel de arriba-izq. (tapa el ID 0)
+        if panel:
+            r = img[y0:y1, x0:x1]
+            r[:] = cv2.convertScaleAbs(r, alpha=0.40)
         if alert:
             col = (0, 0, 255) if alert[0] == 2 else (0, 200, 255)
             cv2.rectangle(img, (0, 0), (w - 1, h - 1), col, 6 if alert[0] == 2 else 3)
         if self.font is None:
-            for i, s in enumerate(wrapped):
+            for i, s in enumerate(wrapped if panel else ()):
                 yy = 30 + row_h * i
                 if yy >= y1 - 2:
                     break
@@ -432,7 +435,7 @@ class HUD:
             self._draw_big(img)
             return img
         # El panel compacto solo es identico al camino por linea si el texto cabe en el interlineado.
-        if has_rows or not (self.panel and self._text_panel(img, wrapped, 16, 14, row_h, size, (240, 240, 240))):
+        if panel and (has_rows or not (self.panel and self._text_panel(img, wrapped, 16, 14, row_h, size, (240, 240, 240)))):
             for i, s in enumerate(wrapped):
                 yy = 14 + row_h * i
                 if yy + 4 >= y1:
@@ -463,6 +466,8 @@ class HUD:
         s_t, s_s = max(14, int(round(20 * k))), max(18, int(round(30 * k)))
         pw = int(min(w - 24, max(640 * k, w * 0.74))); ph = int(round(262 * k))
         x0 = (w - pw) // 2; y0 = max(0, h - ph - int(64 * k))            # abajo: no tapa el campo ni las pinzas
+        if self.big_center:                                                # 1.3.49: toques: al centro (la pinza va a las esquinas)
+            y0 = max(0, (h - ph) // 2)
         pad = int(18 * k)
         s_i = max(22, int(round(46 * k)))
         while s_i > 22 and self.font is not None and self._text_width(instr, s_i) > pw - 2 * pad:
@@ -666,6 +671,10 @@ class Sim3D:
                 setattr(self.reg, _a, float(_ar[_k]))
         if _ar.get("dos_max_traslacion_mm") is not None:
             self.reg.dos_max_tras = float(_ar["dos_max_traslacion_mm"]) / 1000.0
+        if _ar.get("dos_max_giro_ancla_deg") is not None:                # 1.3.49: guardas acumuladas respecto al ancla
+            self.reg.dos_ancla_giro = float(_ar["dos_max_giro_ancla_deg"])
+        if _ar.get("dos_max_traslacion_ancla_mm") is not None:
+            self.reg.dos_ancla_tras = float(_ar["dos_max_traslacion_ancla_mm"]) / 1000.0
         self.scope = VirtualScope(self.c)
         self.mode = "auto"                  # auto (AR si hay marcadores) | virtual
         self._mode_prev = None; self.mode_changes = 0; self._virt_i = 0; self.sheet_visible_virtual = False
@@ -713,6 +722,23 @@ class Sim3D:
         self.renderer.occ_cfg = occ_cfg((local_cfg or {}).get("oclusion_pinza"))
         _cm = (local_cfg or {}).get("calibracion_mordazas")           # 1.3.48: calibracion guiada (hold_s, auto, tolerancias)
         self.cal_cfg = dict(_cm) if isinstance(_cm, dict) else {}
+        # 1.3.49: pose CONGELADA de la hoja durante los 4 toques (calibracion_mordazas.pose_congelada) y marker_mm por mano
+        from .ar import FrozenPose
+        _pc = self.cal_cfg.get("pose_congelada") if isinstance(self.cal_cfg.get("pose_congelada"), dict) else {}
+        _pk = {}
+        for _src, _dst in (("frames", "n_frames"), ("movimiento_px", "move_px"), ("movimiento_frames", "move_frames"),
+                           ("max_traslacion_mm", "max_dt_mm"), ("max_giro_deg", "max_deg")):
+            try:
+                if _pc.get(_src) is not None:
+                    _pk[_dst] = float(_pc[_src])
+            except (TypeError, ValueError):
+                pass
+        self.pose_congelada_on = bool(_pc.get("activar", True))
+        self.cal_pose = FrozenPose(self.reg.obj, self.K, self.dist, max_reproj=self.reg.max_reproj, **_pk)
+        self.marker_mm_mano = {}         # mano -> marker_mm efectivo (UNA funda), de los toques; vacio = tracking.depth.marker_mm
+        self._shaft_ref = {}             # entrada del vastago del frame anterior -> direccion de la punta distal
+        self._cal_tip_px = {}            # punta (px de la camara) de la mano en calibracion (mira del cartel de toques)
+        self.cal_pose_frames = 0
         _rn = (local_cfg or {}).get("render")                          # 1.3.48: render.pinza_virtual_ar (false = sin pinza virtual en AR)
         self.pinza_virtual_ar = bool(_rn.get("pinza_virtual_ar", False)) if isinstance(_rn, dict) else False
         self.pinza_sombra_ar = bool(_rn.get("pinza_sombra_ar", False)) if isinstance(_rn, dict) else False   # sombra de la punta invisible
@@ -756,7 +782,14 @@ class Sim3D:
                 self.mode_changes += 1
                 print("[modo]", "VIRTUAL: la superposicion NO sigue la camara (v = volver a AR)" if self.mode == "virtual" else "AR (hoja ArUco)")
             self._mode_prev = self.mode
-        if self.mode != "virtual" and self.reg.update(frame):
+        ok_ = self.mode != "virtual" and self.reg.update(frame)
+        fz = self._cal_pose_tick() if self.mode != "virtual" else None
+        if fz is not None:                     # 1.3.49: toques de la calibracion: pose congelada aunque se tapen esquinas
+            self.last_pose_src = (f"AR ArUco · pose CONGELADA para los toques ({self.reg.n_seen}/4 vistos"
+                                  + (f", {self.cal_pose.last_err:.1f} px" if self.cal_pose.last_err is not None else "") + ")")
+            self.pose_frames["ar"] += 1; self.pose_ar = True; self.cal_pose_frames += 1
+            return fz[0], np.ravel(fz[1])
+        if ok_:
             held = getattr(self.reg, "held", False)
             self.last_pose_src = (f"AR ArUco ({self.reg.n_seen}/4, {self.reg.reproj or 0:.1f} px)"
                                   + (f" · pose retenida (< {self.reg.min_markers} marcadores)" if held else "")
@@ -777,6 +810,35 @@ class Sim3D:
             self.pose_frames["sin_hoja"] += 1
         self.last_pose_src = "Laparoscopio virtual 30°" + (" (tecla v)" if self.mode == "virtual" else " (hoja ArUco no vista)")
         return self.scope.pose()
+
+    def cal_touch_phase(self):
+        """True si la calibracion guiada esta en un paso de toque (alineacion)."""
+        jc = getattr(self, "jcal", None)
+        if jc is None or not jc.active or jc.step is None:
+            return False
+        from endotrainer.tracking.jaw_calib import is_touch
+        return is_touch(jc.step[1])
+
+    def _cal_pose_tick(self):
+        """1.3.49 (hilo de vision, tras reg.update): alimenta la pose congelada mientras dura la calibracion guiada y
+        aplica la guarda anti-movimiento. Devuelve (R, t) congelada durante los toques, o None."""
+        fp = getattr(self, "cal_pose", None)
+        jc = getattr(self, "jcal", None)
+        if fp is None or not getattr(self, "pose_congelada_on", True) or jc is None or not jc.active:
+            if fp is not None and (fp.frozen or fp.buf or fp.moved):
+                fp.reset()
+            return None
+        touch = self.cal_touch_phase()
+        lf = getattr(self.reg, "last_full", None)
+        if lf is not None:
+            fp.feed(lf[0], lf[1], lf[3], lf[2], lock=touch)
+        else:
+            fp.feed(None, None, getattr(self.reg, "n_seen", 0), None, lock=touch)
+        if fp.frozen and touch:
+            last = getattr(self.reg, "last", None)
+            if last is not None:
+                fp.check(*last)
+        return fp.pose() if touch else None
 
     def mode_hud(self):
         """Linea de aviso del modo: en virtual la imagen 3D no se alinea con la camara (es intencionado)."""
@@ -884,6 +946,11 @@ class Sim3D:
             return f" · collar ID {self._collar[hand]['id']} ({st['lado_px']:.0f} px)"
         return " · collar ignorado (" + (st["nota"] or "no visto") + ")"
 
+    def marker_mm_de(self, hand):
+        """1.3.49: marker_mm de la mano: el calibrado en los toques (calibracion guiada) o tracking.depth.marker_mm."""
+        v = (getattr(self, "marker_mm_mano", None) or {}).get(hand)
+        return float(v) if v else self.depth_cfg["marker_mm"]
+
     def _tip_depth(self, hand):
         """Profundidad monocular APROXIMADA de la punta (m) o None (= superficie). Usa el area de las dos marcas /2
         (tracking.depth.marker_mm = diametro de UNA marca) y se congela mientras la pinza cierra o esta cerrada:
@@ -904,7 +971,7 @@ class Sim3D:
         if single and hand in self._depth_frozen:
             return self._depth_frozen[hand]
         a = self._areas.get(hand)
-        z = depth_from_area(None if not a else (float(a) if single else a / 2.0), float(self.K[0, 0]), self.depth_cfg["marker_mm"])
+        z = depth_from_area(None if not a else (float(a) if single else a / 2.0), float(self.K[0, 0]), self.marker_mm_de(hand))
         if closing:
             return z
         if z is None:
@@ -1011,6 +1078,7 @@ class Sim3D:
                "collar": None, "closing": {}, "entry_px": {}, "meta": job.get("meta"), "seq": job.get("seq")}
         if self.tracker is not None and not tips_given:
             hu = self.h / 2
+            self.tracker.shaft_ref = dict(self._shaft_ref)   # 1.3.49: direccion del vastago para la punta distal
             dets = self.tracker.update(raw, shared.data()["grasp"]["max_jaw_distance"] * hu, shared.data()["grasp"]["second_blob_min_ratio"])
             tips = self.tracker.tips(dets)
             self._vstage("color_hsv")
@@ -1046,6 +1114,7 @@ class Sim3D:
             # eje del vastago: solo pinzas reales (la mano del raton, si el cursor esta activo, no cuenta)
             real = {k: v for k, v in vis["tips_px"].items() if not (k == m["hand"] and mouse_overlay_active(m))}
             vis["entry_px"] = self.shaft.update(raw, real)
+            self._shaft_ref = {k: v for k, v in (vis["entry_px"] or {}).items() if v is not None}
             vis["real_hands"] = set(real)             # 1.3.36: pinzas reales de este frame (oclusor)
         self._vstage("eje_vastago")
         if job.get("record"):              # Sec H1: campos de frame_record de ESTE frame (no del tracker vivo de N+1)
@@ -1262,8 +1331,9 @@ class Sim3D:
                 args = self._hud_args(tools)
                 glp = self.gl_panel_lines() if self.show_gl else None
                 dbg = bool(self.debug and self.tracker is not None)
+                cal_ov = self.jaw_cal_overlay_data()      # 1.3.49: mira de los toques (cambia con la punta)
                 key = (self.w, self.h, HUD._key(args[0]), args[1], None if not args[2] else int(args[2][0]), args[3],
-                       self.hud.compact, self.hud.compact_head, self.hud.compact_keep, glp, self.hud.big,
+                       self.hud.compact, self.hud.compact_head, self.hud.compact_keep, glp, self.hud.big, self.hud.big_center, cal_ov,
                        id(self.renderer), id(self.renderer.__dict__.get("hud_tex")))   # textura nueva -> subir
                 prev = self.__dict__.get("_gl_hud_prev")
                 if dbg or prev is None or prev[0] != key:    # depuracion d: miniaturas de camara, cambia cada frame
@@ -1271,6 +1341,7 @@ class Sim3D:
                     def draw(img):
                         self._hud_n = n_hud                # dos lienzos, un solo frame de HUD (refresco del texto de ms)
                         self.hud.draw(img, *args)
+                        self.jaw_cal_overlay(img, cal_ov)
                         if self.show_gl:
                             self.gl_panel(img)
                         if dbg:
@@ -1425,6 +1496,66 @@ class Sim3D:
 
     def _hud(self, out, tools):
         self.hud.draw(out, *self._hud_args(tools))
+        self.jaw_cal_overlay(out, self.jaw_cal_overlay_data())
+
+    def _src_to_screen(self, uv):
+        """Pixeles de la CAMARA (N, 2) -> pixeles de PANTALLA (distorsion de la optica + espejo), como drill_project."""
+        uv = np.asarray(uv, float).reshape(-1, 2)
+        k1 = float(self.c["render"]["fisheye_k"]); w, h = self.w, self.h; asp = w / h
+        sx, sy = uv[:, 0] / w * 2 - 1, 1 - uv[:, 1] / h * 2
+        dx, dy = sx.copy(), sy.copy()
+        for _ in range(6):
+            f = 1 + k1 * (dx * dx + dy * dy / (asp * asp))
+            dx, dy = sx / f, sy / f
+        px = (dx + 1) / 2 * w; py = (1 - dy) / 2 * h
+        if self.mirror:
+            px = (w - 1) - px
+        return np.stack([px, py], 1)
+
+    def jaw_cal_overlay_data(self):
+        """1.3.49: mira del marcador pedido (proyectado con la pose CONGELADA) y punta detectada de la mano, en pantalla,
+        durante los toques. Tupla hashable (clave de la capa GPU) o None."""
+        if not self.cal_touch_phase():
+            return None
+        jc = self.jcal; hand, phase = jc.step
+        j = int(str(phase)[5:])
+        if j >= len(jc.targets):
+            return None
+        fp = getattr(self, "cal_pose", None)
+        rt = fp.pose() if (fp is not None and fp.pose() is not None) else self.__dict__.get("_pose_rt")
+        if rt is None or rt[0] is None:
+            return None
+        R, tv = np.asarray(rt[0], float), np.ravel(np.asarray(rt[1], float))
+        txy = jc.targets[j][1]; K = self.K
+        P = np.array([[txy[0], txy[1], 0.0], [txy[0] + 0.0125, txy[1], 0.0]])   # centro y radio (~12,5 mm)
+        C = P @ R.T + tv[None]
+        if np.any(C[:, 2] <= 1e-4):
+            return None
+        uv = np.stack([K[0, 0] * C[:, 0] / C[:, 2] + K[0, 2], K[1, 1] * C[:, 1] / C[:, 2] + K[1, 2]], 1)
+        sc = self._src_to_screen(uv)
+        c = (int(round(sc[0, 0])), int(round(sc[0, 1]))); rad = max(6, int(round(float(np.hypot(*(sc[1] - sc[0]))))))
+        tp = (self._cal_tip_px or {}).get(hand)
+        tip = None
+        if tp is not None:
+            q = self._src_to_screen([tp])[0]; tip = (int(round(q[0])), int(round(q[1])))
+        frozen = bool(fp is not None and fp.frozen)
+        return (c, rad, tip, frozen, bool(fp is not None and fp.moved and not fp.frozen))
+
+    @staticmethod
+    def jaw_cal_overlay(img, data):
+        """Dibuja la mira (verde = pose congelada; naranja = en vivo; roja = hoja movida) y la punta (+ linea de offset)."""
+        if not data:
+            return img
+        c, rad, tip, frozen, moved = data
+        col = (0, 0, 255) if moved else ((80, 220, 80) if frozen else (0, 170, 255))
+        cv2.circle(img, c, rad, col, 2, cv2.LINE_AA)
+        cv2.line(img, (c[0] - rad - 8, c[1]), (c[0] + rad + 8, c[1]), col, 1, cv2.LINE_AA)
+        cv2.line(img, (c[0], c[1] - rad - 8), (c[0], c[1] + rad + 8), col, 1, cv2.LINE_AA)
+        if tip is not None:
+            cv2.line(img, c, tip, (255, 255, 255), 1, cv2.LINE_AA)
+            cv2.circle(img, tip, 7, (0, 0, 0), -1, cv2.LINE_AA)
+            cv2.circle(img, tip, 5, (255, 60, 255), -1, cv2.LINE_AA)
+        return img
 
     def _score_vivo(self):
         """1.3.45: puntuacion orientativa en vivo (la misma de la tarjeta final, scoring.summarize) recalculada UNA vez
@@ -1540,6 +1671,7 @@ class Sim3D:
         if getattr(self, "size_warning", None):
             lines.append("AVISO: " + self.size_warning)
         self.hud.big = self.jaw_cal_big() if getattr(self, "jaw_cal", None) is not None else None
+        self.hud.big_center = bool(self.hud.big) and self.cal_touch_phase()       # 1.3.49
         # (1.3.48: la calibracion en curso se dice en el cartel grande de HUD.draw, no se repite en el panel)
         if getattr(self, "jaw_cal_msg", None):
             if time.perf_counter() > getattr(self, "_jaw_msg_until", 0.0):
@@ -1777,6 +1909,9 @@ class Sim3D:
             self.jaw_cal_result = jc.result
             for h_, m_ in jc.align.items():
                 self.__dict__.setdefault("align_models", {})[h_] = m_              # 1.3.48: se aplica de inmediato a la punta de interaccion
+            for h_, v_ in (getattr(jc, "marker_mm", None) or {}).items():
+                self.__dict__.setdefault("marker_mm_mano", {})[h_] = float(v_)     # 1.3.49: profundidad con el tamano de SU funda
+                self._depth_frozen.pop(h_, None)
             self.jaw_cal_msg = jc.msg
             self._jaw_msg_until = time.perf_counter() + (10.0 if jc.result.get("ok") else 15.0)
             print("[pinza]", jc.msg)
@@ -1785,6 +1920,8 @@ class Sim3D:
                 print("[pinza] válido en esta sesión; para fijarlo copia a config.yaml:\n" + sn.rstrip())
             for h_, m_ in jc.align.items():
                 print(f"[alineacion] {h_}: {m_['modelo']} · error {m_['residual_mm']:.1f} mm (antes {m_['residual_antes_mm']:.1f} mm)")
+            for h_, v_ in (getattr(jc, "marker_mm", None) or {}).items():
+                print(f"[profundidad] {h_}: marker_mm efectivo {v_:.1f} mm (una funda, medido en los toques)")
             if not jc.result.get("cancelada"):
                 self.cal_save(jc)
 
@@ -1809,14 +1946,32 @@ class Sim3D:
             return
         tr = self.tracker
         stale = set(tr.stale_hands()) if hasattr(tr, "stale_hands") else set()
-        pose_ok = bool(vis.get("pose_ar")) and int(getattr(self.reg, "n_seen", 0) or 0) >= 2
-        live = {}
+        # 1.3.49 (Phys): con jaw_robust off, stale queda False aunque el marcador se perdiera (lost > 0, posicion RETENIDA):
+        # esos frames no son "pinza quieta" -> sin lectura (la cuenta atras se reinicia).
+        lost = {k for k in self.jaw_cal_hands() if int((getattr(tr, "lost", None) or {}).get(k, 0) or 0) > 0}
+        fp = getattr(self, "cal_pose", None)
+        frozen = (fp is not None and self.cal_touch_phase() and fp.pose() is not None)
+        moved = bool(fp is not None and self.cal_touch_phase() and fp.moved and not fp.frozen)
+        if frozen:                             # 1.3.49: toques con la pose congelada (aunque se tapen esquinas)
+            R, tv = fp.pose(); pose_ok = True
+        else:
+            pose_ok = bool(vis.get("pose_ar")) and int(getattr(self.reg, "n_seen", 0) or 0) >= 2
+        cam_o = None
+        if R is not None and tv is not None:
+            cam_o = -np.asarray(R, float).T @ np.ravel(np.asarray(tv, float))
+        areas = vis.get("areas") or {}; jref = getattr(tr, "jaw_ref", None) or {}
+        live = {}; self._cal_tip_px = {}
         for k in self.jaw_cal_hands():
-            tw = None if (k in stale or not pose_ok) else self.tip_world_xy((tips or {}).get(k), R, tv)
-            live[k] = {"opening": openings.get(k), "blobs": (vis.get("jaw_blobs") or {}).get(k),
+            gone = k in stale or k in lost
+            tw = None if (gone or not pose_ok) else self.tip_world_xy((tips or {}).get(k), R, tv)
+            if not gone and (tips or {}).get(k) is not None:
+                self._cal_tip_px[k] = tuple(float(v) for v in tips[k])
+            live[k] = {"opening": None if gone else openings.get(k), "blobs": None if gone else (vis.get("jaw_blobs") or {}).get(k),
                        "mode": (vis.get("jaw_mode") or {}).get(k),
                        "mask_pct": 100.0 * float((getattr(tr, "mask_frac", None) or {}).get(k, 0.0)),
-                       "tip_world": tw, "pose_ok": pose_ok}
+                       "tip_world": tw, "pose_ok": pose_ok, "pose_movida": moved,
+                       "area": None if gone else areas.get(k), "jaw_ref": jref.get(k), "cam_o": cam_o,
+                       "f_px": float(self.K[0, 0])}
         jc.feed(now, live)
         self._jaw_cal_sync()
 
@@ -1934,6 +2089,8 @@ class Sim3D:
             if jc.align:
                 from endotrainer.tracking.jaw_calib import alineacion_a_json
                 d.setdefault("alineacion", {}).update({k: alineacion_a_json(m) for k, m in jc.align.items()})
+            if getattr(jc, "marker_mm", None):          # 1.3.49 (archivos viejos sin la clave: se usa tracking.depth.marker_mm)
+                d.setdefault("marker_mm", {}).update({k: round(float(v), 2) for k, v in jc.marker_mm.items()})
             tmp = path + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
                 _json.dump(d, f, ensure_ascii=False, indent=1)
@@ -1971,6 +2128,14 @@ class Sim3D:
             am = self.__dict__.setdefault("align_models", {})
             if mm is not None and h not in am:
                 am[str(h)] = mm; out.setdefault("alineacion", []).append(h)
+        from endotrainer.tracking.jaw_calib import MARKER_MM_RANGO
+        for h, v in (d.get("marker_mm") or {}).items() if isinstance(d.get("marker_mm"), dict) else ():
+            try:
+                v = float(v)
+            except (TypeError, ValueError):
+                continue
+            if math.isfinite(v) and MARKER_MM_RANGO[0] <= v <= MARKER_MM_RANGO[1]:
+                self.__dict__.setdefault("marker_mm_mano", {})[str(h)] = v; out.setdefault("marker_mm", []).append(h)
         return out
 
     def cal_cfg_align(self, por_mano):
@@ -1999,7 +2164,8 @@ class Sim3D:
                               "frames_pose_retenida": getattr(reg, "held_frames", 0),
                               "dos_marcadores": getattr(reg, "dos_modo", None),
                               "frames_pose_refinada_2_marcadores": getattr(reg, "refined_frames", 0),
-                              "refinados_rechazados": getattr(reg, "refine_rejected", 0)},
+                              "refinados_rechazados": getattr(reg, "refine_rejected", 0),
+                              "refinados_rechazados_ancla": getattr(reg, "refine_rejected_ancla", 0)},
                "calibracion_pinzas": {
                    "umbrales": {k: [round(a, 4), round(b, 4)] for k, (a, b) in (self.grasp.thr.items() if self.grasp is not None else [])},
                    "alineacion": {k: {"modelo": m["modelo"], "error_mm": None if m.get("residual_mm") is None else round(float(m["residual_mm"]), 2),
@@ -2007,7 +2173,12 @@ class Sim3D:
                                       "traslacion_mm": [round((m["gc"][0] - m["mc"][0]) * 1000.0, 2), round((m["gc"][1] - m["mc"][1]) * 1000.0, 2)]}
                                   for k, m in getattr(self, "align_models", {}).items()},
                    "alineacion_aplicada": bool(getattr(self, "align_models", None)) and self.alineacion_aplicar(),
-                   "pinza_virtual_ar": bool(self.pinza_virtual_ar), "archivo": getattr(self, "cal_path", None)},
+                   "pinza_virtual_ar": bool(self.pinza_virtual_ar), "archivo": getattr(self, "cal_path", None),
+                   "marker_mm_por_mano": {k: round(float(v), 2) for k, v in (getattr(self, "marker_mm_mano", None) or {}).items()},
+                   "pose_congelada": {"activada": bool(getattr(self, "pose_congelada_on", True)),
+                                      "frames": getattr(self, "cal_pose_frames", 0),
+                                      "congelados": getattr(getattr(self, "cal_pose", None), "freezes", 0),
+                                      "movimientos_detectados": getattr(getattr(self, "cal_pose", None), "moves", 0)}},
                "eje_vastago": self.shaft.report(),
                "profundidad": dict(self.depth_cfg),
                "oclusion_pinza": self.occ_report(),
@@ -2040,6 +2211,9 @@ class Sim3D:
             if q["jaw_robust"]:
                 q["jaw_robust_conteos"] = {k: dict(v) for k, v in getattr(self.tracker, "robust_counts", {}).items()}
             q["area_cerrada_px"] = {k: round(v, 1) for k, v in (getattr(self.tracker, "closed_area", None) or {}).items()}
+            q["punta"] = {"modo": str((getattr(self.tracker, "jaw", None) or {}).get("tip_mode", "centroide")),     # 1.3.49
+                          "eje_frames": {k: dict(v) for k, v in (getattr(self.tracker, "tip_counts", None) or {}).items()},
+                          "borde_conservado_frames": dict(getattr(self.tracker, "border_kept", None) or {})}
             out["calidad_tracking"] = q
         if getattr(self, "vision_worker", None) is not None:      # 1.5: hilo de vision (enviados/devueltos/ms)
             out["vision_worker"] = self.vision_worker.info()

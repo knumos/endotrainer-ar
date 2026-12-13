@@ -78,6 +78,15 @@ tracking:
   # jaw_second_far_area_min: 0.4    # mas alla del limite fijo, la 2a cinta debe medir 0,4-2,5 x una cinta (si no, es ruido)
   # jaw_second_far_area_max: 2.5
   # jaw_second_ref_base: true       # el minimo de la 2a cinta (0,25) se mide contra UNA cinta (min(principal, ref)); false = 1.3.47
+  # 1.3.49: la PUNTA es el extremo distal de la funda (no su centroide, que quedaba ~9-10 mm atras con fundas de 11-19 mm):
+  # eje = PCA del blob si es alargado y apunta como el vastago (si no, la direccion del vastago); percentil 95 sobre ese eje.
+  # Con 2 cintas se usa la union de las dos (mismo punto abierta y cerrada). La apertura se sigue midiendo entre centroides.
+  # jaw_tip_mode: distal            # centroide = 1.3.48
+  # jaw_tip_pct: 95                 # percentil de los pixeles sobre el eje (no el pixel extremo: tiembla)
+  # jaw_tip_pca_ratio: 2.5          # l1/l2 minimo para fiarse del eje PCA (si no: direccion del vastago)
+  # jaw_tip_pca_max_deg: 40         # el eje PCA debe estar a <= 40 grados del vastago
+  # jaw_tip_max_off_mult: 1.5       # desplazamiento maximo desde el centroide = 1,5 x raiz del area
+  # jaw_border_continuity: true     # 1.3.49: un blob que toca el borde se conserva si es la cinta seguida (<= jaw_max_jump_frac de su posicion previa)
   jaw_hold_s: 0.4         # si falta una cinta (y no es cierre) se mantiene estado y apertura hasta 0,4 s; luego como 1.3.23
   # PROTOTIPO (rama phys/deteccion-mordazas, APROXIMADO): false = 1.3.24 identico. true (o dict con lost_hold_s,
   # approach_s, approach_frac, approach_open_frac, strong_merge_ratio, unknown_without_ref): una cinta perdida no cierra
@@ -91,6 +100,7 @@ tracking:
   depth:                # 3D, APROXIMADO: profundidad monocular por tamano aparente del marcador (no estereo)
     enabled: true       # ON por defecto (rama oclusion): la punta puede quedar delante/dentro del tejido. false = siempre apoyada, como 1.3.13
     marker_mm: 10       # diametro equivalente (mm) de UNA marca de color; se usa el area de las dos /2; se congela al cerrar
+                        # 1.3.49: la calibracion guiada (4 toques) mide un marker_mm POR MANO y lo guarda en calibracion_pinzas.json; manda sobre este
     snap_mm: 4          # a menos de esto del tejido (o detras) la punta toca la superficie y puede agarrar
   collar:               # 3D, APROXIMADO: collar ArUco 360 en cada pinza (docs/imprimir/collar_pinzas_aruco.pdf)
     enabled: false      # OPCIONAL (off desde 1.3.20): solo diagnostico en HUD/informe; nunca mueve la punta. Se ignora solo si lado < 20 px o deteccion < 50 %
@@ -117,6 +127,9 @@ aruco:                  # 3D, hoja del suelo (IDs 0-3)
   # dos_max_giro_deg: 4            # giro maximo por frame respecto a la pose anterior
   # dos_max_traslacion_mm: 15      # traslacion maxima por frame
   # dos_suavizado: 0.7             # 0-1; mayor = mas estable y mas lento
+  # 1.3.49: ademas, ACUMULADO respecto al ancla (ultima pose con >= min_markers marcadores): evita la deriva tipo bisagra
+  # dos_max_giro_ancla_deg: 4
+  # dos_max_traslacion_ancla_mm: 15
 render:                 # 1.3.48
   pinza_virtual_ar: false   # false (defecto): en AR NO se dibuja la pinza virtual (la punta rastreada sigue siendo el punto de
                             # interaccion: agarre, contacto, corte; y la pinza REAL sigue ocluyendo el tejido). true = como 1.3.47
@@ -128,11 +141,14 @@ calibracion_mordazas:
   archivo: calibracion_pinzas.json   # umbrales por mano + alineacion; se guarda al terminar y se carga al abrir ("" = no guardar).
                             # grasp.por_mano de este config.yaml manda sobre los umbrales del archivo
   # tolerancia_cerrada: 0.03 · tolerancia_abierta: 0.04      # dispersion maxima de la apertura durante la cuenta atras
+  # 1.3.49: durante los 4 toques la pose de la hoja se CONGELA (8 frames estables con los 4 marcadores) y se usa aunque la pinza
+  # tape esquinas; si los marcadores visibles se separan > 13 px de esa pose 6 frames seguidos, avisa (hoja/camara movida) y re-congela
+  # pose_congelada: {activar: true, frames: 8, movimiento_px: 13, movimiento_frames: 6, max_traslacion_mm: 3, max_giro_deg: 1.5}
   alineacion:
     activar: true           # false = la secuencia solo calibra mordazas (sin los 4 toques)
     aplicar: true           # false = se guarda/calcula pero no se aplica a la punta de interaccion
     # tolerancia_mm: 3      # quietud de la punta (en el plano de la hoja) durante la cuenta atras
-    # max_lejos_mm: 60      # mas lejos que esto del marcador pedido no se captura
+    # max_lejos_mm: 100     # 1.3.49: el toque vale si el marcador pedido es el MAS CERCANO de los 4 y esta a <= 100 mm (antes 60)
     # por_mano:             # opcional (normalmente lo escribe el archivo): izquierda: {medido_mm: [x, y], real_mm: [x, y], escala: 1.0, giro_deg: 0}
 mouse:
   hand: izquierda       # arrastrar con el raton simula esta punta

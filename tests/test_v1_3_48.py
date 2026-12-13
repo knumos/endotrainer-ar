@@ -121,7 +121,8 @@ class CalibracionGuiada(unittest.TestCase):
     def test_toque_lejos_o_sin_hoja_no_captura_y_sin_quietud_reinicia(self):
         jc = self.mk(targets=True); jc.start(["derecha"], 0.0, jaws=False)
         self.assertEqual(jc.step, ("derecha", "touch0"))
-        jc.feed(0.0, {"derecha": info(0.0, 1, tw=(0.12, 0.08))}); self.assertIn("mm del marcador ID 0", jc.reason)
+        jc.feed(0.0, {"derecha": info(0.0, 1, tw=(0.12, 0.08))}); self.assertIn("toca el ID 0", jc.reason)   # 1.3.49: mas cerca de otro
+        jc.feed(0.05, {"derecha": info(0.0, 1, tw=(-0.11, 0.17))}); self.assertIn("mm del marcador ID 0", jc.reason)   # > 100 mm
         jc.feed(0.1, {"derecha": info(0.0, 1, tw=(0.0, 0.17), pose_ok=False)}); self.assertIn("hoja ArUco", jc.reason)
         jc.feed(0.2, {"derecha": info(0.0, 2, tw=(0.0, 0.17))}); self.assertIn("CIERRA", jc.reason)
         t = run(jc, 0.3, 1.0, {"derecha": info(0.0, 1, tw=(0.0, 0.17))})
@@ -403,8 +404,8 @@ class VersionYDocs(unittest.TestCase):
 
     def test_version_y_claves_documentadas(self):
         import endotrainer
-        self.assertEqual(endotrainer.__version__, "1.3.48")
-        self.assertEqual(json.load(open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8"))["version"], "1.3.48")
+        self.assertEqual(endotrainer.__version__, "1.3.49")
+        self.assertEqual(json.load(open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8"))["version"], "1.3.49")
         for rel in ("README.md", "FEATURES.md", os.path.join("docs", "GUIA_PRIMER_USO.md")):
             self.assertIn("1.3.48", self._read(rel), rel)
         g = self._read(os.path.join("docs", "GUIA_PRIMER_USO.md"))
