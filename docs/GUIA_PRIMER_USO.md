@@ -203,6 +203,11 @@ calibracion_mordazas:
 - Los toques miden además el **tamaño de la funda de cada pinza** (`marker_mm` por mano, para la profundidad) y se guarda en `calibracion_pinzas.json`.
 - Calibrar el color ya no pide un brillo mínimo alto (V mínimo ≤ 85): la funda en sombra no se pierde.
 
+#### Opciones nuevas de seguimiento y cámara (1.3.57)
+- Si con la Maryland el «+» de la punta queda al costado de la funda: `tracking.jaw_tip_curva: true` en config.yaml.
+- Para no esperar a ver las dos mordazas abiertas al empezar: `tracking.jaw_ref_semilla: true` (usa el tamaño de funda de tu última calibración; recalibra si cambias de funda o de distancia de cámara).
+- Si la imagen cambia de brillo o color mientras entrenas: `run3d_windows.bat --setup`, en el último paso pulsa **b** y ENTER (fija exposición y balance de blancos). Para volver a automático borra `auto_exposure`/`auto_wb` de `camera` en config.yaml.
+
 #### Pase bimanual y cómo activar el replay (1.3.56)
 En la transferencia, el pase cuenta cuando la punta que recibe cierra cerca de la ficha **como se ve en la imagen** (no hace falta que la profundidad coincida). Abre la mano que entrega después de que la otra cerró; si se te cae, la otra mano tiene 0.35 s para recogerla.
 Para revisar una sesión: `session.record_video: true` en config.yaml; al terminar, `python tools/replay_video.py sessions/video --config config.yaml --calib calibracion_pinzas.json` (estados por mano) y `python tools/replay_sim.py <avi> --drill drill_transferencia --config config.yaml --calib calibracion_pinzas.json` (repite el ejercicio y lista eventos).

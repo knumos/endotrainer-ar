@@ -84,8 +84,36 @@ def apply_results(cfg, res):
         cols.update({k: v for k, v in (sc.get("colors") or {}).items()})
         name, rng = res["thread"]; cols[name] = {"lower": list(rng["lower"]), "upper": list(rng["upper"])}
         sc["colors"] = cols; sc["color"] = name
+    lk = res.get("bloquear_cam")
+    if lk:                                           # 1.3.57: exposicion / balance fijos (valores leidos de la camara al cerrar)
+        cc = cfg.setdefault("camera", {})
+        vals = lk if isinstance(lk, dict) else {}
+        cc["auto_exposure"] = 0.25                   # DirectShow / V4L2: 0.25 = manual
+        if vals.get("exposure") is not None:
+            cc["exposure"] = round(float(vals["exposure"]), 2)
+        cc["auto_wb"] = 0
+        if vals.get("wb_temperature"):
+            cc["wb_temperature"] = int(round(float(vals["wb_temperature"])))
     cfg["primer_uso"] = {"fecha": datetime.now().strftime("%Y-%m-%d %H:%M"), "aruco_4de4": bool(res.get("aruco_ok"))}
     return cfg
+
+
+def leer_exposicion(cam):
+    """1.3.57: exposicion y temperatura de color que la camara usa AHORA (en automatico) para fijarlas en config.yaml.
+    Devuelve {exposure, wb_temperature} (None si el driver no lo informa); True si no hay captura abierta."""
+    cap = getattr(cam, "cap", None)
+    if cap is None:
+        return True
+    out = {}
+    for k, prop in (("exposure", cv2.CAP_PROP_EXPOSURE), ("wb_temperature", getattr(cv2, "CAP_PROP_WB_TEMPERATURE", None))):
+        try:
+            v = float(cap.get(prop)) if prop is not None else 0.0
+        except Exception:
+            v = 0.0
+        out[k] = v if (v != 0.0 and abs(v) < 1e5) else None
+    if out["wb_temperature"] is not None and not (1500 <= out["wb_temperature"] <= 10000):
+        out["wb_temperature"] = None
+    return out
 
 
 def save_config(path, cfg):
@@ -190,6 +218,8 @@ class Wizard:
         elif self.stage == "summary":
             if k == 13:
                 self.done = True
+            elif k == ord('b'):                            # 1.3.57: fijar exposicion y balance de blancos actuales
+                self.res["bloquear_cam"] = not self.res.get("bloquear_cam", False)
 
     # ------------------------------------------------------------- dibujo
     def render(self, frame):
@@ -239,6 +269,8 @@ class Wizard:
                            "Punta dcha. (verde): " + ("calibrada" if "derecha" in mk else "valor por defecto"),
                            "Hilo: " + (f"calibrado ({r['thread'][0]})" if r["thread"] else "valor por defecto"),
                            "ArUco: " + ("4/4 visto" if r["aruco_ok"] else "no visto (se usará laparoscopio virtual)"),
+                           "Exposición / balance de blancos: " + ("FIJOS con los valores actuales (b = automático)" if r.get("bloquear_cam")
+                                                                   else "automáticos (b = fijarlos con los actuales)"),
                            "ENTER = guardar en config.yaml · q = salir sin guardar"])
 
     def _render_cams(self, w, h):
@@ -302,6 +334,8 @@ def run_wizard(config_path="config.yaml", camera=None):
                 wz.cancel = True
         except cv2.error:
             pass
+    if cam and wz.res.get("bloquear_cam") and not wz.cancel:
+        wz.res["bloquear_cam"] = leer_exposicion(cam)
     if cam:
         cam.release()
     cv2.destroyAllWindows()

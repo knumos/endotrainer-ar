@@ -1,0 +1,66 @@
+{
+ "_nota": "1.3.57: validacion en las grabaciones reales del 13-dic (AVI fuera de git; ENDOTRAINER_BENCH_DIR). Defectos = OFF.",
+ "jaw_robust_real": {
+  "20261213_130354_1": {
+   "agarres_derecha": [
+    13,
+    6
+   ],
+   "agarres_izquierda": [
+    11,
+    9
+   ],
+   "frames_agotada_derecha": [
+    44,
+    295
+   ],
+   "frames_agotada_izquierda": [
+    45,
+    81
+   ],
+   "veredicto": "peor: OFF"
+  }
+ },
+ "jaw_tip_curva_real": {
+  "20261213_130354_1 (transferencia)": {
+   "pases": [
+    3,
+    2
+   ],
+   "objetivos": [
+    1,
+    1
+   ],
+   "errores": [
+    {
+     "caida": 2,
+     "mano_equivocada": 1
+    },
+    {
+     "caida": 2,
+     "mano_equivocada": 1
+    }
+   ]
+  },
+  "20261213_130316_1 (agarre)": {
+   "objetivos": [
+    3,
+    3
+   ],
+   "errores": [
+    {
+     "caida": 1
+    },
+    {
+     "caida": 1
+    }
+   ]
+  },
+  "veredicto": "neutro/peor en real, mejor en funda curva sintetica (7.0 -> 2.0 px): OFF"
+ },
+ "sintetico": {
+  "defecto_acierto_pct": "95-96 por mano",
+  "jaw_robust_izquierda_pct": 83,
+  "jaw_scale_norm_sin_recalibrar_pct": "~50"
+ }
+}

@@ -51,6 +51,11 @@ JAW_DEFAULTS = {
     "second_far_cap_mult": 3.0,    # ... nunca mas de esto x el limite fijo
     "second_far_area_min": 0.4,    # un 2o blob mas alla del limite fijo debe medir entre estas fracciones (x area de UNA cinta:
     "second_far_area_max": 2.5,    #   jaw_ref, o el blob principal sin ref) para ser la otra mordaza y no ruido
+    # 1.3.57: punta CURVA (Maryland, tijera curva): el extremo sobre el eje recto del blob cae al costado de la punta real
+    # (en la sesion del 13 dic el "+" de la derecha quedaba ~10-15 mm al lado del final de la funda Maryland). Con tip_curva
+    # el eje se toma del TRAMO DISTAL (fraccion tip_curva_frac del blob mas lejana del vastago), que sigue la curva.
+    "tip_curva": False,            # OFF por defecto (= 1.3.56); tracking.jaw_tip_curva: true para Maryland / tijera curva
+    "tip_curva_frac": 0.35,        # fraccion distal del blob usada para el eje local
     "second_ref_base": True,       # el minimo del 2o blob (second_blob_min_ratio) se mide contra UNA cinta (min(principal, jaw_ref)), no
                                    # contra un principal inflado; False = 1.3.47
     # 1.3.49 (pruebas con las fundas reales de Oswaldo: grasper 18,6 mm, Maryland 17,5 mm, tijera 16,8 mm, portaagujas 11 mm
@@ -193,7 +198,8 @@ def blob_pixels(contours):
     return np.stack([xs + x, ys + y], 1).astype(float)
 
 
-def distal_tip(pts, ref_dir=None, pct=95.0, ratio_min=2.5, max_deg=40.0, max_off_mult=1.5, area=None):
+def distal_tip(pts, ref_dir=None, pct=95.0, ratio_min=2.5, max_deg=40.0, max_off_mult=1.5, area=None, curva=False,
+               curva_frac=0.35):
     """1.3.49: extremo distal robusto de una funda (o de la union de las dos cintas). pts: (N, 2) pixeles; ref_dir:
     direccion del vastago (entrada -> centroide). Devuelve (punta (x, y), eje u, 'pca' | 'vastago' | 'centroide')."""
     P = np.asarray(pts, float).reshape(-1, 2)
@@ -212,6 +218,22 @@ def distal_tip(pts, ref_dir=None, pct=95.0, ratio_min=2.5, max_deg=40.0, max_off
     else:
         u = v; src = "vastago"                           # escorzo o blob corto: el eje PCA gira con el ruido
     s = (P - C) @ u
+    if curva and len(P) >= 12:
+        Pd = P[s >= float(np.percentile(s, 100.0 * (1.0 - min(0.9, max(0.1, float(curva_frac))))))]
+        Cd = Pd.mean(0)
+        if len(Pd) >= 6:
+            wd, Vd = np.linalg.eigh(np.cov((Pd - Cd).T))
+            ud = Vd[:, 1] if float(Vd[:, 1] @ u) > 0 else -Vd[:, 1]
+            if float(wd[1]) / max(float(wd[0]), 1e-9) < 1.5:       # tramo distal corto/redondo: direccion centroide -> tramo distal
+                g = Cd - C; ng = float(np.hypot(g[0], g[1]))
+                ud = g / ng if ng > 1e-6 else u
+            if float(ud @ u) >= math.cos(math.radians(60.0)):     # la curva no gira mas de 60 grados
+                sd = (Pd - Cd) @ ud
+                offd = max(0.0, float(np.percentile(sd, pct)))
+                capd = float(max_off_mult) * math.sqrt(float(area) if area else float(len(P)))
+                tip = Cd + min(offd, capd) * ud
+                if float(np.hypot(*(tip - C))) <= capd * 1.5:
+                    return (float(tip[0]), float(tip[1])), (float(ud[0]), float(ud[1])), src + "+curva"
     off = float(np.percentile(s, pct))
     cap = float(max_off_mult) * math.sqrt(float(area) if area else float(len(P)))
     off = max(0.0, min(off, cap, float(s.max())))
@@ -256,6 +278,7 @@ class ColorMarkerTracker(InstrumentTracker):
         # > jaw_hold_s: vuelve a apertura 0 como 1.3.23) | sin_referencia (aun no se vieron 2 blobs: apertura 0 como 1.3.23)
         self.jaw_mode = {k: None for k in self.markers}; self.jaw_held = {k: False for k in self.markers}
         self.jaw_ref = {k: None for k in self.markers}      # area (px) de UNA cinta con la pinza abierta (EMA de frames con 2 blobs)
+        self.jaw_ref_seed = {}                               # 1.3.57: jaw_ref guardado en la calibracion (si tracking.jaw_ref_semilla)
         self.jaw_counts = {k: {"retenida": 0, "fusion": 0, "agotada": 0, "sin_referencia": 0, "reenganche": 0, "descartado_grande": 0,
                                 "descartado_borde": 0}
                            for k in self.markers}
@@ -414,7 +437,8 @@ class ColorMarkerTracker(InstrumentTracker):
         j = self.jaw
         tip, _u, src = distal_tip(pts, self.shaft_dir(name, C, w, h), float(j.get("tip_pct", 95.0)),
                                   float(j.get("tip_pca_ratio", 2.5)), float(j.get("tip_pca_max_deg", 40.0)),
-                                  float(j.get("tip_max_off_mult", 1.5)), area=len(pts))
+                                  float(j.get("tip_max_off_mult", 1.5)), area=len(pts),
+                                  curva=bool(j.get("tip_curva", False)), curva_frac=float(j.get("tip_curva_frac", 0.35)))
         return tip, src
 
     def _jaw_single(self, name, a, now):
@@ -531,7 +555,7 @@ class ColorMarkerTracker(InstrumentTracker):
                     self.jaw_held[name] = False
                 else:
                     self.state[name] = None; self.trails[name].clear(); self.opening[name] = None; self.roll[name] = None
-                    self.jaw_held[name] = False; self.jaw_ref[name] = None; self._held_t0[name] = None; self._raw[name] = None
+                    self.jaw_held[name] = False; self.jaw_ref[name] = (self.jaw_ref_seed or {}).get(name); self._held_t0[name] = None; self._raw[name] = None
                     self._two[name].clear(); self._info[name] = None
                     for f in self._f.get(name, []):
                         f.reset()
@@ -542,7 +566,7 @@ class ColorMarkerTracker(InstrumentTracker):
             self.border_kept[name] += int(self._border_kept > 0)
             if self._tip is not None:                    # 1.3.49: punta = extremo distal (la apertura no cambia)
                 (x, y), src_ = self._tip
-                self.tip_src[name] = src_; self.tip_counts[name][src_] += 1
+                self.tip_src[name] = src_; self.tip_counts[name][src_] = self.tip_counts[name].get(src_, 0) + 1
             else:
                 self.tip_src[name] = None
             if self._reacq:
@@ -599,6 +623,22 @@ class ColorMarkerTracker(InstrumentTracker):
         self.closed_area.update(closed_area_cfg(areas))
         return dict(self.closed_area)
 
+    def seed_jaw_ref(self, refs):
+        """1.3.57: area de UNA cinta (px) por mano guardada en calibracion_pinzas.json -> punto de partida de jaw_ref (y valor
+        tras una perdida). La EMA con frames de 2 cintas sigue actualizandola; solo valores finitos > 0."""
+        out = {}
+        for k, v in (refs or {}).items():
+            try:
+                v = float(v)
+            except (TypeError, ValueError):
+                continue
+            if k in self.jaw_ref and math.isfinite(v) and v > 0:
+                out[k] = v
+                if self.jaw_ref.get(k) is None:
+                    self.jaw_ref[k] = v
+        self.jaw_ref_seed = out
+        return out
+
     def held_hands(self):
         """Manos con apertura retenida este frame (GraspMonitor.update(held=...) no cambia su estado)."""
         return {k for k, v in self.jaw_held.items() if v}
@@ -647,7 +687,10 @@ def jaw_cfg(t):
     for k in JAW_DEFAULTS:
         v = t.get("jaw_" + k)
         if v is not None:
-            out[k] = type(JAW_DEFAULTS[k])(v)
+            if isinstance(JAW_DEFAULTS[k], bool):         # 1.3.57: "false"/"off" en texto no es True
+                out[k] = v if isinstance(v, bool) else str(v).strip().lower() in ("1", "true", "yes", "on", "si", "sí")
+            else:
+                out[k] = type(JAW_DEFAULTS[k])(v)
     return out
 
 

@@ -27,3 +27,6 @@ tests/js/auth.test.js
 .venv*/
 node_modules/
 .env*
+
+# 1.3.57: salida de tools/fundas_mordaza/fundas_canto_distal.py (se regenera)
+tools/fundas_mordaza/stl_fundas_canto/

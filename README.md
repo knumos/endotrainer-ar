@@ -4,7 +4,7 @@ Prototipo de realidad aumentada para entrenar cirugía laparoscópica y de míni
 
 An augmented-reality prototype for practicing laparoscopic and minimally invasive surgery in a box trainer, using real instruments and a USB camera.
 
-**Versión actual / Current version: 1.3.56.** Repositorio: [knumos/endotrainer-ar](https://github.com/knumos/endotrainer-ar).
+**Versión actual / Current version: 1.3.57.** Repositorio: [knumos/endotrainer-ar](https://github.com/knumos/endotrainer-ar).
 
 ---
 
@@ -131,6 +131,13 @@ La anatomía y las métricas son aproximadas. No se recogen datos de pacientes: 
 
 La carpeta [`web/`](web/) es un **simulador web anterior, congelado**. Ya no se actualiza a la par del motor 3D de escritorio.
 
+### Novedades de la 1.3.57
+- Banco de regresión aplicado a `jaw_robust` y `jaw_scale_norm`: siguen **apagados** (empeoran en las grabaciones reales; scale_norm exige recalibrar).
+- `tracking.jaw_tip_curva: true` (opcional): punta de la Maryland/tijera curva desde el tramo distal de la funda.
+- `tracking.jaw_ref_semilla: true` (opcional): el tamaño de UNA funda medido en la calibración se guarda y sirve de arranque.
+- `--setup`: tecla **b** en el resumen fija la exposición y el balance de blancos actuales en config.yaml.
+- `tools/fundas_mordaza/fundas_canto_distal.py`: Maryland y tijera con capuchón distal (STL + vistas previas).
+
 ### Novedades de la 1.3.56
 
 **Pase bimanual arreglado y banco de replay.** El drill de transferencia marcaba 0 pases porque la punta derecha salía ~4 cm «arriba» (profundidad monocular) y lejos en XY; ahora el pase se mide en la imagen (distancia al rayo), soltar requiere ABIERTA sostenida y una ficha soltada puede recogerse 0.35 s. En la grabación real: 3 pases y 1 objetivo (antes 0).
@@ -209,7 +216,7 @@ La carpeta [`web/`](web/) es un **simulador web anterior, congelado**. Ya no se 
 
 ### Versionado
 
-La versión actual del código es **1.3.56** (`endotrainer.__version__`). El historial local tiene cientos de commits acumulados (el detalle de cada entrega está en el historial de git). La idea de este repositorio es mantener esa evolución ordenada, con etiquetas de versión al publicar.
+La versión actual del código es **1.3.57** (`endotrainer.__version__`). El historial local tiene cientos de commits acumulados (el detalle de cada entrega está en el historial de git). La idea de este repositorio es mantener esa evolución ordenada, con etiquetas de versión al publicar.
 
 ### Autor
 
@@ -344,6 +351,12 @@ Anatomy and scores are approximate. The project does not collect patient data: p
 
 The [`web/`](web/) folder is a **frozen earlier web simulator**. It is no longer kept in step with the desktop 3D engine.
 
+### What's new in 1.3.57
+- Regression bench applied to `jaw_robust` / `jaw_scale_norm`: both stay **off** (worse on real recordings; scale_norm needs recalibration).
+- Optional `tracking.jaw_tip_curva` (curved Maryland/scissors tip), `tracking.jaw_ref_semilla` (seed jaw_ref from the calibration file).
+- `--setup`: key **b** on the summary locks current exposure / white balance into config.yaml.
+- `tools/fundas_mordaza/fundas_canto_distal.py`: Maryland and scissors caps with a distal tip cap (STL + previews).
+
 ### What's new in 1.3.56
 
 **Bimanual handoff fixed and replay bench.** The transfer drill counted 0 handoffs because the right tip was estimated ~4 cm too high (monocular depth) and far in XY; the handoff is now measured in the image (distance to the ray), dropping needs a sustained OPEN and a dropped piece can be caught for 0.35 s. On the real recording: 3 handoffs, 1 goal (was 0).
@@ -420,7 +433,7 @@ The [`web/`](web/) folder is a **frozen earlier web simulator**. It is no longer
 
 ### Versioning
 
-The current code version is **1.3.56** (`endotrainer.__version__`). Local history contains hundreds of commits; the detail of each release lives in git history. This repository is meant to keep that evolution organized, with version tags when it is published.
+The current code version is **1.3.57** (`endotrainer.__version__`). Local history contains hundreds of commits; the detail of each release lives in git history. This repository is meant to keep that evolution organized, with version tags when it is published.
 
 ### Author
 

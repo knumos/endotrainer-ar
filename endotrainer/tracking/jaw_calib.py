@@ -443,6 +443,16 @@ class JawCalibrator:
         a_single = op.get("jaw_ref") or (None if not op.get("area") else op["area"] / 2.0)
         return k_fusion(cl.get("area"), a_single)
 
+    def jaw_ref_mano(self, hand):
+        """1.3.57: area (px) de UNA cinta/funda con la pinza ABIERTA en el paso de calibracion (jaw_ref; o area / 2)."""
+        op = self.extra.get((hand, "open")) or {}
+        v = op.get("jaw_ref") or (None if not op.get("area") else op["area"] / 2.0)
+        try:
+            v = float(v)
+        except (TypeError, ValueError):
+            return None
+        return v if math.isfinite(v) and v > 0 else None
+
     def marker_mm_mano(self, hand):
         """1.3.49: marker_mm efectivo de la mano con sus 4 toques (o None si faltan distancias/areas/focal)."""
         toques = []; f_px = None
@@ -482,7 +492,8 @@ class JawCalibrator:
                        "alineacion": {h: alineacion_a_json(m) | {"residual_antes_mm": round(m["residual_antes_mm"], 2)}
                                       for h, m in self.align.items()},
                        "marker_mm": {h: round(v, 2) for h, v in self.marker_mm.items()},
-                       "k_fusion": {h: round(v, 3) for h, v in self.k_fusion_por_mano.items()}}
+                       "k_fusion": {h: round(v, 3) for h, v in self.k_fusion_por_mano.items()},
+                       "jaw_ref": {h: round(v, 1) for h in hands for v in [self.jaw_ref_mano(h)] if v}}
         self.msg = ("PINZAS CALIBRADAS: " if ok else "CALIBRACIÓN INCOMPLETA: ") + " | ".join(partes)
         if not ok:
             self.msg += " · C = repetir (1 = solo IZQ, 2 = solo DER)"

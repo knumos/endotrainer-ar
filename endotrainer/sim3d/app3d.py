@@ -781,6 +781,11 @@ class Sim3D:
         for w_ in getattr(self.grasp, "avisos", []):
             print("[aviso pinza]", w_)
         self._last_px = {}
+        # 1.3.57: tracking.jaw_ref_semilla (OFF): jaw_ref arranca con el area de UNA funda guardada en la calibracion
+        v_ = t.get("jaw_ref_semilla", False)
+        self.jaw_ref_semilla = v_ if isinstance(v_, bool) else str(v_).strip().lower() in ("1", "true", "yes", "on", "si")
+        if self.jaw_ref_semilla and getattr(self, "jaw_ref_cal", None):
+            self.tracker.seed_jaw_ref(self.jaw_ref_cal)
 
     # ---------------------------------------------------------------- pose
     def collar_seen(self, raw):
@@ -2402,6 +2407,13 @@ class Sim3D:
                 d.setdefault("marker_mm", {}).update({k: round(float(v), 2) for k, v in jc.marker_mm.items()})
             if getattr(jc, "k_fusion_por_mano", None):  # 1.3.50 (archivos viejos sin la clave: K_FUSION_DEFECTO = 1,5)
                 d.setdefault("k_fusion", {}).update({k: round(float(v), 3) for k, v in jc.k_fusion_por_mano.items()})
+            jr = {}
+            for h_ in {h for h, _ in getattr(jc, "steps", [])}:
+                v_ = jc.jaw_ref_mano(h_) if hasattr(jc, "jaw_ref_mano") else None
+                if v_:
+                    jr[h_] = round(float(v_), 1)
+            if jr:                                      # 1.3.57: area de UNA funda abierta (semilla opcional de jaw_ref)
+                d.setdefault("jaw_ref", {}).update(jr)
             tmp = path + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
                 _json.dump(d, f, ensure_ascii=False, indent=1)
@@ -2455,6 +2467,11 @@ class Sim3D:
                 continue
             if math.isfinite(v) and K_FUSION_RANGO[0] <= v <= K_FUSION_RANGO[1]:
                 self.__dict__.setdefault("k_fusion_mano", {})[str(h)] = v; out.setdefault("k_fusion", []).append(h)
+        jr = d.get("jaw_ref") if isinstance(d.get("jaw_ref"), dict) else {}
+        self.jaw_ref_cal = {str(h): v for h, v in jr.items()}             # 1.3.57: siempre se lee; se usa con jaw_ref_semilla
+        tr = getattr(self, "tracker", None)
+        if jr and getattr(self, "jaw_ref_semilla", False) and hasattr(tr, "seed_jaw_ref"):
+            out["jaw_ref"] = sorted(tr.seed_jaw_ref(self.jaw_ref_cal))
         return out
 
     def cal_cfg_align(self, por_mano):

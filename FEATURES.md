@@ -40,6 +40,15 @@
 - Colon: anastomosis termino-terminal de colon. Nudo de cirujano en todas las anastomosis.
 
 
+## 1.3.57 (sobre 1.3.56) — Banco: jaw_robust/scale_norm validados, punta curva, semilla jaw_ref, bloqueo AE/AWB, fundas con capuchón
+
+- **jaw_robust / jaw_scale_norm (siguen OFF).** Ya existían detrás de config; se validaron en el banco. Sintético: defecto 95-96 % de acierto por mano, `jaw_robust` 83 % en la izquierda, `jaw_scale_norm` sin recalibrar `50 %. Grabaciones reales del 13-dic con `jaw_robust`: agarres de la derecha 13 → 6 y frames «agotada» 44 → 295. No se activan. `jaw_scale_norm` cambia las unidades de la apertura: si algún día se activa hay que **recalibrar las mordazas** (tecla c; los umbrales viejos < 0,5 se ignoran con aviso).
+- **Punta curva (`tracking.jaw_tip_curva`, OFF).** El eje de la punta se toma del tramo distal del blob (`jaw_tip_curva_frac` 0,35), que sigue la curva de la Maryland. Funda curva sintética: error de la punta 7,0 → 2,0 px. En la grabación real de transferencia no mejora (3 → 2 pases, mismo objetivo), por eso queda OFF; actívala si el «+» queda al costado de la punta de la Maryland.
+- **Semilla de jaw_ref (`tracking.jaw_ref_semilla`, OFF).** La calibración guiada guarda en `calibracion_pinzas.json` el área de UNA funda abierta por mano (`jaw_ref`); con la opción, el tracker arranca con ese valor (y vuelve a él tras una pérdida) en vez de sin referencia. La EMA sigue actualizándolo. Siempre se lee; solo se usa con la opción.
+- **Bloqueo de exposición / balance de blancos en `--setup`.** En el resumen, tecla **b**: al guardar se leen la exposición y la temperatura de color que la cámara usa en ese momento y se escriben en `camera` (`auto_exposure: 0.25`, `exposure`, `auto_wb: 0`, `wb_temperature`). Sin pulsar b, nada cambia.
+- **Fundas con capuchón distal** (`tools/fundas_mordaza/fundas_canto_distal.py`, script compañero; `generar_fundas.py` no cambia): Maryland y tijera con un capuchón macizo de 1,2 mm más allá de la punta metálica; STL + vistas previas; cierre en pivote libre. Notas: PLA mate, base oscura.
+- `jaw_cfg`: las claves booleanas `jaw_*` escritas como texto («false», «off») ya no cuentan como verdadero.
+
 ## 1.3.56 (sobre 1.3.55) — Pinza virtual eliminada + oclusor solo con píxeles de pinza
 
 ### Pase bimanual (drill de transferencia) — por qué marcaba 0 maniobras
