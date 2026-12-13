@@ -150,9 +150,11 @@ def drill_card(img, c, x, y, cw, ch, on, fonts):
 
 
 def render_skills(img, data, fonts, hits):
-    """Pantalla «Habilidades» (Mi progreso, pestaña 2): rango, racha, reto, medallas y curva por habilidad."""
+    """Pantalla «Habilidades» (Mi progreso, pestaña 2): rango, racha, reto, medallas y curva por habilidad.
+    UI: rejilla de 4 columnas con tarjetas compactas y títulos en hasta 2 líneas (ancho medido), para que los 11 drills
+    y las medallas quepan completos en 720 px (antes: 3 columnas de 166 px; la 4.ª fila y las medallas se salían)."""
     import cv2
-    from .menu import _fit, _put
+    from .menu import _fit, _put, _wrap, _text_w
     h, w = img.shape[:2]
     y = 96
     _put(img, f"Rango de calentamiento: {ent.TIER_TXT.get(data['rango'], data['rango'])}  ·  racha {data['racha']} día(s)  ·  "
@@ -162,49 +164,74 @@ def render_skills(img, data, fonts, hits):
     if r:
         _put(img, r["texto"] + (" · CUMPLIDO" if r.get("cumplido") else " · pendiente"), 24, y, 16,
              (120, 220, 120) if r.get("cumplido") else (0, 200, 255), fonts)
-    y += 30
-    cols, cw, chh, gap = 3, 400, 166, 10
+    y += 28
+    n = len(data["drills"])
+    cols = 4 if n > 6 else 3
+    gap = 10
+    cw = (w - 48 - (cols - 1) * gap) // cols
+    rows = max(1, (n + cols - 1) // cols)
+    foot = 92                                   # procedimientos + medallas (hasta 4 filas)
+    chh = max(96, min(166, (h - 10 - foot - y - (rows - 1) * gap) // rows))
+    k = chh / 166.0
+    tsz = 14 if cw < 360 else 16
     for i, e in enumerate(data["drills"]):
         cx = 24 + (i % cols) * (cw + gap); cy = y + (i // cols) * (chh + gap)
         cv2.rectangle(img, (cx, cy), (cx + cw, cy + chh), (42, 40, 38), -1)
         cv2.rectangle(img, (cx, cy), (cx + cw, cy + chh), (80, 80, 80), 1)
-        _put(img, _fit(f"{e['habilidad']} · {e['titulo']}", cw - 20, 16, fonts), cx + 10, cy + 6, 16, (245, 245, 245), fonts, True)
+        tl, _ = _wrap(f"{e['habilidad']} · {e['titulo']}", cw - 20 - (18 if not e.get("abierto", True) else 0), tsz, fonts, 2)
+        tlh = tsz + 3
+        for j, ln in enumerate(tl):
+            _put(img, ln, cx + 10, cy + 4 + j * tlh, tsz, (245, 245, 245), fonts, True)
+        y1 = cy + 4 + 2 * tlh + 2                  # fila de estrellas (siempre bajo 2 líneas de título: alineada)
         b = e.get("best")
-        sx = cx + 10 + draw_stars(img, cx + 10, cy + 30, e["estrellas"], r=7, gap=3)
+        sx = cx + 10 + draw_stars(img, cx + 10, y1 + 1, e["estrellas"], r=6, gap=3)
         up = "" if e["dificultad"] == ent.TIERS[-1] else f" · {e['racha']}/{e['need']} para subir"
         _put(img, _fit(f"{ent.TIER_TXT[e['dificultad']]}{up} · {e['n']} ses." + (f" · récord {b['puntuacion']}" if b else ""),
-                       cw - (sx - cx) - 14, 14, fonts), sx + 6, cy + 29, 14, (210, 210, 210), fonts)
+                       cx + cw - sx - 12, 13, fonts), sx + 6, y1, 13, (210, 210, 210), fonts)
         sn = e.get("siguiente_nivel") or {}
-        if sn.get("siguiente"):              # 1.3.47: indicador del siguiente nivel (candado si está bloqueado)
-            off = 18 if sn.get("bloqueado") else 0
+        bottom_txt = 16 if sn.get("siguiente") else 2
+        ys = y1 + 17                               # puntuación
+        t_top = cy + chh - bottom_txt - 15         # línea de tiempo
+        sp_top = ys + 15
+        sp_h = max(8, t_top - 3 - sp_top)
+        _put(img, "puntuación", cx + 10, ys, 12, (80, 200, 80), fonts)
+        sparkline(img, e["scores"], cx + 10, sp_top, cw - 20, sp_h, (80, 200, 80))
+        tt = e["tiempos"]
+        _put(img, _fit("tiempo (s) completados" + (f": último {tt[-1]:.0f} · mejor {min(tt):.0f}" if tt else ": —"), cw - 20, 12, fonts),
+             cx + 10, t_top, 12, (200, 180, 80), fonts)
+        if sn.get("siguiente"):
+            off = 16 if sn.get("bloqueado") else 0
+            yb = cy + chh - 16
             if sn.get("bloqueado"):
-                draw_lock(img, cx + 10, cy + chh - 24, 11)
-            _put(img, _fit(sn["texto"], cw - 20 - off, 13, fonts), cx + 10 + off, cy + chh - 22, 13,
+                draw_lock(img, cx + 10, yb + 1, 10)
+            snt = sn["texto"]
+        if _text_w(snt, 12, fonts) > cw - 20 - off:
+            snt = snt.replace("ses. con ", "ses. ")
+        ssz = 12 if _text_w(snt, 12, fonts) <= cw - 20 - off else 11
+        _put(img, _fit(snt, cw - 20 - off, ssz, fonts), cx + 10 + off, yb, ssz,
                  (130, 130, 255) if sn.get("bloqueado") else (120, 220, 120), fonts)
         if not e.get("abierto", True):
-            draw_lock(img, cx + cw - 24, cy + 7, 12)
-        _put(img, "puntuación", cx + 10, cy + 52, 14, (80, 200, 80), fonts)
-        sparkline(img, e["scores"], cx + 10, cy + 72, cw - 20, 34, (80, 200, 80))
-        tt = e["tiempos"]
-        _put(img, _fit("tiempo (s) completados" + (f": último {tt[-1]:.0f} · mejor {min(tt):.0f}" if tt else ": —"), cw - 20, 14, fonts),
-             cx + 10, cy + 110, 14, (200, 180, 80), fonts)
-        if tt:
-            sparkline(img, [-v for v in tt], cx + 10, cy + 130, cw - 20, 10, (200, 180, 80), vmax=-min(tt) + 1, vmin=-max(tt) - 1, dots=False)
-    ny = y + ((len(data["drills"]) + cols - 1) // cols) * (chh + gap)
+            draw_lock(img, cx + cw - 22, cy + 6, 12)
+    ny = y + rows * (chh + gap)
     # procedimientos (progreso.csv) + medallas
-    if ny + 60 < h:
-        _put(img, "Procedimientos (puntuación de progreso.csv)", 24, ny, 16, (220, 220, 220), fonts, True)
-        sparkline(img, data.get("procedimientos") or [], 24, ny + 22, 380, 30, (80, 180, 255))
+    if ny + 50 < h:
+        _put(img, "Procedimientos (progreso.csv)", 24, ny, 15, (220, 220, 220), fonts, True)
+        sparkline(img, data.get("procedimientos") or [], 24, ny + 22, 300, min(30, h - ny - 26), (80, 180, 255))
         if not data.get("procedimientos"):
             _put(img, "sin sesiones", 30, ny + 28, 14, (150, 150, 150), fonts)
-    mx = 440
-    _put(img, "Medallas", mx, ny, 16, (220, 220, 220), fonts, True)
-    for j, (_mid, name, desc, got) in enumerate(data["medallas"]):
-        px = mx + (j % 2) * 400; py = ny + 22 + (j // 2) * 20
-        if py + 18 > h:
+    mx = 350
+    med = data["medallas"]
+    mcols = 3 if len(med) > 4 else 2
+    mcw = (w - 16 - mx) // mcols
+    if mcols == 3 and max([_text_w(f"{m[1]}: {m[2]}", 13, fonts) for m in med] or [0]) > mcw - 24:
+        mcols = 2; mx = 350; mcw = (w - 16 - mx) // mcols
+    _put(img, "Medallas", mx, ny, 15, (220, 220, 220), fonts, True)
+    for j, (_mid, name, desc, got) in enumerate(med):
+        px = mx + (j % mcols) * mcw; py = ny + 19 + (j // mcols) * 16
+        if py + 15 > h:
             break
-        cv2.circle(img, (px + 7, py + 9), 6, GOLD if got else GREY, -1 if got else 1, cv2.LINE_AA)
-        _put(img, _fit(f"{name}: {desc}", 380, 14, fonts), px + 18, py + 1, 14, (230, 230, 230) if got else (140, 140, 140), fonts)
+        cv2.circle(img, (px + 7, py + 7), 5, GOLD if got else GREY, -1 if got else 1, cv2.LINE_AA)
+        _put(img, _fit(f"{name}: {desc}", mcw - 24, 13, fonts), px + 18, py, 13, (230, 230, 230) if got else (140, 140, 140), fonts)
 
 
 def render_instructor(img, rows, fonts, hits, sel=None, msg=None):
@@ -218,11 +245,19 @@ def render_instructor(img, rows, fonts, hits, sel=None, msg=None):
          24, y, 15, (240, 240, 240), fonts, True)
     y += 28
     ids = ent.drill_ids(); labels = dict(ent.SKILLS)
-    sp = 98
-    colx = [24, 190, 285] + [330 + sp * i for i in range(len(ids))]
-    ex = 330 + sp * len(ids)
-    colx += [ex, ex + 70, ex + 125, ex + 220, ex + 310]
+    # UI: columnas con ancho MEDIDO (cabecera y contenido) que se reparten el ancho disponible; antes el paso fijo de
+    # 98 px dejaba fuera «Anillos», «Proced.», «Ses.», «Última», «Abiertos» y el botón «Libre» con 11 drills.
+    from .menu import _text_w
     head = ["Alumno", "Rango", "Estr."] + [labels.get(d, d) for d in ids] + ["Proced.", "Ses.", "Última", "Abiertos", "Libre"]
+    cw_ = [max(_text_w(t, 14, fonts), m) for t, m in zip(head, [150, 76, 34] + [44] * len(ids) + [52, 50, 84, 60, 58])]
+    avail = (w - 24) - 24
+    extra = max(0, avail - sum(cw_) - 10 * len(cw_))
+    colx, x = [], 24
+    for cwid in cw_:
+        colx.append(x); x += cwid + 10 + extra / len(cw_)
+    if x - extra / len(cw_) > w - 16:          # aun así no cabe: paso proporcional
+        k = avail / (x - 24); colx = [24 + (c - 24) * k for c in colx]
+    colx = [int(c) for c in colx]
     for t, x in zip(head, colx):
         _put(img, t, x, y, 14, (180, 200, 255), fonts, True)
     y += 24

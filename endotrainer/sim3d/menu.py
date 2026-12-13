@@ -192,13 +192,13 @@ def handle_key(key, state, groups):
     cur = int(state.get("cursor") or 0) % len(flat)
     arrow = _arrow(key)
     if arrow == "left":
-        cur = (cur - 1) % len(flat)
+        cur = _nav_move(cur, "left", len(flat), groups)
     elif arrow == "right":
-        cur = (cur + 1) % len(flat)
+        cur = _nav_move(cur, "right", len(flat), groups)
     elif arrow == "up":
-        cur = (cur - _cols(groups)) % len(flat)
+        cur = _nav_move(cur, "up", len(flat), groups)
     elif arrow == "down":
-        cur = (cur + _cols(groups)) % len(flat)
+        cur = _nav_move(cur, "down", len(flat), groups)
     elif kc in (13, 10):
         return _start(flat[cur], state)
     else:
@@ -229,8 +229,47 @@ def toggle_libre(state, alumno):
     return state
 
 
+def _nav_move(cur, direction, n, groups):
+    """UI: flechas según la geometría del último menú dibujado (columnas de alto variable). Sin geometría (menú aún no
+    dibujado) se mantiene el comportamiento anterior: izquierda/derecha ±1, arriba/abajo ±5."""
+    pos = NAV.get("pos") if NAV.get("screen") == "menu" else None
+    if not pos or cur not in pos or len(pos) < n:
+        if direction == "left":
+            return (cur - 1) % n
+        if direction == "right":
+            return (cur + 1) % n
+        return (cur + (-1 if direction == "up" else 1) * _cols(groups)) % n
+    x0, y0, x1, y1 = pos[cur]
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    best, bd = None, None
+    for i, (a0, b0, a1, b1) in pos.items():
+        if i == cur or i >= n:
+            continue
+        ox, oy = (a0 + a1) / 2, (b0 + b1) / 2
+        if direction == "up" and oy >= cy - 2:
+            continue
+        if direction == "down" and oy <= cy + 2:
+            continue
+        if direction == "left" and (ox >= cx - 2 or abs(oy - cy) > max(y1 - y0, b1 - b0)):
+            continue
+        if direction == "right" and (ox <= cx + 2 or abs(oy - cy) > max(y1 - y0, b1 - b0)):
+            continue
+        d = (abs(oy - cy) + 0.3 * abs(ox - cx)) if direction in ("up", "down") else (abs(ox - cx) + 2 * abs(oy - cy))
+        if bd is None or d < bd:
+            best, bd = i, d
+    if best is not None:
+        return best
+    if direction in ("left", "right"):
+        return (cur + (-1 if direction == "left" else 1)) % n
+    same = [i for i, (a0, b0, a1, b1) in pos.items() if i < n and a0 < cx < a1]
+    if same:
+        same.sort(key=lambda i: pos[i][1])
+        return same[-1] if direction == "up" else same[0]
+    return cur
+
+
 def _cols(groups):
-    return 5
+    return NAV.get("cols", 5)
 
 
 def _start(card, state):
@@ -292,7 +331,7 @@ def _font():
         for p in ("C:/Windows/Fonts/segoeui.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
                   "/System/Library/Fonts/Supplemental/Arial.ttf"):
             if os.path.exists(p):
-                return {s: ImageFont.truetype(p, s) for s in (14, 16, 18, 22, 28)}
+                return {s: ImageFont.truetype(p, s) for s in (11, 12, 13, 14, 15, 16, 18, 22, 28)}   # UI: 11-13/15 para listas densas
     except Exception:
         pass
     return None
@@ -384,66 +423,263 @@ def render_menu(state, groups, size=(1280, 720)):
          24, 58, 14, (160, 160, 160), fonts)
     hits.append((20, 34, 700, 58, "name", None))
 
-    flat = [c for _, _, row in groups for c in row]
-    cur = int(state.get("cursor") or 0)
-    cols, cw, ch, gap, x0, y = 5, 240, (64 if has_drills else 68), 8, 16, 80
-    # recuadros por nivel
-    i_flat = 0
-    for n, name, row in groups:
-        if n == DRILL_GROUP:                   # 1.3.46: calentamiento (tarjetas compactas)
-            from .entrenamiento_ui import drill_card
-            _put(img, _fit(name, w - 40, 16, fonts), x0, y, 16, (120, 220, 120), fonts, True)
-            y += 18; dch = 46
-            # 1.3.51: hasta 7 drills en UNA fila (tarjetas mas estrechas) para que el menu siga cabiendo en 720 px
-            # 1.3.52: hasta 9 (nudo virtual Y y sutura continua Z)
-            # 1.3.53: hasta 11 (needle targeting D y ring tower O) en la MISMA fila: una segunda fila empujaria las
-            # tarjetas de procedimientos fuera de los 720 px
-            dcols = len(row) if cols < len(row) <= 11 else cols
-            dcw = cw if dcols == cols else (cols * cw + (cols - dcols) * gap) // dcols
-            for i, c in enumerate(row):
-                x = x0 + (i % dcols) * (dcw + gap)
-                if i and i % dcols == 0:
-                    y += dch + gap
-                drill_card(img, c, x, y, dcw, dch, i_flat == cur, fonts)
-                if c.get("reto"):                      # reto del día: barra verde en el borde inferior de la tarjeta
-                    cv2.rectangle(img, (x + 2, y + dch - 4), (x + dcw - 2, y + dch - 2), (120, 220, 120), -1)
-                hits.append((x, y, x + dcw, y + dch, "card", i_flat))
-                i_flat += 1
-            y += dch + gap + 4
-            continue
-        _put(img, name, x0, y, 16, (180, 200, 255), fonts, True)
-        y += 18
-        for i, c in enumerate(row):
-            col = i % cols
-            if col == 0 and i:
-                y += ch + gap
-            x = x0 + col * (cw + gap)
-            if y + ch > h - 16:
+    return _render_menu_list(img, state, groups, fonts, hits)
+
+
+
+# ---------------------------------------------------------------------------
+# UI (menús): disposición en listas legibles. Antes: rejilla fija de 5 columnas de 240 px (títulos cortados con «…»)
+# y 11 drills en UNA fila (~106 px por tarjeta). Ahora: filas-lista agrupadas por categoría, títulos completos en 1-2
+# líneas (ancho medido), columnas calculadas según el contenido; las flechas siguen la geometría real.
+# ---------------------------------------------------------------------------
+# (hasta 1.3.55 los drills iban en una fila, <= 11 tarjetas; ahora van en lista/columnas legibles)
+NAV = {"cols": 5, "pos": None, "screen": None}
+LAYOUT = {"boxes": []}
+
+
+def _wrap(text, max_px, size, fonts, max_lines=2):
+    """Parte `text` en <= max_lines líneas de <= max_px px (por palabras). Si aun así no cabe, recorta la última
+    línea con «…» (último recurso). Devuelve (líneas, recortado)."""
+    text = (text or "").strip()
+    if _text_w(text, size, fonts) <= max_px:
+        return [text], False
+    lines, cur = [], ""
+    for wd in text.split():
+        t = (cur + " " + wd).strip()
+        if cur and _text_w(t, size, fonts) > max_px:
+            lines.append(cur); cur = wd
+        else:
+            cur = t
+    if cur:
+        lines.append(cur)
+    if len(lines) <= max_lines:
+        return lines, False
+    rest = " ".join(lines[max_lines - 1:])
+    return lines[:max_lines - 1] + [_fit(rest, max_px, size, fonts)], True
+
+
+def _lh(size):
+    return size + 2
+
+
+def _drill_meta(c):
+    locked = bool(c.get("locked", False)) if "locked" in c else not c.get("unlocked", True)
+    if locked:
+        return "requiere ≥2★ en " + (c.get("after") or "el anterior"), locked
+    from . import entrenamiento as ent
+    txt = ent.TIER_TXT.get(c.get("tier"), "") + (f" · récord {c['best']}" if c.get("best") is not None else "")
+    if "locked" in c and not c.get("unlocked", True):
+        txt = "libre · " + txt
+    return txt, locked
+
+
+def _proc_meta(c):
+    score = f"último {c['score']}" if c["score"] != "" else "sin puntuación"
+    ut, uc = _umbral_txt(c["umbral"])
+    return f"{score}  ·  {ut}" + (f"  ·  {c['n']} ses." if c["n"] else ""), uc
+
+
+GLH = 15          # alto de la etiqueta de grupo
+RGAP = 2          # separación vertical entre filas
+PAD = 4           # relleno vertical de cada tarjeta
+META_H = 14       # alto de la línea de metadatos (12 px)
+
+
+def _meta_icon_w(c):
+    locked = bool(c.get("locked", False)) if "locked" in c else not c.get("unlocked", True)
+    return 15 if locked else 3 * (2 * 6 + 3)
+
+
+def _drill_meta_lines(c, cw, fonts):
+    meta, _ = _drill_meta(c)
+    return _wrap(meta, cw - 22 - _meta_icon_w(c) - 6, 12, fonts, 2)[0]
+
+
+def _row_nl(chunk, cw, size, fonts, drill):
+    nl = max(len(_wrap(f"{c['key']}  {c['title']}", cw - 26, size, fonts, 2)[0]) for c in chunk)
+    nm = max(len(_drill_meta_lines(c, cw, fonts)) for c in chunk) if drill else 1
+    return nl, nm
+
+
+def _rows_height(row, cols, cw, size, fonts, drill=False):
+    """Alto total de las filas de tarjetas de un grupo (sin la etiqueta)."""
+    tot = 0
+    for i in range(0, len(row), cols):
+        nl, nm = _row_nl(row[i:i + cols], cw, size, fonts, drill)
+        tot += nl * _lh(size) + nm * META_H + PAD + RGAP
+    return tot
+
+
+def _menu_layout(groups, w, h, fonts, top, bottom):
+    """Elige la disposición: tamaño de letra mayor (15..11) que quepa en alto y muestre los títulos completos.
+    side = «Calentamiento» en columna izquierda + procedimientos (2 columnas) a la derecha; stack = todo apilado."""
+    drill_g = [g for g in groups if g[0] == DRILL_GROUP]
+    proc_g = [g for g in groups if g[0] != DRILL_GROUP]
+    avail = bottom - top
+    gap = 8
+    best = None
+    for size in (15, 14, 13, 12, 11):
+        cands = []
+        if drill_g:
+            drow = drill_g[0][2]
+            dmax = max(_text_w(f"{c['key']}  {c['title']}", size, fonts) for c in drow)
+            # ancho: el del título de drill más largo (+margen); el requisito de bloqueo, si no cabe, pasa a 2 líneas
+            lw0 = int(max(250, min(dmax + 30, w * 0.34)))
+            for lw in sorted({lw0, int(max(250, lw0 - 20))}):
+                rx0 = 16 + lw + 12
+                rw = w - 16 - rx0
+                for pc in (2, 3):
+                    cands.append(("side", lw, rx0, rw, pc))
+        for pc in (2, 3, 4):
+            cands.append(("stack", 0, 16, w - 32, pc))
+        for kind, lw, rx0, rw, pc in cands:
+            pcw = (rw - (pc - 1) * gap) // pc
+            ok = True
+            ph = 0
+            for n, name, row in proc_g:
+                ph += GLH + 2
+                for c in row:
+                    if _wrap(f"{c['key']}  {c['title']}", pcw - 26, size, fonts, 2)[1]:
+                        ok = False
+                ph += _rows_height(row, pc, pcw, size, fonts)
+            dh = 0
+            if drill_g:
+                drow = drill_g[0][2]
+                if kind == "side":
+                    dh = GLH + 2 + _rows_height(drow, 1, lw, size, fonts, True) + 36   # + reto del día (2 líneas)
+                    for c in drow:
+                        if _wrap(f"{c['key']}  {c['title']}", lw - 26, size, fonts, 2)[1]:
+                            ok = False
+                    total = max(dh, ph)
+                else:
+                    dc = 4
+                    dcw = (rw - (dc - 1) * gap) // dc
+                    dh = GLH + 2 + _rows_height(drow, dc, dcw, size, fonts, True) + 4
+                    total = dh + ph
+            else:
+                total = ph
+            if ok and total <= avail:
+                best = dict(kind=kind, lw=lw, rx0=rx0, rw=rw, pc=pc, size=size, total=total)
                 break
-            rec = c["recommended"]
-            on = (i_flat == cur)
-            bg = (50, 42, 24) if rec else (42, 40, 38)
-            border = (0, 210, 255) if on else ((0, 180, 255) if rec else (80, 80, 80))
-            cv2.rectangle(img, (x, y), (x + cw, y + ch), bg, -1)
-            cv2.rectangle(img, (x, y), (x + cw, y + ch), border, 2 if (on or rec) else 1)
-            if rec:
-                cv2.rectangle(img, (x, y), (x + 8, y + ch), (0, 180, 255), -1)
-            _put(img, _fit(f"{c['key']}  {c['title']}", cw - 24, 16, fonts), x + 14, y + 4, 16, (245, 245, 245), fonts, True)
-            score = f"último {c['score']}" if c["score"] != "" else "sin puntuación"
-            ut, uc = _umbral_txt(c["umbral"])
-            _put(img, _fit(score, cw - 24, 14, fonts), x + 14, y + 26, 14, (210, 210, 210), fonts)
-            _put(img, _fit(ut + (f"  · {c['n']} ses." if c["n"] else ""), cw - 24, 14, fonts), x + 14, y + 44, 14, uc, fonts)
-            if rec:
-                _put(img, "★ SIGUIENTE", x + cw - 104, y + 26, 14, (0, 200, 255), fonts, True)
-            hits.append((x, y, x + cw, y + ch, "card", i_flat))
-            i_flat += 1
-        y += ch + gap + 4
-    if state.get("msg"):                                      # 1.3.47: drill bloqueado
+        if best:
+            break
+    if best is None:
+        if drill_g:
+            lw = int(w * 0.27); rx0 = 16 + lw + 12
+            best = dict(kind="side", lw=lw, rx0=rx0, rw=w - 16 - rx0, pc=2, size=11, total=0)
+        else:
+            best = dict(kind="stack", lw=0, rx0=16, rw=w - 32, pc=3, size=11, total=0)
+    best.update(drill_g=drill_g, proc_g=proc_g)
+    return best
+
+
+def _render_menu_list(img, state, groups, fonts, hits):
+    import cv2
+    from .entrenamiento_ui import draw_stars, draw_lock
+    h, w = img.shape[:2]
+    boxes = []
+    top = 80
+    bottom = h - (56 if state.get("msg") else 8)
+    L = _menu_layout(groups, w, h, fonts, top, bottom)
+    drill_g, proc_g = L["drill_g"], L["proc_g"]
+    size = L["size"]; lh = _lh(size); gap = 8
+    flat = [c for _, _, row in groups for c in row]
+    cur = int(state.get("cursor") or 0) % max(1, len(flat))
+    pos = {}
+    side = L["kind"] == "side" and bool(drill_g)
+
+    def frame(c_rec, locked, x, y, cw, rh, on):
+        bg = (50, 42, 24) if c_rec else ((34, 33, 32) if locked else (42, 40, 38))
+        border = (0, 210, 255) if on else ((0, 180, 255) if c_rec else (80, 80, 80))
+        cv2.rectangle(img, (x, y), (x + cw, y + rh), bg, -1)
+        cv2.rectangle(img, (x, y), (x + cw, y + rh), border, 2 if (on or c_rec) else 1)
+        if c_rec:
+            cv2.rectangle(img, (x, y), (x + 6, y + rh), (0, 180, 255), -1)
+
+    def card_proc(c, x, y, cw, rh, idx):
+        frame(c["recommended"], False, x, y, cw, rh, idx == cur)
+        lines, _ = _wrap(f"{c['key']}  {c['title']}", cw - 26, size, fonts, 2)
+        yy = y + 2
+        for ln in lines:
+            _put(img, ln, x + 14, yy, size, (245, 245, 245), fonts, True); yy += lh
+        meta, uc = _proc_meta(c)
+        rec = c["recommended"]
+        sw = _text_w("★ SIGUIENTE", 12, fonts) + 10 if rec else 0
+        _put(img, _fit(meta, cw - 26 - sw, 12, fonts), x + 14, yy + 1, 12, uc, fonts)
+        if rec:
+            _put(img, "★ SIGUIENTE", x + cw - 10 - _text_w("★ SIGUIENTE", 12, fonts), yy + 1, 12, (0, 200, 255), fonts, True)
+        hits.append((x, y, x + cw, y + rh, "card", idx)); boxes.append((x, y, x + cw, y + rh, "card"))
+        pos[idx] = (x, y, x + cw, y + rh)
+
+    def card_drill(c, x, y, cw, rh, idx):
+        rec = c.get("recommended") or c.get("recommended_drill")
+        meta, locked = _drill_meta(c)
+        frame(rec, locked, x, y, cw, rh, idx == cur)
+        lines, _ = _wrap(f"{c['key']}  {c['title']}", cw - 26, size, fonts, 2)
+        yy = y + 2
+        for ln in lines:
+            _put(img, ln, x + 14, yy, size, (160, 160, 160) if locked else (245, 245, 245), fonts, True); yy += lh
+        if locked:
+            draw_lock(img, x + 14, yy + 2, 11)
+        else:
+            draw_stars(img, x + 14, yy + 2, int(c.get("stars") or 0), r=6, gap=3)
+        sx = x + 14 + _meta_icon_w(c)
+        for ln in _drill_meta_lines(c, cw, fonts):
+            _put(img, ln, sx + 6, yy + 1, 12, (150, 150, 150) if locked else (210, 210, 210), fonts); yy += META_H
+        if c.get("reto"):
+            cv2.rectangle(img, (x + 2, y + rh - 4), (x + cw - 2, y + rh - 2), (120, 220, 120), -1)
+        hits.append((x, y, x + cw, y + rh, "card", idx)); boxes.append((x, y, x + cw, y + rh, "card"))
+        pos[idx] = (x, y, x + cw, y + rh)
+
+    def label(text, x, y, col):
+        _put(img, text, x, y, 15, col, fonts, True)
+        boxes.append((x, y, x + _text_w(text, 15, fonts), y + GLH, "label"))
+
+    def draw_rows(row, cols, x0, y, cw, idx, drill):
+        for i in range(0, len(row), cols):
+            chunk = row[i:i + cols]
+            nl, nm = _row_nl(chunk, cw, size, fonts, drill)
+            rh = nl * lh + nm * META_H + PAD
+            for j, c in enumerate(chunk):
+                x = x0 + j * (cw + gap)
+                (card_drill if drill else card_proc)(c, x, y, cw, rh, idx); idx += 1
+            y += rh + RGAP
+        return y, idx
+
+    idx = 0
+    y = top
+    if drill_g:
+        n, name, drow = drill_g[0]
+        reto = name.split(" · ", 1)[1] if " · " in name else ""
+        if side:
+            lw = L["lw"]
+            label("Calentamiento (drills tipo FLS)", 16, y, (120, 220, 120))
+            y2, idx = draw_rows(drow, 1, 16, y + GLH + 2, lw, idx, True)
+            if reto:
+                for ln in _wrap(reto, lw - 4, 12, fonts, 2)[0]:
+                    if y2 + 15 <= bottom:
+                        _put(img, ln, 16, y2 + 2, 12, (120, 220, 120), fonts); y2 += 16
+        else:
+            label(_fit(name, w - 40, 15, fonts), 16, y, (120, 220, 120))
+            dc = 4; dcw = (w - 32 - (dc - 1) * gap) // dc
+            y, idx = draw_rows(drow, dc, 16, y + GLH + 2, dcw, idx, True)
+            y += 4
+    rx0 = L["rx0"] if side else 16
+    rw = L["rw"] if side else w - 32
+    pc = L["pc"]; pcw = (rw - (pc - 1) * gap) // pc
+    yy = top if side else y
+    for n, name, row in proc_g:
+        label(name, rx0, yy, (180, 200, 255))
+        yy, idx = draw_rows(row, pc, rx0, yy + GLH + 2, pcw, idx, False)
+    NAV.update(cols=pc, pos=pos, screen="menu")
+    LAYOUT["boxes"] = boxes
+    LAYOUT["info"] = {k: v for k, v in L.items() if k not in ("drill_g", "proc_g")}
+    LAYOUT["bottom_used"] = max([b[3] for b in boxes] or [0])
+    if state.get("msg"):
         cv2.rectangle(img, (16, h - 52), (w - 16, h - 14), (30, 30, 120), -1)
         cv2.rectangle(img, (16, h - 52), (w - 16, h - 14), (80, 80, 255), 2)
         _put(img, _fit(state["msg"], w - 56, 17, fonts), 28, h - 44, 17, (235, 235, 255), fonts, True)
     return img, hits
-
 
 def _tabs(img, state, fonts, hits):
     """1.3.46: pestañas de Mi progreso (arriba a la derecha)."""
@@ -508,17 +744,29 @@ def _render_progress(img, state, fonts, hits):
     _put(img, "Tendencia por procedimiento (puntuación / seguridad) y subida de nivel (2 sesiones seguidas)",
          24, y, 18, (220, 220, 220), fonts, True)
     y += 26
-    for p in data["by_proc"]:
-        if y + 36 > h - 16:
-            break
+    # UI: en varias columnas si no cabe en una (antes se cortaba la lista a partir del 7.º procedimiento)
+    bp = data["by_proc"]
+    tcols = 1
+    while tcols < 3 and y + 40 * ((len(bp) + tcols - 1) // tcols) > h - 12:
+        tcols += 1
+    trows = max(1, (len(bp) + tcols - 1) // tcols)
+    trh = 40 if tcols == 1 else max(30, min(40, (h - 12 - y) // trows))
+    tcw = (w - 48 - (tcols - 1) * 16) // tcols
+    tsz = 14 if tcols == 1 else 13
+    for bi, p in enumerate(bp):
+        bx = 24 + (bi // trows) * (tcw + 16); by = y + (bi % trows) * trh
+        if by + trh - 4 > h - 8:
+            continue
         racha = f"{p['racha']}/{p['need']} al umbral"
         sube = " · listo para subir" if p["sube"] else ""
-        _put(img, f"{p['id']}: último {p['score'] or '—'}  ·  seg. {p['safety'] or '—'}  ·  {racha}{sube}  · {p['n']} ses.",
-             24, y, 14, (0, 200, 255) if p["id"] == data.get("recommended") else (210, 210, 210), fonts)
-        # sparkline de puntuación
+        full = f"{p['id']}: último {p['score'] or '—'}  ·  seg. {p['safety'] or '—'}  ·  {racha}{sube}  · {p['n']} ses."
+        if _text_w(full, tsz, fonts) > tcw:
+            full = f"{p['id']}: {p['score'] or '—'} · seg. {p['safety'] or '—'} · {p['racha']}/{p['need']}{sube} · {p['n']} ses."
+        _put(img, _fit(full, tcw, tsz, fonts),
+             bx, by, tsz, (0, 200, 255) if p["id"] == data.get("recommended") else (210, 210, 210), fonts)
         xs, ys = p.get("scores") or [], p.get("safeties") or []
         if xs:
-            sx0, sy0, sw, sh = 24, y + 18, 280, 16
+            sx0, sy0, sw, sh = bx, by + tsz + 4, min(280, tcw), max(8, trh - tsz - 8)
             cv2.rectangle(img, (sx0, sy0), (sx0 + sw, sy0 + sh), (50, 50, 50), -1)
             def poly(vals, col):
                 if len(vals) == 1:
@@ -533,7 +781,6 @@ def _render_progress(img, state, fonts, hits):
             poly(xs, (80, 200, 80))
             if ys:
                 poly(ys, (200, 180, 80))
-        y += 40
     hits.append((0, 0, w, 90, "back", None))
     if state.get("drill_history") is not None or "tab" in state:
         _tabs(img, state, fonts, hits)

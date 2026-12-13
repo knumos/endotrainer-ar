@@ -264,3 +264,6 @@ Calentamiento tipo FLS con las pinzas reales, progresión adaptativa, mecánicas
   que la "abierta" (cintas mal colocadas o pasos invertidos); umbrales `grasp` al revés en config.yaml se ordenan con aviso.
   `jaw_robust` y `jaw_scale_norm` ON por defecto en la sesión 3D en vivo.
 - **Profundidad ON por defecto** (migración a `config_version` 3).
+
+## UI (menús, sin cambio de versión)
+- **Menú de procedimientos:** lista legible agrupada por categoría: «Calentamiento» (11 drills) en una columna a la izquierda y los procedimientos N0–N4 en 2 columnas a la derecha; títulos completos en 1–2 líneas con ancho medido (antes: rejilla de 5 columnas de 240 px con títulos cortados y los 11 drills en una sola fila), letra adaptada al tamaño de lienzo, flechas según la geometría real. «Mi progreso»: Habilidades en 4 columnas compactas (antes la 4.ª fila y las medallas se salían de 720 px), Instructor con columnas de ancho medido (antes quedaban fuera Anillos, Proced., Ses., Última, Abiertos y Libre), tendencia por procedimiento en varias columnas (antes se cortaba desde el 7.º). Test: tests/test_ui_menus.py.
