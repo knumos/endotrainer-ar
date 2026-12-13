@@ -160,13 +160,13 @@ class SinPinzaVirtualEnLaApp(unittest.TestCase):
         sim = self.sim
         sim.pinza_virtual = True
         try:
-            tools = self.frame(False); self.assertTrue(tools and not any(x.get("novis") for x in tools))
+            tools = self.frame(False); self.assertTrue(tools and all(x.get("novis") for x in tools))      # 1.3.56: eliminada
             tools = self.frame(True); self.assertTrue(tools and all(x.get("novis") for x in tools))    # AR sigue mandando pinza_virtual_ar
         finally:
             sim.pinza_virtual = False
         sim.pinza_virtual_ar = True
         try:
-            tools = self.frame(True); self.assertFalse(any(x.get("novis") for x in tools))
+            tools = self.frame(True); self.assertTrue(tools and all(x.get("novis") for x in tools))       # 1.3.56: eliminada
         finally:
             sim.pinza_virtual_ar = False
 
@@ -174,7 +174,8 @@ class SinPinzaVirtualEnLaApp(unittest.TestCase):
         A = self.app3d
         s2 = A.Sim3D(160, 90, "test", "cpu", verbose=False, procedure="hemicolectomia_izq", local_cfg={"render": {"pinza_virtual": True}})
         try:
-            self.assertTrue(s2.pinza_virtual); self.assertFalse(s2.pinza_virtual_ar)
+            self.assertFalse(s2.pinza_virtual); self.assertFalse(s2.pinza_virtual_ar)     # 1.3.56: se lee y se ignora
+            self.assertEqual(s2.pinza_virtual_cfg, {"pinza_virtual": True})
         finally:
             s2.renderer.release()
 
@@ -248,8 +249,8 @@ class VersionYDocs(unittest.TestCase):
 
     def test_version_y_docs(self):
         import endotrainer
-        self.assertEqual(endotrainer.__version__, "1.3.55")
-        self.assertEqual(json.load(open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8"))["version"], "1.3.55")
+        self.assertEqual(endotrainer.__version__, "1.3.56")
+        self.assertEqual(json.load(open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8"))["version"], "1.3.56")
         for rel in ("README.md", "FEATURES.md"):
             self.assertIn("1.3.50", self._read(rel), rel)
         e = self._read("config.yaml.example")

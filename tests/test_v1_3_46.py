@@ -129,10 +129,10 @@ class Drills(unittest.TestCase):
         self.assertEqual(o["state"], "libre")
         c.step({L: tool(o["xy"], O)}, 2); c.step({L: tool(o["xy"], C)}, 2)
         self.assertEqual(o["state"], "llevada")
-        c.step({L: tool(d.xy(0.5, 0.5), C)}, 3); c.step({L: tool(d.xy(0.5, 0.5), O)}, 1)
+        c.step({L: tool(d.xy(0.5, 0.5), C)}, 3); c.step({L: tool(d.xy(0.5, 0.5), O)}, 10)   # 1.3.56: soltar_s 0,12 s
         self.assertEqual(d.err_kind, {"caida": 1}); self.assertTrue(np.allclose(o["xy"], home))
         c.step({L: tool(o["xy"], C)}, 2)                           # venía ABIERTA (la soltó): cerrar la toma otra vez
-        c.step({L: tool(d.goals[0], C)}, 2); c.step({L: tool(d.goals[0], O)}, 1)
+        c.step({L: tool(d.goals[0], C)}, 2); c.step({L: tool(d.goals[0], O)}, 10)
         self.assertEqual(o["state"], "en_diana"); self.assertEqual(d.done(), 1)
 
     def test_agarre_ignora_mordaza_desconocida_y_cae_si_se_pierde(self):
@@ -151,14 +151,14 @@ class Drills(unittest.TestCase):
         self.assertEqual(d.err_kind, {"mano_equivocada": 1}); self.assertEqual(o["state"], "libre")
         c.step({R: tool(d.xy(0.9, 0.95), O)}, 1)
         c.step({L: tool(o["xy"], O)}, 1); c.step({L: tool(o["xy"], C)}, 1)
-        c.step({L: tool(g, C)}, 2); c.step({L: tool(g, O)}, 1)                        # sin transferir: vuelve
+        c.step({L: tool(g, C)}, 2); c.step({L: tool(g, O)}, 10)                       # sin transferir: vuelve
         self.assertEqual(d.err_kind.get("sin_transferencia"), 1); self.assertEqual(d.done(), 0)
         c.step({L: tool(o["xy"], O)}, 1); c.step({L: tool(o["xy"], C)}, 1)
         c.step({L: tool(mid, C, dz=0.01), R: tool(mid, O, dz=0.01)}, 2)
         c.step({L: tool(mid, C, dz=0.01), R: tool(mid, C, dz=0.01)}, 2)
         self.assertEqual((o["by"], d.transfers), (R, 1))
         c.step({L: tool(d.xy(0.3, 0.95), O), R: tool(g, C)}, 2)                       # la izquierda abre: no cae
-        c.step({R: tool(g, O)}, 1)
+        c.step({R: tool(g, O)}, 10)
         self.assertEqual(o["state"], "en_diana"); self.assertEqual(d.errors, 2)
 
     def test_clipaje_zona_cierre_mantenido_y_abrir_entre_clips(self):

@@ -40,6 +40,28 @@
 - Colon: anastomosis termino-terminal de colon. Nudo de cirujano en todas las anastomosis.
 
 
+## 1.3.56 (sobre 1.3.55) — Pinza virtual eliminada + oclusor solo con píxeles de pinza
+
+### Pase bimanual (drill de transferencia) — por qué marcaba 0 maniobras
+Diagnóstico con las grabaciones reales del 13-dic (replay offline `tools/replay_sim.py`, reproduce el resultado en vivo: 0 pases, 7-8 caídas + 1 mano equivocada). La izquierda tomaba bien la ficha; la derecha cerraba 12-44 mm lejos en XY (radio de agarre 9 mm) porque su profundidad monocular salía sesgada hacia arriba (mediana +38.6 mm sobre la almohadilla; la izquierda +6 mm). Sin pase, cada apertura de la izquierda contaba como caída.
+- Pase medido por **distancia al rayo** de la otra punta (lo que ves en la imagen), `radio_transferencia_mm` 25/20/15 por nivel; sin rayos, plano XY como antes.
+- Soltar solo tras ABIERTA sostenida `soltar_s` (0.12 s): un parpadeo de ABIERTA ya no tira la ficha.
+- Ficha soltada fuera de objetivo queda «cayendo» `gracia_pase_s` (0.35 s): la otra mano aún puede recogerla (pase); después cuenta como caída.
+- Sin rebote: la mano que entregó no recupera la ficha cerrando de nuevo.
+- En drills, la XY de la punta sale de la intersección rayo–almohadilla (`depth.xy_superficie_drills: true`); la profundidad solo da la altura.
+- Resultado en la misma grabación: 3 pases, 1 ficha en objetivo, 2 caídas + 1 mano equivocada (antes 0 / 0 / 7+1). Agarre: 3/3.
+
+### Banco de regresión
+- `tools/replay_video.py`: lote (varios AVI/carpetas), métricas por mano (visible, dos marcas, agotada, cierres falsos, aperturas cortas, pérdidas, acuerdo con el JSONL en vivo, acierto contra verdad), `--out base.json` y `--baseline base.json` (imprime REGRESIONES y sale con 1), `--set clave=valor`, `--jaw-robust`.
+- `tools/bench_sintetico.py`: clips sintéticos con verdad de terreno (base, escala, oclusión, brillo, fusión).
+- `tools/replay_sim.py`: repite una sesión completa del Sim3D (drill incluido) sin ventana; `--snap t1,t2` guarda capturas.
+- Fixtures pequeños en `tests/fixtures/bench/` (los AVI no van a git; `ENDOTRAINER_BENCH_DIR` apunta a la carpeta de grabaciones).
+
+- **Causa (sesión de Oswaldo 12:55-12:57, 13 dic 2026):** el informe registró `pinza_virtual_frames_dibujadas = {}` (ninguna malla de pinza dibujada). La «pinza virtual» que se veía era el **oclusor** de la pinza real (`oclusion_pinza`, 81-92 % de los frames): una cápsula geométrica (radio 2,5 mm × 1,5, punta +5 mm) que dejaba ver la cámara completa; bajo la almohadilla la cámara ve la hoja blanca → «tubo blanco» con punta redondeada pegado a la pinza y desplazado (iba en la punta *alineada* y elevada al agarrar, no en el rayo de la punta real). Con la punta estimada dentro del tejido (`punta_dentro_tejido` 37-94 % de los frames por mano) la banda de profundidad le dibujaba un borde de hundimiento: el drill no tiene física, la «deformación» era solo visual.
+- **Pinza virtual eliminada:** el renderer ya no genera mallas de instrumento (ni sombra ni AO de pinza) en ninguna modalidad; `render.pinza_virtual`/`pinza_virtual_ar`/`pinza_sombra_ar` se leen y se ignoran (informe: `pinza_virtual_eliminada`, `pinza_virtual_config_ignorada`). El cursor del ratón (`u`) ya no dibuja pinza. La interacción (agarre, contacto, corte, colisiones de tejido en procedimientos) sigue usando la punta rastreada real.
+- **Oclusor:** compuerta por píxel en el post (`solo_pixeles_pinza: true`): solo pasan píxeles oscuros respecto a la hoja (V < 0,70·vref) o saturados (funda de color); `profundidad: false` (pinza real siempre delante); `dilatacion` 2,5; posición en el rayo de la punta real (sin alineación ni elevación).
+- Pruebas: `tests/test_v1_3_56.py` (píxeles medidos en la captura 12:56:41, render GL con hoja blanca vs pinza negra, flujo con alineación de 12 mm).
+
 ## 1.3.55 (sobre 1.3.54) — Sin pinza virtual fantasma + apertura automática de la pinza
 Parche tras el informe de Oswaldo (13 dic 2026): «siguen apareciendo las pinzas virtuales» y la pinza derecha se leía siempre CERRADA.
 - **Sin pinza virtual fantasma**: con `render.pinza_virtual: false` (y `_ar`) y el seguimiento de cámara activo, **ninguna** pinza se dibuja, vea o no el tracker su mano en ese frame. Antes solo las manos vistas llevaban `novis`: una mano **congelada** (Freeze `f`/`F` o la barra) que el tracker perdía se dibujaba como pinza virtual (comprobado con `test_v1_3_55`). Solo el cursor del ratón (`u`) se dibuja. Las claves booleanas de `config.yaml` aceptan texto (`"false"`, `no`, `off`: `bool("false")` era `True`). El informe lleva `calibracion_pinzas.pinza_virtual_frames_dibujadas` (debe ser `{}`).

@@ -314,12 +314,16 @@ class RenderToolsInFront(unittest.TestCase):
         return float((np.abs(full - only).sum(2)[mask] < 25).mean())
 
     def test_tool_pixels_not_covered_by_tissue(self):
-        self.assertGreater(self.coverage(), 0.9)
+        # 1.3.56: la pinza virtual se ELIMINO: el instrumento no deja ni un pixel (con o sin tejido, delante o no)
+        tools = self.buried_tool()
+        only = self.render(tools, hide_tissue=True).astype(int); cam = self.render([], hide_tissue=True).astype(int)
+        self.assertEqual(int((np.abs(only - cam).sum(2) > 25).sum()), 0)
 
     def test_old_compositing_hid_the_tool(self):
         rc = self.sim.renderer.rc; rc["tools_in_front"] = False
         try:
-            self.assertLess(self.coverage(), 0.6)
+            full = self.render(self.buried_tool()).astype(int); base = self.render([]).astype(int)
+            self.assertEqual(int(np.abs(full - base).sum()), 0)       # 1.3.56: tampoco con tools_in_front: false
         finally:
             rc.pop("tools_in_front", None)
 

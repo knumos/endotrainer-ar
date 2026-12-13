@@ -33,7 +33,7 @@ class TestRenderBuffersReleased(unittest.TestCase):
         finally:
             moderngl.Context.buffer, moderngl.Context.vertex_array = ob, ov
         self.assertEqual(made, [], "%d objetos GL creados en 30 frames" % len(made))
-        self.assertEqual(len(r._extra_ranges), 6)       # 2 instrumentos x (vastago + 2 mordazas), un solo VAO
+        self.assertEqual(len(r._extra_ranges), 0)       # 1.3.56: pinza virtual eliminada (antes 2 x (vastago + 2 mordazas))
         objs = [r.vao_extra, r.b_extra_pos, r.b_extra_nrm, r.b_extra_col, r.b_extra_bld, r.b_extra_idx]
         r.release()
         alive = [o for o in objs if type(o.mglo).__name__ != "InvalidObject"]

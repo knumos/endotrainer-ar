@@ -93,6 +93,7 @@ class InstrumentSelector:
             out[h] = dict(tl)
         for h, fz in self.frozen.items():
             out[h] = {**out.get(h, {}), "pos": fz["pos"].copy(), "jaw": fz["jaw"], "cautery": False, "frozen": True}
+            out[h].pop("rayo", None)          # 1.3.56: pose congelada: el rayo de camara de este frame ya no es suyo
         for h, tl in out.items():
             r = self.role(h)
             tl["role"] = r; tl["modo_energia"] = self.modo.get(h, "Max"); tl["energia"] = ENERGIA.get(r)

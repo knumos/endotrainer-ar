@@ -1,0 +1,91 @@
+{
+ "_nota": "tools/replay_sim.py (simulador 3D completo + logica del drill) sobre las mismas grabaciones.",
+ "sim": {
+  "antes_v1355": {
+   "20261213_130354_1.avi": {
+    "completado": false,
+    "objetivos": 0,
+    "objetivos_total": 3,
+    "errores": 8,
+    "errores_detalle": {
+     "caida": 7,
+     "mano_equivocada": 1
+    },
+    "transferencias": 0
+   }
+  },
+  "despues_v1356": {
+   "20261213_130354_1.avi": {
+    "completado": false,
+    "objetivos": 1,
+    "objetivos_total": 3,
+    "errores": 3,
+    "errores_detalle": {
+     "caida": 2,
+     "mano_equivocada": 1
+    },
+    "transferencias": 3
+   },
+   "20261213_130316_1.avi": {
+    "completado": true,
+    "objetivos": 3,
+    "objetivos_total": 3,
+    "errores": 1,
+    "errores_detalle": {
+     "caida": 1
+    },
+    "transferencias": null
+   }
+  },
+  "intentos_de_pase_v1355": [
+   {
+    "t": 12.05,
+    "d_xy_mm": 19.7,
+    "dz_mm": 0.9,
+    "d_rayo_mm": 15.4
+   },
+   {
+    "t": 18.92,
+    "d_xy_mm": 21.1,
+    "dz_mm": 58.0,
+    "d_rayo_mm": 18.0
+   },
+   {
+    "t": 31.27,
+    "d_xy_mm": 43.8,
+    "dz_mm": 65.8,
+    "d_rayo_mm": 34.5
+   },
+   {
+    "t": 39.69,
+    "d_xy_mm": 12.5,
+    "dz_mm": 35.6,
+    "d_rayo_mm": 18.8
+   },
+   {
+    "t": 45.62,
+    "d_xy_mm": 13.4,
+    "dz_mm": 23.6,
+    "d_rayo_mm": 17.9
+   },
+   {
+    "t": 48.03,
+    "d_xy_mm": 18.1,
+    "dz_mm": 13.5,
+    "d_rayo_mm": 20.7
+   },
+   {
+    "t": 55.21,
+    "d_xy_mm": 14.6,
+    "dz_mm": 34.7,
+    "d_rayo_mm": 18.0
+   },
+   {
+    "t": 58.33,
+    "d_xy_mm": 27.6,
+    "dz_mm": -0.6,
+    "d_rayo_mm": 20.3
+   }
+  ]
+ }
+}

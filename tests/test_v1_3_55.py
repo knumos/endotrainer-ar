@@ -225,8 +225,8 @@ class SinPinzaFantasma(unittest.TestCase):
         sim.mouse["enabled"] = True; sim.mouse["px"] = (160, 100)
         try:
             tools = self.run_frames(2, markers=False)
-            self.assertTrue(tools and not any(x.get("novis") for x in tools))
-            self.assertIn(sim.mouse["hand"], sim.pinza_virtual_frames)
+            self.assertTrue(tools and all(x.get("novis") for x in tools))          # 1.3.56: el cursor del raton ya no es una pinza
+            self.assertEqual(sim.pinza_virtual_frames, {})
         finally:
             sim.mouse["enabled"] = False; sim.mouse["px"] = None; sim.pinza_virtual_frames.clear()
 
@@ -235,7 +235,7 @@ class SinPinzaFantasma(unittest.TestCase):
         sim.pinza_virtual = True
         try:
             tools = self.run_frames(4)
-            self.assertTrue(tools and not any(x.get("novis") for x in tools))
+            self.assertTrue(tools and all(x.get("novis") for x in tools))          # 1.3.56: eliminada aunque se active
         finally:
             sim.pinza_virtual = False; sim.pinza_virtual_frames.clear()
 
@@ -256,8 +256,8 @@ class SinPinzaFantasma(unittest.TestCase):
 class VersionYDocs(unittest.TestCase):
     def test_version_y_docs(self):
         import endotrainer
-        self.assertEqual(endotrainer.__version__, "1.3.55")
-        self.assertEqual(json.load(open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8"))["version"], "1.3.55")
+        self.assertEqual(endotrainer.__version__, "1.3.56")
+        self.assertEqual(json.load(open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8"))["version"], "1.3.56")
         for rel in ("README.md", "FEATURES.md"):
             txt = open(os.path.join(ROOT, rel), encoding="utf-8").read()
             self.assertIn("1.3.55", txt, rel); self.assertIn("apertura_auto", txt, rel)

@@ -179,6 +179,7 @@ class RenderOn(unittest.TestCase):
             self.assertEqual(SM.A_SOMBRA_RET not in r._fs_mesh_src, quitado, modo)
             r.release()
 
+    @unittest.skip("1.3.56: pinza virtual eliminada; ya no hay malla de instrumento que proyecte sombra (el mapa sigue para hilo/aguja y estructuras)")
     def test_contraste_bajo_la_punta_en_rango_mishra(self):
         lo, hi = SM.SOMBRA_MAPA["rango_mishra"]
         for proc in ("pelvis", "anastomosis"):
@@ -188,6 +189,7 @@ class RenderOn(unittest.TestCase):
             self.assertTrue(lo <= umbra <= hi, (proc, umbra))
             self.assertLess(float(con[m].max()), 0.5, proc)   # nunca cerca del 65 % que Mishra desaconseja
 
+    @unittest.skip("1.3.56: pinza virtual eliminada; ya no hay malla de instrumento que proyecte sombra (el mapa sigue para hilo/aguja y estructuras)")
     def test_la_sombra_sigue_a_la_punta(self):
         con0, m0 = _contraste("pelvis", 5.0, 0.0); con1, m1 = _contraste("pelvis", 5.0, 0.01)
         c0 = np.argwhere(m0).mean(0); c1 = np.argwhere(m1).mean(0)

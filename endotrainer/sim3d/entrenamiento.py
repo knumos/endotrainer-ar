@@ -546,6 +546,7 @@ def _grid(n, rng, u0, u1, v0=0.15, v1=0.85):
 
 
 class _Carry(Drill):
+    grab_from_other = True
     """Base de agarre: CERRAR la mordaza (ABIERTA -> CERRADA) cerca de una ficha la toma; ABRIR la suelta."""
 
     def _setup_carry(self, starts, goals):
@@ -556,12 +557,18 @@ class _Carry(Drill):
                     for s in starts]
         self.goals = goals; self.goal_used = [False] * len(goals)
         self._prev_jaw = {}
+        # 1.3.56: soltar exige ABIERTA sostenida soltar_s (un parpadeo ABIERTA de 1-5 frames del seguimiento ya no tira la ficha;
+        # caso real 13 dic 2026, transferencia: ABIERTA de 0,08 s en plena toma -> "caida")
+        self.soltar_s = float(self.p.get("soltar_s", 0.12)); self._open_since = {}
 
     def _needs_tools(self):
         return any(o["state"] == "llevada" for o in self.obj)
 
     def _dyn_key(self):
         return tuple(o["state"] for o in self.obj)
+
+    def tools_rayo(self):
+        return any(tl.get("rayo") is not None for tl in (self.tools or {}).values())
 
     def held_by(self, h):
         return next((o for o in self.obj if o["state"] == "llevada" and o["by"] == h), None)
@@ -573,6 +580,8 @@ class _Carry(Drill):
                 continue
             if o["state"] == "llevada" and o["by"] == h:
                 continue
+            if o["state"] in ("llevada", "cayendo") and not self.grab_from_other:
+                continue                       # 1.3.56: Transferencia decide el pase (cercania en la imagen, un sentido)
             d = self.dist_xy(pos, o["xy"])
             ztol = float(self.p.get("z_tol_mm", 12)) / 1000.0 + o["dz"]
             if d <= self.rg and (pos[2] - self.z0) <= ztol and (bd is None or d < bd):
@@ -601,11 +610,15 @@ class _Carry(Drill):
             pos, jaw = tl["pos"], tl.get("jaw")
             prev = self._prev_jaw.get(h)
             o = self.held_by(h)
+            if jaw == OPEN:
+                self._open_since.setdefault(h, now)
+            else:
+                self._open_since.pop(h, None)
             if o is not None:
-                if jaw == OPEN:                      # soltar
-                    o["state"] = "libre"; o["by"] = None; o["dz"] = 0.0; self.version += 1
+                if jaw == OPEN and now - self._open_since.get(h, now) >= self.soltar_s - 1e-9:   # soltar (ABIERTA sostenida)
+                    o["state"] = "libre"; o["by"] = None; o["dz"] = 0.0; o["_last_by"] = h; self.version += 1
                     self._drop(o, now)
-                else:
+                elif jaw != OPEN:
                     o["xy"] = np.array([pos[0], pos[1]]); o["dz"] = max(0.0, float(pos[2] - self.z0))
             elif jaw == CLOSED and prev == OPEN:     # cierre nuevo: intenta tomar
                 self._try_grab(h, pos, now)
@@ -615,7 +628,7 @@ class _Carry(Drill):
             o = self.held_by(h)
             if o is not None:
                 o["state"] = "libre"; o["by"] = None; o["dz"] = 0.0; self.version += 1
-                self._prev_jaw.pop(h, None)
+                self._prev_jaw.pop(h, None); self._open_since.pop(h, None)
                 self._drop(o, now, lost=True)
 
     def done(self):
@@ -632,7 +645,9 @@ class _Carry(Drill):
                 self._ficha(img, proj, o["xy"], self.rf, rgba)
         for o in self.obj:
             if o["state"] == "llevada":
-                self._ficha(img, proj, o["xy"], self.rf, rgba, dz=o["dz"], sel=True)
+                # 1.3.56: XY ya es donde el rayo de la punta toca la almohadilla (app3d, xy_superficie_drills): dibujada a altura 0
+                # queda bajo la punta en la imagen. Con la altura estimada (dz) se proyectaba lejos (13 dic: sobre un ArUco).
+                self._ficha(img, proj, o["xy"], self.rf, rgba, dz=0.0 if self.tools_rayo() else o["dz"], sel=True)
 
 
 class Agarre(_Carry):
@@ -673,6 +688,7 @@ class Transferencia(_Carry):
         goals = [self.xy(u, v) for u, v in _grid(n, rng, 0.68, 0.88)]
         self._setup_carry(starts, goals)
         self.transfers = 0
+        self.grab_from_other = False
 
     def instruction(self):
         o = next((o for o in self.obj if o["state"] == "llevada"), None)
@@ -682,7 +698,36 @@ class Transferencia(_Carry):
             return f"pásala a la pinza {HAND_TXT['derecha']}: ciérrala sobre la ficha y después abre la izquierda"
         return "déjala en una diana de la zona verde (abre la pinza derecha encima)"
 
+    def _handoff_dist(self, h, pos, o):
+        """1.3.56: distancia de la punta receptora h a la ficha que lleva la otra pinza. Con el rayo de camara de las dos
+        puntas (app3d: tools[h]['rayo'] = (origen, direccion, punto)) = distancia del punto de la otra punta al RAYO de h
+        (cercania en la IMAGEN): no depende de la profundidad monocular, que en el aire fallaba decenas de mm (13 dic 2026:
+        dz de la derecha +14..+66 mm sobre la ficha, 8 de 8 intentos de pase rechazados). Sin rayo: distancia en el plano."""
+        tl = (self.tools or {}).get(h) or {}
+        if o["state"] == "cayendo":             # recien soltada: el punto de la punta que la llevaba
+            pt = o.get("src_pt")
+        else:
+            src = (self.tools or {}).get(o["by"]) or {}
+            pt = None if src.get("rayo") is None else src["rayo"][2]
+        if tl.get("rayo") is not None and pt is not None:
+            ro, rd, _ = tl["rayo"]; q = np.asarray(pt, float) - np.asarray(ro, float); rd = np.asarray(rd, float)
+            return float(np.linalg.norm(q - (q @ rd) * rd)), True
+        return self.dist_xy(pos, o["xy"]), False
+
     def _try_grab(self, h, pos, now):
+        rt = float(self.p.get("radio_transferencia_mm", 25)) / 1000.0
+        best, bd = None, None
+        for o_ in self.obj:                     # pase en el aire: la otra pinza la lleva (o la acaba de soltar: 'cayendo')
+            if h in o_["hands"]:                # pase en un solo sentido (sin rebote a la pinza que la entrego)
+                continue
+            if (o_["state"] == "llevada" and o_["by"] not in (None, h)) or (o_["state"] == "cayendo" and o_.get("src") != h):
+                d_, _ = self._handoff_dist(h, pos, o_)
+                if d_ <= rt and (bd is None or d_ < bd):
+                    best, bd = o_, d_
+        if best is not None:
+            self._on_transfer(best, best["by"] or best.get("src"), h, now)
+            best["state"] = "llevada"; best["by"] = h; best["hands"].add(h); self.version += 1
+            return best
         o = super()._try_grab(h, pos, now)
         if o is not None and h == "derecha" and o["hands"] == {"derecha"}:
             o["state"] = "libre"; o["by"] = None; o["hands"] = set(); self.version += 1
@@ -696,7 +741,26 @@ class Transferencia(_Carry):
         o["state"] = "libre"            # la otra pinza ya no la lleva (aunque siga cerrada)
 
     def _drop(self, o, now, lost=False):
-        j = self._goal_at(o["xy"])
+        j = self._goal_at(o["xy"]); src = o.pop("_last_by", None)
+        g_s = float(self.p.get("gracia_pase_s", 0.35))
+        if j is None and not lost and src is not None and g_s > 0 and len(o["hands"]) == 1:
+            # 1.3.56: soltada en el aire con UNA sola pinza: 'cayendo' gracia_pase_s; si la otra pinza la cierra encima en ese
+            # tiempo es una transferencia (13 dic 2026: la izquierda abrio 0,13 s ANTES de que la derecha cerrara a 9 mm)
+            o["state"] = "cayendo"; o["t_caida"] = now; o["src"] = src
+            tl = (self.tools or {}).get(src) or {}
+            o["src_pt"] = None if tl.get("rayo") is None else np.asarray(tl["rayo"][2], float).copy()
+            return
+        self._drop_final(o, now, lost, j)
+
+    def _update(self, now, tools):
+        super()._update(now, tools)
+        g_s = float(self.p.get("gracia_pase_s", 0.35))
+        for o in self.obj:
+            if o["state"] == "cayendo" and now - o.get("t_caida", now) >= g_s - 1e-9:
+                o["state"] = "libre"; o["by"] = None; self.version += 1
+                self._drop_final(o, now, False, self._goal_at(o["xy"]))
+
+    def _drop_final(self, o, now, lost, j):
         if j is not None and not lost and o["hands"] >= {"izquierda", "derecha"}:
             self.prec.append(self.dist_xy(np.r_[o["xy"], 0.0], self.goals[j]))
             self.goal_used[j] = True; o["state"] = "en_diana"; o["xy"] = self.goals[j].copy()

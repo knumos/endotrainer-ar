@@ -1,0 +1,103 @@
+{
+ "_nota": "Banco de regresion (tools/replay_video.py) sobre las grabaciones reales de Oswaldo del 13 dic 2026 13:03 (v1.3.55, tras recalibrar), con su config.yaml y calibracion_pinzas.json. Los AVI (85 y 188 MB) NO estan en git: ENDOTRAINER_BENCH_DIR=<carpeta con 20261213_130316_1.avi/.jsonl y 20261213_130354_1.avi/.jsonl + config.yaml + calibracion_pinzas.json>.",
+ "tracker": {
+  "20261213_130316_1.avi": {
+   "frames_video": 662,
+   "comparacion_jsonl": {
+    "frames_con_registro": 662,
+    "estados_iguales": 1323,
+    "estados_distintos": 1,
+    "acuerdo_pct": 99.9
+   },
+   "por_mano": {
+    "izquierda": {
+     "frames_visibles_pct": 79.0,
+     "dos_cintas_pct": 45.1,
+     "frames_agotada": 99,
+     "cierres_falsos": 1,
+     "aperturas_cortas": 0,
+     "perdidas": 2,
+     "cambios_por_min": 14.3,
+     "apertura_dos_cintas": {
+      "n": 236,
+      "p10": 0.2888,
+      "p50": 0.344,
+      "p90": 0.4075
+     },
+     "acuerdo_jsonl_pct": 100.0
+    },
+    "derecha": {
+     "frames_visibles_pct": 77.9,
+     "dos_cintas_pct": 27.9,
+     "frames_agotada": 18,
+     "cierres_falsos": 0,
+     "aperturas_cortas": 0,
+     "perdidas": 2,
+     "cambios_por_min": 6.1,
+     "apertura_dos_cintas": {
+      "n": 144,
+      "p10": 0.2321,
+      "p50": 0.2369,
+      "p90": 0.2506
+     },
+     "acuerdo_jsonl_pct": 99.8
+    }
+   },
+   "pinza": {
+    "agarres_por_mano": {
+     "izquierda": 3,
+     "derecha": 1
+    }
+   }
+  },
+  "20261213_130354_1.avi": {
+   "frames_video": 1431,
+   "comparacion_jsonl": {
+    "frames_con_registro": 1430,
+    "estados_iguales": 2831,
+    "estados_distintos": 29,
+    "acuerdo_pct": 99.0
+   },
+   "por_mano": {
+    "izquierda": {
+     "frames_visibles_pct": 85.6,
+     "dos_cintas_pct": 27.1,
+     "frames_agotada": 45,
+     "cierres_falsos": 1,
+     "aperturas_cortas": 1,
+     "perdidas": 6,
+     "cambios_por_min": 21.6,
+     "apertura_dos_cintas": {
+      "n": 332,
+      "p10": 0.2122,
+      "p50": 0.3367,
+      "p90": 0.4184
+     },
+     "acuerdo_jsonl_pct": 98.9
+    },
+    "derecha": {
+     "frames_visibles_pct": 88.4,
+     "dos_cintas_pct": 43.4,
+     "frames_agotada": 44,
+     "cierres_falsos": 1,
+     "aperturas_cortas": 0,
+     "perdidas": 3,
+     "cambios_por_min": 24.5,
+     "apertura_dos_cintas": {
+      "n": 549,
+      "p10": 0.3003,
+      "p50": 0.3667,
+      "p90": 0.5016
+     },
+     "acuerdo_jsonl_pct": 99.5
+    }
+   },
+   "pinza": {
+    "agarres_por_mano": {
+     "derecha": 13,
+     "izquierda": 11
+    }
+   }
+  }
+ }
+}

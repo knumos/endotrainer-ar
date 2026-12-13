@@ -28,10 +28,10 @@ class OccConfig(unittest.TestCase):
         sp = occluder_specs([{**base, "occ": True, "occ_eje": True}], occ_cfg(None))
         self.assertEqual(len(sp), 2)
         self.assertAlmostEqual(sp[1][0][1][2], 0.2)                          # vastago hasta len (eje desde la imagen)
-        self.assertAlmostEqual(sp[0][1], 0.006)                               # capsula de mordaza abierta 6 mm
+        self.assertAlmostEqual(sp[0][1], 0.00625)                             # 1.3.56: max(6 mm abierta, 2,5 mm x dilatacion 2,5)
         sp2 = occluder_specs([{**base, "occ": True, "occ_eje": False, "jaw": "CERRADA"}], occ_cfg(None))
         self.assertAlmostEqual(sp2[1][0][1][2], 0.025)                        # sin eje fiable: 25 mm
-        self.assertAlmostEqual(sp2[0][1], 0.00375)                            # cerrada: max(3,5 mm, radio dilatado)
+        self.assertAlmostEqual(sp2[0][1], 0.00625)                            # cerrada: max(3,5 mm, radio dilatado 6,25 mm; 1.3.56)
         bad = occluder_specs([{**base, "occ": True, "axis": np.zeros(3)}], occ_cfg(None))
         self.assertEqual(bad, [])
 
@@ -153,7 +153,7 @@ class RenderOcclusion(unittest.TestCase):
         cam_px = self.magenta(raw); self.assertGreater(cam_px, 30)
         before = self.magenta(self.render(raw, [dict(tl)]))           # 1.3.35: tejido + pinza virtual encima
         after = self.magenta(self.render(raw, [dict(tl, occ=True, occ_eje=True)]))
-        self.assertLess(before, 0.2 * cam_px)
+        self.assertLess(before, 0.3 * cam_px)                         # 1.3.56: sin pinza virtual, solo el tejido la tapa
         self.assertGreater(after, 0.6 * cam_px)
         self.assertEqual(self.sim.renderer.occ_last["ocultas"], 1)
 
@@ -165,7 +165,12 @@ class RenderOcclusion(unittest.TestCase):
               "cautery": False, "occ": True, "occ_eje": True}
         raw = self.frame_with_forceps({**tl, "pos": p})
         cam_px = self.magenta(raw); self.assertGreater(cam_px, 30)
-        self.assertLess(self.magenta(self.render(raw, [tl])), 0.3 * cam_px)
+        r = self.sim.renderer; r.occ_cfg["profundidad"] = True             # 1.3.56: profundidad opcional (defecto false)
+        try:
+            self.assertLess(self.magenta(self.render(raw, [tl])), 0.3 * cam_px)
+        finally:
+            r.occ_cfg["profundidad"] = False
+        self.assertGreater(self.magenta(self.render(raw, [tl])), 0.3 * cam_px)   # defecto: la pinza real siempre delante
 
     def test_toggle_off_is_135(self):
         tl = self.tool_above(); raw = self.frame_with_forceps(tl)

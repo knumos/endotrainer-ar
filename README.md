@@ -4,7 +4,7 @@ Prototipo de realidad aumentada para entrenar cirugía laparoscópica y de míni
 
 An augmented-reality prototype for practicing laparoscopic and minimally invasive surgery in a box trainer, using real instruments and a USB camera.
 
-**Versión actual / Current version: 1.3.55.** Repositorio: [knumos/endotrainer-ar](https://github.com/knumos/endotrainer-ar).
+**Versión actual / Current version: 1.3.56.** Repositorio: [knumos/endotrainer-ar](https://github.com/knumos/endotrainer-ar).
 
 ---
 
@@ -96,7 +96,7 @@ La guía completa está en [docs/GUIA_PRIMER_USO.md](docs/GUIA_PRIMER_USO.md).
 5. Sin argumentos, el lanzador abre el **menú gráfico**. También puedes pasar un procedimiento o un drill, por ejemplo:
    - `run3d_windows.bat colecistectomia`
    - `run3d_windows.bat drill_agarre`
-6. Utilidades: `run3d_windows.bat --setup` (asistente), `--check` (diagnóstico y calidad según FPS), `--selftest` (informe en `informes\`), `--2d` (versión 2D, sin GPU). `alta.bat` abre el menú con calidad alta. **`actualizar.bat`** (1.3.49) hace `git pull --ff-only` en tu clon y luego abre el simulador como `run3d_windows.bat` (si hay cambios locales que lo impiden, lo explica, hace pausa y abre la versión que ya tienes).
+6. Utilidades: `run3d_windows.bat --setup` (asistente), `--check` (diagnóstico y calidad según FPS), `--selftest` (informe en `informes`), `--2d` (versión 2D, sin GPU). `alta.bat` abre el menú con calidad alta. **`actualizar.bat`** (1.3.49) hace `git pull --ff-only` en tu clon y luego abre el simulador como `run3d_windows.bat` (si hay cambios locales que lo impiden, lo explica, hace pausa y abre la versión que ya tienes).
 
 **Linux o macOS:**
 
@@ -130,6 +130,15 @@ Esto es un **prototipo de entrenamiento**. **No es un dispositivo médico**, no 
 La anatomía y las métricas son aproximadas. No se recogen datos de pacientes: la cámara debe apuntar solo a la caja de práctica; las sesiones se guardan en local (métricas y, si se activa, video de la caja).
 
 La carpeta [`web/`](web/) es un **simulador web anterior, congelado**. Ya no se actualiza a la par del motor 3D de escritorio.
+
+### Novedades de la 1.3.56
+
+**Pase bimanual arreglado y banco de replay.** El drill de transferencia marcaba 0 pases porque la punta derecha salía ~4 cm «arriba» (profundidad monocular) y lejos en XY; ahora el pase se mide en la imagen (distancia al rayo), soltar requiere ABIERTA sostenida y una ficha soltada puede recogerse 0.35 s. En la grabación real: 3 pases y 1 objetivo (antes 0).
+**Cómo activo el replay:** pon `session.record_video: true` en config.yaml, entrena normal (se guarda AVI + JSONL en `sessions/video`) y luego:
+`python tools/replay_video.py sessions/video --config config.yaml --calib calibracion_pinzas.json --out base.json` (después `--baseline base.json` para comparar) y
+`python tools/replay_sim.py sessions/video/<archivo>.avi --drill drill_transferencia --config config.yaml --calib calibracion_pinzas.json`.
+
+- **Pinza virtual eliminada:** no se dibuja ningún instrumento virtual en ninguna modalidad (las claves `render.pinza_virtual*` se ignoran). Lo que parecía una pinza virtual blanca que hundía el modelo era el oclusor de la pinza real mostrando la hoja blanca; ahora el oclusor solo deja ver los píxeles de la pinza (oscuros o de la funda), siempre delante del tejido, y va en el rayo de la punta real.
 
 ### Novedades de la 1.3.55
 
@@ -200,7 +209,7 @@ La carpeta [`web/`](web/) es un **simulador web anterior, congelado**. Ya no se 
 
 ### Versionado
 
-La versión actual del código es **1.3.55** (`endotrainer.__version__`). El historial local tiene cientos de commits acumulados (el detalle de cada entrega está en el historial de git). La idea de este repositorio es mantener esa evolución ordenada, con etiquetas de versión al publicar.
+La versión actual del código es **1.3.56** (`endotrainer.__version__`). El historial local tiene cientos de commits acumulados (el detalle de cada entrega está en el historial de git). La idea de este repositorio es mantener esa evolución ordenada, con etiquetas de versión al publicar.
 
 ### Autor
 
@@ -300,7 +309,7 @@ The full walkthrough is in [docs/GUIA_PRIMER_USO.md](docs/GUIA_PRIMER_USO.md).
 5. With no arguments, the launcher opens the **graphical menu**. You can also pass a procedure or drill, for example:
    - `run3d_windows.bat colecistectomia`
    - `run3d_windows.bat drill_agarre`
-6. Utilities: `run3d_windows.bat --setup` (wizard), `--check` (diagnostics and quality from measured FPS), `--selftest` (report under `informes\`), `--2d` (2D build, no GPU). `alta.bat` opens the menu at high quality.
+6. Utilities: `run3d_windows.bat --setup` (wizard), `--check` (diagnostics and quality from measured FPS), `--selftest` (report under `informes`), `--2d` (2D build, no GPU). `alta.bat` opens the menu at high quality.
 
 **Linux or macOS:**
 
@@ -334,6 +343,13 @@ This is a **training prototype**. It is **not a medical device**, it is not inte
 Anatomy and scores are approximate. The project does not collect patient data: point the camera only at the practice box; sessions are stored locally (metrics and, if enabled, video of the box).
 
 The [`web/`](web/) folder is a **frozen earlier web simulator**. It is no longer kept in step with the desktop 3D engine.
+
+### What's new in 1.3.56
+
+**Bimanual handoff fixed and replay bench.** The transfer drill counted 0 handoffs because the right tip was estimated ~4 cm too high (monocular depth) and far in XY; the handoff is now measured in the image (distance to the ray), dropping needs a sustained OPEN and a dropped piece can be caught for 0.35 s. On the real recording: 3 handoffs, 1 goal (was 0).
+**Replay:** set `session.record_video: true`, train, then run `tools/replay_video.py sessions/video --config config.yaml --calib calibracion_pinzas.json --out base.json` (`--baseline base.json` to compare) and `tools/replay_sim.py <avi> --drill drill_transferencia ...`.
+
+- **Virtual forceps removed:** no virtual instrument is drawn in any mode (`render.pinza_virtual*` keys are ignored). What looked like a white virtual forceps sinking into the model was the real-forceps occluder showing the white sheet; the occluder now reveals only forceps-like pixels (dark or cap-coloured), always in front of the tissue, placed on the real tip ray.
 
 ### What's new in 1.3.55
 
@@ -404,7 +420,7 @@ The [`web/`](web/) folder is a **frozen earlier web simulator**. It is no longer
 
 ### Versioning
 
-The current code version is **1.3.55** (`endotrainer.__version__`). Local history contains hundreds of commits; the detail of each release lives in git history. This repository is meant to keep that evolution organized, with version tags when it is published.
+The current code version is **1.3.56** (`endotrainer.__version__`). Local history contains hundreds of commits; the detail of each release lives in git history. This repository is meant to keep that evolution organized, with version tags when it is published.
 
 ### Author
 

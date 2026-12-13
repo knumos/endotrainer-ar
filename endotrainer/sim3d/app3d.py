@@ -745,16 +745,18 @@ class Sim3D:
         self._cal_tip_px = {}            # punta (px de la camara) de la mano en calibracion (mira del cartel de toques)
         self.cal_pose_frames = 0
         _rn = (local_cfg or {}).get("render")                          # 1.3.48: render.pinza_virtual_ar (false = sin pinza virtual en AR)
-        self.pinza_virtual_ar = cfg_bool(_rn.get("pinza_virtual_ar"), False) if isinstance(_rn, dict) else False
-        # 1.3.50: render.pinza_virtual (false = sin pinza virtual de manos reales TAMBIEN en el laparoscopio virtual, tecla v)
-        # 1.3.55: cfg_bool: "false"/"no"/"off"/"0" (texto) ya NO cuentan como true (bool("false") era True)
-        self.pinza_virtual = cfg_bool(_rn.get("pinza_virtual"), False) if isinstance(_rn, dict) else False
-        self.pinza_sombra_ar = cfg_bool(_rn.get("pinza_sombra_ar"), False) if isinstance(_rn, dict) else False   # sombra de la punta invisible
+        # 1.3.56: la pinza virtual se ELIMINO. render.pinza_virtual / pinza_virtual_ar / pinza_sombra_ar se siguen leyendo (sin
+        # error con configs viejas; el informe dice que estaba configurado) pero NUNCA activan el dibujo: siempre False.
+        self.pinza_virtual_cfg = {k: cfg_bool(_rn.get(k), False) for k in ("pinza_virtual", "pinza_virtual_ar", "pinza_sombra_ar")
+                                  if k in _rn} if isinstance(_rn, dict) else {}
+        self.pinza_virtual_ar = False
+        self.pinza_virtual = False
+        self.pinza_sombra_ar = False
         self.pinza_virtual_frames = {}          # 1.3.55: mano -> frames en que SE DIBUJO una pinza virtual (debe ser {} con pinza_virtual: false)
         _aa = (local_cfg or {}).get("tracking"); _aa = _aa.get("apertura_auto") if isinstance(_aa, dict) else None
         self.apertura_auto = AperturaAuto(_aa if isinstance(_aa, dict) else None)    # 1.3.55: umbral de apertura inalcanzable -> efectivo
         self.jcal = None; self.pose_ar = False; self.align_models = {}; self.cal_path = None
-        self._real_hands = set(); self._occ_pos = {}
+        self._real_hands = set(); self._occ_pos = {}; self._occ_raw = {}
         self.occ_stats = new_occ_stats()
         self.jaw_cal = None; self.jaw_cal_closed = {}; self.jaw_cal_msg = None; self._openings = {}
         self.jaw_cal_from_cfg = False; self._jaw_msg_until = 0.0; self.jaw_cal_result = None
@@ -1253,11 +1255,11 @@ class Sim3D:
             self._real_hands = set(vis.get("real_hands") or ())   # pinzas REALES de este frame (oclusor); raton y guion: no
         else:
             self._real_hands = set()
-        self._occ_pos = {}
+        self._occ_pos = {}; self._occ_raw = {}
         tools = {}
         for hand, px in tips_px.items():
             o, d = pixel_ray(px, self.K, R, tv)
-            g = self.tissue.grab.get(hand)
+            g = self.tissue.grab.get(hand); surf_ = None
             if tips_3d and hand in tips_3d:
                 p = np.asarray(tips_3d[hand], float)
             elif g is not None and abs(d[2]) > 1e-6:
@@ -1278,11 +1280,21 @@ class Sim3D:
                         self._occ_pos[hand] = q_
             if p is None:
                 continue
+            self.__dict__.setdefault("_occ_raw", {})[hand] = np.asarray(p, float).copy()   # 1.3.56: oclusor en el rayo de la punta REAL (sin alineacion ni elevacion)
+            if surf_ is not None and getattr(self.tissue, "es_drill", False) and self.depth_cfg.get("xy_superficie_drills", True):
+                # 1.3.56: drills (almohadilla plana): XY = donde el rayo de la punta toca la almohadilla (lo que se VE en la imagen) y
+                # la profundidad monocular solo da la ALTURA. Antes un error de profundidad desplazaba la punta en XY a lo largo del
+                # rayo (13 dic 2026: pinza derecha con altura mediana +39 mm -> XY desplazada 2-4 cm; fichas fuera de la diana).
+                p = np.array([float(surf_[0]), float(surf_[1]), float(p[2])])
             if getattr(self, "align_models", None) and hand in self._real_hands and not scripted:
                 p = self._align_xy(hand, p)          # 1.3.48: alineacion punta-hoja por mano (punta de interaccion invisible)
             if hand == m["hand"] and m["px"] is not None:
                 p = p + np.array([0, 0, m["lift"]])
             tools[hand] = {"pos": p, "jaw": jaws.get(hand), "cautery": bool(cautery.get(hand))}
+            _pr = self.__dict__.get("_occ_raw", {}).get(hand)
+            if _pr is not None:                   # 1.3.56: rayo de camara de la punta REAL (transferencia bimanual por cercania en la imagen)
+                _dn = np.asarray(d, float); _dn = _dn / max(float(np.linalg.norm(_dn)), 1e-12)
+                tools[hand]["rayo"] = (np.asarray(o, float), _dn, np.asarray(_pr, float))
         tools = self._instr_apply(tools, now)     # 1.3.51: rol de instrumento por mano + Freeze (sin cambiar la pinza fisica)
         self._tool_axes_drill(tools)              # 1.3.52: eje trocar -> punta por pinza (aguja curva / hilo virtual)
         self._stage("pinzas_y_puntas_3d")
@@ -1305,37 +1317,30 @@ class Sim3D:
         r0 = time.perf_counter()
         draw_tools = []
         ar_now = bool(vis.get("pose_ar", self.mode != "virtual"))
-        # 1.3.48: en AR la pinza virtual no se dibuja (nunca coincidia con la real); la punta rastreada sigue siendo el punto de
-        # interaccion (agarre, contacto, corte) y el oclusor de la pinza real se conserva. En el laparoscopio virtual (v) o sin
-        # hoja se dibujaba como siempre. 1.3.50: tampoco en el laparoscopio virtual (v) ni sin hoja: render.pinza_virtual (false)
-        # manda fuera de AR y render.pinza_virtual_ar (false) en AR; true en cada una devuelve el comportamiento de 1.3.47/1.3.48.
-        ocultar_virtual = (not self.pinza_virtual_ar) if ar_now else (not self.pinza_virtual)
-        # 1.3.55: con render.pinza_virtual(_ar) false NO se dibuja NINGUNA pinza con el seguimiento de camara activo, este o no su
-        # mano vista este frame: antes solo las manos de _real_hands llevaban novis, y una mano congelada (Freeze, f/F o la barra)
-        # que el tracker perdia se dibujaba como pinza virtual "fantasma". Solo el cursor del raton (tecla u, depuracion) se dibuja.
-        _mano_raton = m["hand"] if mouse_overlay_active(m) else None
-        _sin_vis_vivo = bool(ocultar_virtual and self.tracker is not None and not scripted)
+        # 1.3.48 -> 1.3.55: la pinza virtual se ocultaba segun render.pinza_virtual(_ar). 1.3.56: ELIMINADA del todo (no hay
+        # malla de instrumento en AR ni en el laparoscopio virtual, ni para el cursor del raton). La punta rastreada sigue
+        # siendo el punto de interaccion (agarre, contacto, corte) y el oclusor deja ver la pinza REAL.
         occ_en = bool(self.renderer.occ_cfg.get("enabled", True)); self.occ_stats["frames"] += 1; n_occ = 0
         for hand, tl in tools.items():
             pos = tl["pos"] + (np.array([0, 0, self.c["grasp"]["lift_m"]]) if hand in self.tissue.grab else 0)
             ax, L = self._tool_geom(hand, pos, R, tv)
             dt_ = {"pos": pos, "axis": ax, "len": L, "jaw": tl["jaw"], "cautery": tl["cautery"]}
-            if ocultar_virtual and (hand in self._real_hands or (_sin_vis_vivo and hand != _mano_raton)):
-                dt_["novis"] = True
-                if self.pinza_sombra_ar:
-                    dt_["sombra"] = True
-            else:
-                pvf_ = self.__dict__.setdefault("pinza_virtual_frames", {})
-                pvf_[hand] = pvf_.get(hand, 0) + 1                                               # 1.3.55: informe (debe quedar vacio)
+            dt_["novis"] = True               # 1.3.56: pinza virtual ELIMINADA: ninguna mano (real, congelada, perdida, raton, guion) se dibuja
             if occ_en and ar_now and hand in self._real_hands:   # pinza real seguida (1.3.48: solo en AR): oclusor (pose perdida = sin oclusor, como 1.3.35)
                 dt_["occ"] = True; dt_["occ_eje"] = self.axis_src.get(hand) == "imagen"; n_occ += 1
                 st_ = self.occ_stats
                 st_["por_mano"][hand] = st_["por_mano"].get(hand, 0) + 1
                 if not dt_["occ_eje"]:
                     st_["sin_eje"][hand] = st_["sin_eje"].get(hand, 0) + 1
+                _raw = self.__dict__.get("_occ_raw", {}).get(hand)
                 if hand in self._occ_pos and hand not in self.tissue.grab:
-                    dt_["occ_pos"] = self._occ_pos[hand]
                     st_["dentro_tejido"][hand] = st_["dentro_tejido"].get(hand, 0) + 1
+                    if self.renderer.occ_cfg.get("profundidad", False):
+                        dt_["occ_pos"] = self._occ_pos[hand]
+                    elif _raw is not None:
+                        dt_["occ_pos"] = _raw
+                elif _raw is not None:
+                    dt_["occ_pos"] = _raw     # 1.3.56: antes el oclusor iba en la punta ALINEADA (+ elevacion al agarrar) -> desfasado
             draw_tools.append(dt_)
         if n_occ:
             self.occ_stats["frames_con_oclusor"] += 1
@@ -2490,7 +2495,8 @@ class Sim3D:
                    "pinza_virtual_ar": bool(self.pinza_virtual_ar), "archivo": getattr(self, "cal_path", None),
                    "marker_mm_por_mano": {k: round(float(v), 2) for k, v in (getattr(self, "marker_mm_mano", None) or {}).items()},
                    "k_fusion_por_mano": {k: round(float(v), 3) for k, v in (getattr(self, "k_fusion_mano", None) or {}).items()},
-                   "pinza_virtual": bool(getattr(self, "pinza_virtual", False)),
+                   "pinza_virtual": False, "pinza_virtual_eliminada": True,     # 1.3.56: funcion eliminada (se ignora la config)
+                   "pinza_virtual_config_ignorada": dict(getattr(self, "pinza_virtual_cfg", None) or {}),
                    "pinza_virtual_frames_dibujadas": dict(getattr(self, "pinza_virtual_frames", None) or {}),
                    "apertura_auto": (self.apertura_auto.report() if getattr(self, "apertura_auto", None) is not None else {}),
                    "pose_congelada": {"activada": bool(getattr(self, "pose_congelada_on", True)),
@@ -2594,7 +2600,7 @@ def _demo_drill(sim, run_multi):
             for k in range(12):
                 run_multi({hd: (P(mid + (g - mid) * (k + 1) / 12, 0.01), CLOSED, False)}, 1,
                           tag="mitad" if (d.id == "drill_agarre" and i == 0 and k == 6) else None)
-            run_multi({hd: (P(g), OPEN, False)}, 3)
+            run_multi({hd: (P(g), OPEN, False)}, 10)     # 1.3.56: soltar exige ABIERTA sostenida (soltar_s 0,12 s)
     elif d.id == "drill_clipaje":
         for i, zf in enumerate(d.zones):
             c = d.a + zf * (d.b - d.a)

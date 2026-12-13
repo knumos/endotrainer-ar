@@ -273,10 +273,11 @@ class SinPinzaVirtualEnAR(unittest.TestCase):
         render = lambda tools: sim.renderer.render(raw, sim.K, R, t, 1.0, tools, 0.97)
         con = render([dict(tl)]); sin = render([dict(tl, novis=True)]); nada = render([])
         dif = lambda a, b: int(np.abs(a.astype(int) - b.astype(int)).sum())
-        self.assertGreater(dif(con, nada), 5000)                         # la pinza virtual se ve...
-        self.assertEqual(dif(sin, nada), 0)                              # ...con novis no queda ni pinza ni sombra
-        sh = render([dict(tl, novis=True, sombra=True)])                 # (render.pinza_sombra_ar: true conserva solo la sombra)
-        self.assertGreater(dif(sh, nada), 0); self.assertLess(dif(sh, nada), 0.3 * dif(con, nada))
+        # 1.3.56: pinza virtual ELIMINADA: ni con ni sin novis, ni con sombra, se dibuja nada de la herramienta
+        self.assertEqual(dif(con, nada), 0)
+        self.assertEqual(dif(sin, nada), 0)
+        sh = render([dict(tl, novis=True, sombra=True)])
+        self.assertEqual(dif(sh, nada), 0)
         self.assertEqual(sim.renderer.occ_last["ocultas"], 1)
 
     def test_configuracion_por_defecto_y_clave(self):
@@ -284,7 +285,8 @@ class SinPinzaVirtualEnAR(unittest.TestCase):
         from endotrainer.sim3d.app3d import Sim3D
         s2 = Sim3D(160, 90, "test", "cpu", verbose=False, procedure="hemicolectomia_izq", local_cfg={"render": {"pinza_virtual_ar": True}})
         try:
-            self.assertTrue(s2.pinza_virtual_ar)
+            self.assertFalse(s2.pinza_virtual_ar)                         # 1.3.56: se lee pero se ignora
+            self.assertTrue(s2.pinza_virtual_cfg.get("pinza_virtual_ar"))
         finally:
             s2.renderer.release()
 
@@ -315,14 +317,14 @@ class SinPinzaVirtualEnAR(unittest.TestCase):
         sim.pinza_virtual = True
         try:
             tools = self._frame_con_pinza(sim, False)
-            self.assertTrue(tools and not any(x.get("novis") for x in tools))       # laparoscopio virtual con render.pinza_virtual: true
+            self.assertTrue(tools and all(x.get("novis") for x in tools))           # 1.3.56: ni con pinza_virtual True
             self.assertFalse(any(x.get("occ") for x in tools))                      # ...y sin oclusor de camara real
         finally:
             sim.pinza_virtual = False
         sim.pinza_virtual_ar = True
         try:
             tools = self._frame_con_pinza(sim, True)
-            self.assertFalse(any(x.get("novis") for x in tools))                    # render.pinza_virtual_ar: true = 1.3.47
+            self.assertTrue(tools and all(x.get("novis") for x in tools))           # 1.3.56: pinza_virtual_ar True ya no la dibuja
         finally:
             sim.pinza_virtual_ar = False
 
@@ -409,8 +411,8 @@ class VersionYDocs(unittest.TestCase):
 
     def test_version_y_claves_documentadas(self):
         import endotrainer
-        self.assertEqual(endotrainer.__version__, "1.3.55")
-        self.assertEqual(json.load(open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8"))["version"], "1.3.55")
+        self.assertEqual(endotrainer.__version__, "1.3.56")
+        self.assertEqual(json.load(open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8"))["version"], "1.3.56")
         for rel in ("README.md", "FEATURES.md", os.path.join("docs", "GUIA_PRIMER_USO.md")):
             self.assertIn("1.3.48", self._read(rel), rel)
         g = self._read(os.path.join("docs", "GUIA_PRIMER_USO.md"))

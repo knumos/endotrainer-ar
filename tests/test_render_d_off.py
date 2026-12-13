@@ -31,8 +31,9 @@ FS_MESH_SOMBRA_1329 = "634b93b650f01da9e6afb24ad46e13876437c80d200b46b20343bd71c
 # propia (la global girada 90 grados alrededor del centro del campo), asi que la escena se ve girada (f9310e05 -> 46ae805d).
 # Con la optica global de 1.3.44 la imagen da exactamente el hash anterior: el cambio se debe solo a la optica.
 GOLDEN_GL = ("llvmpipe (LLVM 19.1.7, 256 bits)", "Mesa 25.0.7")
-GOLDEN_1329 = {"pelvis": "46ae805da0e26ee65e425c941620228ba031868f3913f1732517aeca4f27e474",
-               "colecistectomia": "498117080c5fc62081a163f112cf5c6dbbba9f2f02aa67e00d4653fc85fdd60d"}
+# 1.3.56: goldens regenerados SIN pinza virtual (eliminada); antes pelvis 46ae805d..., colecistectomia 49811708...
+GOLDEN_1329 = {"pelvis": "2e397cfb07f36584b58f8636d5cf5142d5f80256c4fe91489592d2a9b9d633c7",
+               "colecistectomia": "d866930041e98e6454f040a33d2376870a15c249af5fdea46695f2d5a0cd24a6"}
 
 # anclas de inyeccion de FS_MESH (diseno D §2.3): si alguien edita FS_MESH, falla aqui y no en silencio
 ANCLAS = ["if (dot(n, V) < 0.0) n = -n;", "base = mix(base, vec3(0.42, 0.02, 0.03), clamp(vb, 0.0, 1.0));",

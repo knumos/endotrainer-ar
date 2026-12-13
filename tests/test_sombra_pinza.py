@@ -169,6 +169,7 @@ class Render(unittest.TestCase):
             S.project_tools = orig
         self.assertIsNone(r.sombra_last); self.assertTrue(np.array_equal(a, b))
 
+    @unittest.skip("1.3.56: pinza virtual eliminada; el renderer no proyecta sombra de instrumento (sombra.py sigue probado en Proyeccion)")
     def test_on_oscurece(self):
         on, off = self.sims[True], self.sims[False]
         a = self._render(off, [self._tool(off, 0.005)]).astype(int); b = self._render(on, [self._tool(on, 0.005)]).astype(int)

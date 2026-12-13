@@ -113,7 +113,7 @@ class RenderIdentico(unittest.TestCase):
             # el indice del tejido se rehace al cambiar la topologia (como en v1.3.29): solo se cuentan instrumentos
             r = sim.renderer
             self.assertLessEqual(len(made), 2 * sum(1 for _ in range(0)) + made.count("buffer") + made.count("vao"))
-            self.assertEqual(len(r._extra_ranges), 6)           # 2 instrumentos x (vastago + 2 mordazas)
+            self.assertEqual(len(r._extra_ranges), 0)           # 1.3.56: pinza virtual eliminada (antes 2 x 3 mallas)
             self.assertEqual(r.extra_grows, 0)
             r.release(); self.assertIsNone(r.vao_extra)
 

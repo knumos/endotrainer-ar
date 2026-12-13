@@ -847,6 +847,8 @@ class LapRenderer:
                     frame_bgr = cv2.resize(frame_bgr, (self.w, self.h))
                 self.cam_tex.write(np.ascontiguousarray(frame_bgr).tobytes())
                 self._cam_uploaded = True
+                from .oclusion import fondo_vref
+                self.occ_vref = fondo_vref(frame_bgr)   # 1.3.56: el oclusor solo deja ver pixeles oscuros/saturados (pinza)
         if self.sangrado is not None:          # F1: subir texturas ANTES de dibujar (si no, el driver espera a las pasadas
             with tm.cpu("cpu_sync_fisica"):    # del frame que ya las leen: en llvmpipe costaba ~3 ms de espera)
                 xs = t.positions()
@@ -861,10 +863,10 @@ class LapRenderer:
             with tm.cpu("cpu_mallas_instr"):
                 cache_ = self.rd_act.get("instr_cache", False)
                 extra_ = list(t.extra_meshes()) if hasattr(t, "extra_meshes") else []
-                tools_ = list(self._tool_meshes_fast(tools) if cache_ else self._tool_meshes(tools))
+                tools_ = []                    # 1.3.56: pinza virtual ELIMINADA (nunca se generan mallas de instrumento)
             with tm.pase("sombra_mapa"):
                 # 1.3.48: una pinza invisible (AR sin pinza virtual) tampoco proyecta sombra, salvo tool["sombra"] (3 mallas por herramienta)
-                sh_ = [m for i, m in enumerate(tools_) if i // 3 >= len(tools) or not tools[i // 3].get("novis") or tools[i // 3].get("sombra")]
+                sh_ = []                       # 1.3.56: sin mallas de instrumento no hay sombra de pinza virtual
                 self._pase_sombra(F_, sh_, extra_)
             pre = (x_, F_, tools_, extra_)
         near, far = 0.005, 2.0
@@ -876,10 +878,11 @@ class LapRenderer:
         if occ_on:                             # pinza REAL: oclusor (FBO propio) antes de la escena
             with tm.pase("oclusion"):
                 occ_on = self._occ_pass(tools, mvp, eye)
-        hidden = {i for i, tl in enumerate(tools) if tl.get("occ")} if occ_on else set()
-        hidden |= {i for i, tl in enumerate(tools) if tl.get("novis")}      # 1.3.48: AR sin pinza virtual (punta/mordaza invisibles; solo interaccion)
-        # 1.3.48: sombra proyectada y oclusion ambiental de una pinza invisible (AR sin pinza virtual): tampoco se calculan
-        tools_fx = [tl for tl in tools if not tl.get("novis") or tl.get("sombra")]
+        # 1.3.56: la pinza virtual se ELIMINO por completo (Oswaldo, 13 dic 2026): NINGUNA herramienta se dibuja como malla,
+        # ni proyecta sombra ni oclusion ambiental, sea cual sea la config (render.pinza_virtual/_ar se leen y se ignoran).
+        # Las puntas siguen llegando aqui solo para el oclusor de la pinza real (tl['occ']).
+        hidden = set(range(len(tools)))
+        tools_fx = []
         self.occ_last = {"oclusores": sum(1 for tl in tools if tl.get("occ")) if occ_on else 0, "ocultas": len(hidden)}
         self.fbo.use(); ctx.viewport = (0, 0, self.w, self.h)
         with tm.pase("bg"):
@@ -973,7 +976,7 @@ class LapRenderer:
         if pre is None:
             with tm.cpu("cpu_mallas_instr"):
                 extra = list(t.extra_meshes()) if hasattr(t, "extra_meshes") else []
-                tool_meshes = list(self._tool_meshes_fast(tools) if cache else self._tool_meshes(tools))
+                tool_meshes = []               # 1.3.56: pinza virtual eliminada
         else:                                  # F4: las mismas mallas que proyectaron la sombra
             tool_meshes, extra = pre[2], pre[3]
         # 1.3.34 (perf 1.1): una subida a los VBO reservados y dibujo por rangos del MISMO VAO, en el mismo orden GL
@@ -1032,6 +1035,9 @@ class LapRenderer:
             self.cam_tex.use(2); self.occ_a.use(3); self.occ_d.use(4); self.dep_tex.use(5)
             _u(pp, "cam", 2); _u(pp, "occ_a", 3); _u(pp, "occ_d", 4); _u(pp, "dep_sh", 5); _u(pp, "dim", float(dim))
             _u(pp, "banda", float(self.occ_cfg["banda_mm"]) / 1000.0)
+            _u(pp, "occ_vref", float(getattr(self, "occ_vref", 0.7)))           # 1.3.56: brillo del fondo real (hoja)
+            _u(pp, "occ_gate", 1.0 if self.occ_cfg.get("solo_pixeles_pinza", True) else 0.0)
+            _u(pp, "occ_depth", 1.0 if self.occ_cfg.get("profundidad", False) else 0.0)
         _u(pp, "col", 0); _u(pp, "dep", 1); _u(pp, "res", (float(self.w), float(self.h))); _u(pp, "k1", self.rc["fisheye_k"])
         _u(pp, "vig", self.rc["vignette"]); _u(pp, "focus", self.rc["dof_focus_m"]); _u(pp, "dof", self.rc["dof_strength"])
         _u(pp, "znear", near); _u(pp, "zfar", far); _u(pp, "circle", self.rc.get("circle", 1.12) * self.w / self.h)
