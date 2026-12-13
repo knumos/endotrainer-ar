@@ -1,0 +1,52 @@
+
+== TODAS las condiciones
+papel_ideal                          n= 72 4/4=100.0%  ids=4.00  err=0.432px (0.143mm)  dt=0.135mm  drot=0.018°
+placa_cortada_(resto0.6mm)           n= 72 4/4=100.0%  ids=4.00  err=0.433px (0.143mm)  dt=0.136mm  drot=0.019°
+placa_puentes_finos_0.4              n= 72 4/4=100.0%  ids=4.00  err=1.847px (0.362mm)  dt=0.257mm  drot=0.088°
+placa_puentes_cortables_SIN_cortar   n= 72 4/4=100.0%  ids=4.00  err=1.627px (0.325mm)  dt=0.238mm  drot=0.068°
+
+== ancho 640px (~1.8 px/mm)
+papel_ideal                          n= 18 4/4=100.0%  ids=4.00  err=0.623px (0.341mm)  dt=0.313mm  drot=0.046°
+placa_cortada_(resto0.6mm)           n= 18 4/4=100.0%  ids=4.00  err=0.626px (0.343mm)  dt=0.314mm  drot=0.050°
+placa_puentes_finos_0.4              n= 18 4/4=100.0%  ids=4.00  err=0.646px (0.354mm)  dt=0.299mm  drot=0.050°
+placa_puentes_cortables_SIN_cortar   n= 18 4/4=100.0%  ids=4.00  err=0.646px (0.354mm)  dt=0.299mm  drot=0.050°
+
+== ancho 1280px (~3.7 px/mm)
+papel_ideal                          n= 18 4/4=100.0%  ids=4.00  err=0.488px (0.134mm)  dt=0.130mm  drot=0.012°
+placa_cortada_(resto0.6mm)           n= 18 4/4=100.0%  ids=4.00  err=0.488px (0.134mm)  dt=0.130mm  drot=0.012°
+placa_puentes_finos_0.4              n= 18 4/4=100.0%  ids=4.00  err=0.598px (0.164mm)  dt=0.122mm  drot=0.018°
+placa_puentes_cortables_SIN_cortar   n= 18 4/4=100.0%  ids=4.00  err=0.585px (0.160mm)  dt=0.126mm  drot=0.016°
+
+== ancho 1920px (~5.5 px/mm)
+papel_ideal                          n= 18 4/4=100.0%  ids=4.00  err=0.273px (0.050mm)  dt=0.049mm  drot=0.010°
+placa_cortada_(resto0.6mm)           n= 18 4/4=100.0%  ids=4.00  err=0.273px (0.050mm)  dt=0.049mm  drot=0.010°
+placa_puentes_finos_0.4              n= 18 4/4=100.0%  ids=4.00  err=1.961px (0.358mm)  dt=0.270mm  drot=0.202°
+placa_puentes_cortables_SIN_cortar   n= 18 4/4=100.0%  ids=4.00  err=1.387px (0.253mm)  dt=0.204mm  drot=0.132°
+
+== inclinacion 0°
+papel_ideal                          n= 24 4/4=100.0%  ids=4.00  err=0.452px (0.150mm)  dt=0.141mm  drot=0.018°
+placa_cortada_(resto0.6mm)           n= 24 4/4=100.0%  ids=4.00  err=0.453px (0.150mm)  dt=0.142mm  drot=0.020°
+placa_puentes_finos_0.4              n= 24 4/4=100.0%  ids=4.00  err=1.766px (0.352mm)  dt=0.249mm  drot=0.131°
+placa_puentes_cortables_SIN_cortar   n= 24 4/4=100.0%  ids=4.00  err=1.556px (0.314mm)  dt=0.222mm  drot=0.061°
+
+== inclinacion 30°
+papel_ideal                          n= 24 4/4=100.0%  ids=4.00  err=0.435px (0.145mm)  dt=0.140mm  drot=0.025°
+placa_cortada_(resto0.6mm)           n= 24 4/4=100.0%  ids=4.00  err=0.435px (0.145mm)  dt=0.139mm  drot=0.024°
+placa_puentes_finos_0.4              n= 24 4/4=100.0%  ids=4.00  err=1.966px (0.381mm)  dt=0.273mm  drot=0.068°
+placa_puentes_cortables_SIN_cortar   n= 24 4/4=100.0%  ids=4.00  err=1.640px (0.326mm)  dt=0.247mm  drot=0.084°
+
+== inclinacion 45°
+papel_ideal                          n= 24 4/4=100.0%  ids=4.00  err=0.409px (0.133mm)  dt=0.124mm  drot=0.012°
+placa_cortada_(resto0.6mm)           n= 24 4/4=100.0%  ids=4.00  err=0.410px (0.134mm)  dt=0.126mm  drot=0.013°
+placa_puentes_finos_0.4              n= 24 4/4=100.0%  ids=4.00  err=1.809px (0.352mm)  dt=0.248mm  drot=0.065°
+placa_puentes_cortables_SIN_cortar   n= 24 4/4=100.0%  ids=4.00  err=1.685px (0.333mm)  dt=0.245mm  drot=0.059°
+
+== SENSIBILIDAD: ancho real impreso del cuello/puente fino (puente SIN cortar)
+ancho 0.40 mm  fino      4/4=100.0%  ids=4.00  err=1.847px (0.362mm)  dt=0.257mm
+ancho 0.40 mm  cortable  4/4=100.0%  ids=4.00  err=1.627px (0.325mm)  dt=0.238mm
+ancho 0.45 mm  fino      4/4= 87.5%  ids=3.82  err=2.913px (0.542mm)  dt=0.303mm
+ancho 0.45 mm  cortable  4/4= 91.7%  ids=3.90  err=2.823px (0.525mm)  dt=0.309mm
+ancho 0.50 mm  fino      4/4= 87.5%  ids=3.82  err=2.913px (0.542mm)  dt=0.303mm
+ancho 0.50 mm  cortable  4/4= 91.7%  ids=3.90  err=2.823px (0.525mm)  dt=0.309mm
+ancho 0.60 mm  fino      4/4= 83.3%  ids=3.61  err=3.587px (0.697mm)  dt=0.379mm
+ancho 0.60 mm  cortable  4/4= 81.9%  ids=3.58  err=3.601px (0.696mm)  dt=0.377mm
