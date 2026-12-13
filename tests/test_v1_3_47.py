@@ -331,7 +331,7 @@ class Manuales(unittest.TestCase):
 
     def test_version_y_claves_documentadas(self):
         import endotrainer
-        self.assertEqual(endotrainer.__version__, "1.3.51")
+        self.assertEqual(endotrainer.__version__, "1.3.52")
         for rel in self.DOCS:
             t = self._read(rel)
             self.assertIn("1.3.47", t, rel)

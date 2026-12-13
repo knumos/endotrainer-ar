@@ -2,7 +2,7 @@
 
 Las teclas del menú de consola (1–6, A, B, C, E–N) siguen siendo atajos: pulsar una abre ese
 modo. Enter inicia el destacado; P abre «Mi progreso»; 0 o F2 edita el nombre; Esc sale.
-1.3.46: grupo «Calentamiento» arriba (drills R–V; 1.3.51: R–X, dificultad adaptativa) y «Mi progreso» con pestañas
+1.3.46: grupo «Calentamiento» arriba (drills R–V; 1.3.51: R–X; 1.3.52: R–Z, dificultad adaptativa) y «Mi progreso» con pestañas
 1 Procedimientos · 2 Habilidades · 3 Instructor (Tab cambia de pestaña).
 """
 from __future__ import annotations
@@ -379,7 +379,7 @@ def render_menu(state, groups, size=(1280, 720)):
         name = f"Alumno: {(state.get('name_buf') or '')}_"
     _put(img, name, 24, 38, 16, (0, 220, 255) if state.get("editing") else (200, 200, 200), fonts)
     has_drills = any(n == DRILL_GROUP for n, _, _ in groups)
-    _put(img, "Tecla = atajo" + ("  ·  R–X = calentamiento" if has_drills else "")
+    _put(img, "Tecla = atajo" + ("  ·  R–Z = calentamiento" if has_drills else "")
          + "  ·  Enter = iniciar destacado  ·  P = mi progreso  ·  0 = nombre  ·  Esc = salir",
          24, 58, 14, (160, 160, 160), fonts)
     hits.append((20, 34, 700, 58, "name", None))
@@ -395,7 +395,8 @@ def render_menu(state, groups, size=(1280, 720)):
             _put(img, _fit(name, w - 40, 16, fonts), x0, y, 16, (120, 220, 120), fonts, True)
             y += 18; dch = 46
             # 1.3.51: hasta 7 drills en UNA fila (tarjetas mas estrechas) para que el menu siga cabiendo en 720 px
-            dcols = len(row) if cols < len(row) <= 7 else cols
+            # 1.3.52: hasta 9 (nudo virtual Y y sutura continua Z)
+            dcols = len(row) if cols < len(row) <= 9 else cols
             dcw = cw if dcols == cols else (cols * cw + (cols - dcols) * gap) // dcols
             for i, c in enumerate(row):
                 x = x0 + (i % dcols) * (dcw + gap)

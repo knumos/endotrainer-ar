@@ -22,7 +22,10 @@ DT_CLAMP_S = 0.3
 PESOS_CERO = {"colisiones_pinzas": 0.0, "tension_excesiva_s": 0.0, "fuera_campo_s": 0.0, "economia_cm": 0.0}
 # ejercicios nuevos (1.3.51): penalizacion orientativa en puntos (APROXIMADO)
 PESOS_DEFECTO = {"drill_energia": {"colisiones_pinzas": 2.0, "tension_excesiva_s": 1.0, "fuera_campo_s": 0.5, "economia_cm": 0.0},
-                 "drill_esponja": {"colisiones_pinzas": 2.0, "tension_excesiva_s": 1.0, "fuera_campo_s": 0.5, "economia_cm": 0.0}}
+                 "drill_esponja": {"colisiones_pinzas": 2.0, "tension_excesiva_s": 1.0, "fuera_campo_s": 0.5, "economia_cm": 0.0},
+                 # 1.3.52 (Bloque B): sutura y nudo con hilo virtual (tension excesiva = estiramiento del hilo)
+                 "drill_nudo_virtual": {"colisiones_pinzas": 2.0, "tension_excesiva_s": 1.0, "fuera_campo_s": 0.5, "economia_cm": 0.0},
+                 "drill_sutura_continua": {"colisiones_pinzas": 2.0, "tension_excesiva_s": 1.0, "fuera_campo_s": 0.5, "economia_cm": 0.0}}
 
 
 def pesos_de(ejercicio, cfg=None):

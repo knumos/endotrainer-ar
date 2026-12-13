@@ -1253,6 +1253,7 @@ class Sim3D:
                 p = p + np.array([0, 0, m["lift"]])
             tools[hand] = {"pos": p, "jaw": jaws.get(hand), "cautery": bool(cautery.get(hand))}
         tools = self._instr_apply(tools, now)     # 1.3.51: rol de instrumento por mano + Freeze (sin cambiar la pinza fisica)
+        self._tool_axes_drill(tools)              # 1.3.52: eje trocar -> punta por pinza (aguja curva / hilo virtual)
         self._stage("pinzas_y_puntas_3d")
         step_tools = tools
         if self.tracker is not None and not scripted and any(h not in tools for h in getattr(self.tissue, "grab", {})):
@@ -1456,12 +1457,33 @@ class Sim3D:
         self._last_tools = out
         return out
 
+    def _tool_axes_drill(self, tools):
+        """1.3.52: los drills de sutura (usa_eje_pinza) orientan la aguja con el eje de cada pinza: el mismo que se usa
+        para dibujarla (_tool_geom: entrada en la imagen o, sin ella, el trocar)."""
+        d = getattr(getattr(self, "tissue", None), "drill", None)
+        if d is None or not getattr(d, "usa_eje_pinza", False):
+            return tools
+        rt = self.__dict__.get("_pose_rt") or (None, None)
+        for h_, t_ in tools.items():
+            if t_.get("pos") is not None and t_.get("axis") is None:
+                ax_, _ = self._tool_geom(h_, t_["pos"], rt[0], rt[1])
+                n_ = float(np.linalg.norm(ax_))
+                if n_ > 1e-9:
+                    t_["axis"] = np.asarray(ax_, float) / n_
+        return tools
+
     def _metricas_tick(self, t_sim, tools):
         m = self.__dict__.get("metricas")
         if m is None:
             return
         T = self.tissue
         tension = bool(getattr(T, "tension_excesiva", False))
+        d0 = getattr(T, "drill", None)
+        if d0 is not None and getattr(d0, "tension_a_metricas", False):     # 1.3.52: hilo virtual estirado de mas
+            tension = tension or bool(getattr(d0, "tension_excesiva", False))
+        if d0 is not None and getattr(d0, "usa_hide_ui", False) and self.__dict__.get("instr") is not None:
+            if d0.hide_ui != self.instr.hide_ui:                               # 1.3.52: Hide UI oculta micro-guia/flechas
+                d0.hide_ui = self.instr.hide_ui; d0.version += 1
         st = getattr(T, "last_stretch", None)
         if st is not None and len(st):
             try:
@@ -1848,6 +1870,8 @@ class Sim3D:
         if self.show_help and not self.debug:
             if getattr(T, "es_drill", False):
                 lines.append("Ratón (cursor on): mantener clic izq. = pinza CERRADA (soltar = abrir) · der. energía · rueda levantar · r repetir")
+                if hasattr(getattr(T, "drill", None), "handle_key"):
+                    lines.append("Sutura: N/R = Reset Needle (o botón) · l/L = pronar/supinar la aguja · H = ocultar guía")
             elif hasattr(T, "hud_lines"):
                 lines.append("Porta (izq.): mantener clic = clavar · soltar = sacar · t = pinza dcha. · k nudo 2-1-1 · K lazo")
             else:
@@ -2459,6 +2483,10 @@ def _demo_drill(sim, run_multi):
             run_multi({L: (idle + np.array([0.0, 0.02, 0.0]), OPEN, False), Rh: (pm, OPEN, False)}, 3)
             run_multi({L: (idle + np.array([0.0, 0.02, 0.0]), OPEN, False), Rh: (pm, CLOSED, False)}, 3)
             run_multi({L: (idle + np.array([0.0, 0.02, 0.0]), OPEN, False), Rh: (pm, OPEN, False)}, 2)
+    elif d.id in ("drill_nudo_virtual", "drill_sutura_continua"):   # 1.3.52: aguja curva + hilo virtual + nudo
+        from .drills_v1352 import demo
+        demo(d, run_multi)
+        return
     elif d.id == "drill_esponja":              # 1.3.51: IZQ sujeta la esponja (contratraccion) y DER pasa la aguja
         sp = d.sp; hold = P(sp.to_world(np.array([-0.45 * sp.w, 0.35 * sp.h])))
         run_multi({L: (hold, OPEN, False)}, 2); run_multi({L: (hold, CLOSED, False)}, 3)
@@ -2950,6 +2978,9 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
     m = sim.mouse
 
     def on_mouse(ev, x, y, flags, _):
+        d_ = getattr(sim.tissue, "drill", None)
+        if ev == cv2.EVENT_LBUTTONDOWN and d_ is not None and hasattr(d_, "click") and d_.click(x, y, sim.w, sim.h):
+            return                             # 1.3.52: boton Reset Needle del ejercicio de sutura/nudo
         if ev == cv2.EVENT_LBUTTONDOWN and getattr(sim, "instr", None) is not None and \
                 sim.instr.click(x, y, sim.w, sim.h, getattr(sim, "_last_tools", {})):
             return                             # 1.3.51: clic en la barra de instrumentos (no cierra la pinza del raton)
@@ -3135,6 +3166,14 @@ def _run_live_loop(sim, cam, clock, rec, worker, rd_csv, rd_fh, m, frame_record,
         elif act == "reset": ev_n = 0
 
 
+def _drill_key(sim, kc):
+    """1.3.52: teclas propias del drill activo (sutura/nudo: N/R Reset Needle, l/L pronar/supinar). -> accion o None."""
+    d = getattr(getattr(sim, "tissue", None), "drill", None)
+    if d is None or not hasattr(d, "handle_key"):
+        return None
+    return d.handle_key(kc)
+
+
 def _handle_key(sim, kc, clock, m, get_out, private_png):
     """Teclas del bucle en vivo (las mismas con OpenCV y con la ventana GLFW de 1.3.43). get_out() -> imagen BGR del
     frame mostrado (captura s). Devuelve 'quit', 'reset' (r aplicado: ev_n = 0) o None."""
@@ -3174,6 +3213,8 @@ def _handle_key(sim, kc, clock, m, get_out, private_png):
             p = os.path.join("screenshots", datetime.now().strftime("py3d_%Y%m%d_%H%M%S_%f.png")); private_png(p, img); print("Captura:", p)
     elif kc == ord('j'):
         _key_report(sim)
+    elif _drill_key(sim, kc):
+        pass                                   # 1.3.52: N/R Reset Needle · l/L pronar/supinar la aguja (drills de sutura)
     elif getattr(sim, "instr", None) is not None and sim.instr.handle_key(kc, getattr(sim, "_last_tools", {})):
         pass                                   # 1.3.51: i/I instrumento IZQ/DER · e Min/Max · f/F Freeze · H Hide UI
     return None

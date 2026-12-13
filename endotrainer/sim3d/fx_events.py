@@ -13,7 +13,8 @@ Tipos (kind):
     mono          monopolar/hook: chispas + humo
     bipolar       bipolar/LigaSure: arco azul
     bleed         chorro pulsatil de sangrado arterial
-    coag          coagulacion (destello blanco-amarillo)"""
+    coag          coagulacion (destello blanco-amarillo)
+    knot_ok       1.3.52: nudo/seminudo cerrado con buena tension (destello verde sobre el nudo)"""
 import math
 
 import numpy as np
@@ -32,6 +33,7 @@ STYLE = {
     "bipolar":    ((0.35, 0.55, 1.00, 0.95), 2.0, 4.0, 0.20),
     "bleed":      ((0.70, 0.02, 0.02, 0.95), 1.5, 7.0, 0.35),
     "coag":       ((1.00, 0.95, 0.75, 0.95), 2.0, 6.0, 0.20),
+    "knot_ok":    ((0.25, 1.00, 0.35, 1.00), 3.0, 11.0, 0.35),
 }
 ANGULO_OPTIMO_DEG = 20.0        # aguja vs normal: <= 20 deg = verde; mas = amarillo
 
@@ -94,6 +96,10 @@ class FxQueue:
 
     def needle(self, pos, now, angle_deg, hand=""):
         return self.push("needle_ok" if abs(float(angle_deg)) <= ANGULO_OPTIMO_DEG else "needle_bad", pos, now, hand)
+
+    def knot(self, pos, now, hand=""):
+        """1.3.52: destello verde sobre el nudo (siempre se emite: un nudo es un evento unico)."""
+        return self.push("knot_ok", pos, now, hand, force=True)
 
     def collision(self, pos, now, hand=""):
         return self.push("collision", pos, now, hand)

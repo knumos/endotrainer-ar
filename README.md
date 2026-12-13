@@ -4,7 +4,7 @@ Prototipo de realidad aumentada para entrenar cirugía laparoscópica y de míni
 
 An augmented-reality prototype for practicing laparoscopic and minimally invasive surgery in a box trainer, using real instruments and a USB camera.
 
-**Versión actual / Current version: 1.3.51.** Repositorio: [knumos/endotrainer-ar](https://github.com/knumos/endotrainer-ar).
+**Versión actual / Current version: 1.3.52.** Repositorio: [knumos/endotrainer-ar](https://github.com/knumos/endotrainer-ar).
 
 ---
 
@@ -112,7 +112,7 @@ La guía completa está en [docs/GUIA_PRIMER_USO.md](docs/GUIA_PRIMER_USO.md).
 #   .venv3d/bin/python main3d.py --proc pelvis
 ```
 
-Los drills de calentamiento se lanzan con `python main3d.py --proc drill_agarre` (también `drill_posicion`, `drill_transferencia`, `drill_clipaje`, `drill_corte`, `drill_energia`, `drill_esponja`), o en Windows con `run3d_windows.bat drill_agarre`.
+Los drills de calentamiento se lanzan con `python main3d.py --proc drill_agarre` (también `drill_posicion`, `drill_transferencia`, `drill_clipaje`, `drill_corte`, `drill_energia`, `drill_esponja`, `drill_nudo_virtual`, `drill_sutura_continua`), o en Windows con `run3d_windows.bat drill_agarre`.
 
 **Versión 2D (respaldo, sin el motor GPU):**
 
@@ -130,6 +130,14 @@ Esto es un **prototipo de entrenamiento**. **No es un dispositivo médico**, no 
 La anatomía y las métricas son aproximadas. No se recogen datos de pacientes: la cámara debe apuntar solo a la caja de práctica; las sesiones se guardan en local (métricas y, si se activa, video de la caja).
 
 La carpeta [`web/`](web/) es un **simulador web anterior, congelado**. Ya no se actualiza a la par del motor 3D de escritorio.
+
+### Novedades de la 1.3.52
+
+- **Sutura y nudo con hilo virtual (sin hilo físico):** aguja curva 3D (½ círculo, radio 12 mm) que se toma cerrando la mordaza sobre ella y sigue el eje de la pinza; si la otra pinza cierra sobre la aguja hay **transferencia mano a mano sin saltos**. Hilo deformable XPBD (azul con **cola amarilla**, ~15 % final) que choca consigo mismo y con las dos pinzas, de modo que se puede **enrollar alrededor del portaagujas**. **Reset Needle**: tecla `N` (o `R`) o el botón abajo a la izquierda.
+- **Paso de aguja guiado:** punto **amarillo** = objetivo activo, se vuelve **verde** al atravesarlo; anillo verde si la aguja entra casi perpendicular (≤ 20° con la normal) y amarillo si no. Cada punto extraído y tensado **aproxima los bordes** de la herida de forma visible.
+- **Nudo intracorpóreo:** se cuenta el enrollamiento del hilo alrededor de la otra pinza (1 vuelta = seminudo, 2 = nudo de cirujano); al tomar la cola amarilla y **tensar en escuadra** (direcciones opuestas) con tensión suficiente aparece un **destello verde** y el cierre queda bloqueado. Si falta tensión o la tracción no es opuesta: *«Aprieta más el nudo»* / *«Tensa en escuadra»*.
+- **Guías para pinza recta:** flechas verdes curvas de **pronación/supinación** alrededor del vástago cuando el plano de la aguja no es el óptimo (`l` = pronar, `L` = supinar la aguja en el portaagujas, porque la cámara no ve el giro de la pinza) y **micro-guía por paso** abajo a la izquierda (se oculta con `H`).
+- **Dos ejercicios nuevos:** **Nudo virtual** (drill Y, `drill_nudo_virtual`) y **Sutura continua** (drill Z, `drill_sutura_continua`: 4 puntos tipo *railroad* + nudo final), con métricas uniformes (economía, choques, tensión excesiva del hilo, salidas de campo).
 
 ### Novedades de la 1.3.51
 
@@ -173,7 +181,7 @@ La carpeta [`web/`](web/) es un **simulador web anterior, congelado**. Ya no se 
 
 ### Versionado
 
-La versión actual del código es **1.3.51** (`endotrainer.__version__`). El historial local tiene cientos de commits acumulados (el detalle de cada entrega está en el historial de git). La idea de este repositorio es mantener esa evolución ordenada, con etiquetas de versión al publicar.
+La versión actual del código es **1.3.52** (`endotrainer.__version__`). El historial local tiene cientos de commits acumulados (el detalle de cada entrega está en el historial de git). La idea de este repositorio es mantener esa evolución ordenada, con etiquetas de versión al publicar.
 
 ### Autor
 
@@ -289,7 +297,7 @@ The full walkthrough is in [docs/GUIA_PRIMER_USO.md](docs/GUIA_PRIMER_USO.md).
 #   .venv3d/bin/python main3d.py --proc pelvis
 ```
 
-Warm-up drills are started with `python main3d.py --proc drill_agarre` (also `drill_posicion`, `drill_transferencia`, `drill_clipaje`, `drill_corte`, `drill_energia`, `drill_esponja`), or on Windows with `run3d_windows.bat drill_agarre`.
+Warm-up drills are started with `python main3d.py --proc drill_agarre` (also `drill_posicion`, `drill_transferencia`, `drill_clipaje`, `drill_corte`, `drill_energia`, `drill_esponja`, `drill_nudo_virtual`, `drill_sutura_continua`), or on Windows with `run3d_windows.bat drill_agarre`.
 
 **2D fallback (no GPU engine):**
 
@@ -307,6 +315,14 @@ This is a **training prototype**. It is **not a medical device**, it is not inte
 Anatomy and scores are approximate. The project does not collect patient data: point the camera only at the practice box; sessions are stored locally (metrics and, if enabled, video of the box).
 
 The [`web/`](web/) folder is a **frozen earlier web simulator**. It is no longer kept in step with the desktop 3D engine.
+
+### What's new in 1.3.52
+
+- **Suturing and knot tying with a virtual thread (no physical suture):** a 3D curved needle (½ circle, 12 mm radius) is picked up by closing the jaws on it and follows the instrument axis; closing the other instrument on it gives a **jump-free hand-to-hand transfer**. Deformable XPBD thread (blue with a **yellow tail**, last ~15 %) with self-collision and collision with both instruments, so it can be **wrapped around the needle driver**. **Reset Needle**: key `N` (or `R`) or the button at the bottom left.
+- **Guided needle passes:** **yellow** dot = active target, turns **green** when passed; green ring when the needle enters nearly perpendicular (≤ 20° from the normal), yellow otherwise. Each stitch pulled through and tensioned **visibly approximates the wound edges**.
+- **Intracorporeal knot:** thread winding around the other instrument is counted (1 turn = half knot, 2 = surgeon's knot); grabbing the yellow tail and **pulling square** (opposite directions) with enough tension shows a **green flash** and locks the closure. Missing tension or non-opposite pull: *"Aprieta más el nudo"* / *"Tensa en escuadra"*.
+- **Straight-instrument guidance:** curved green **pronation/supination** arrows around the shaft when the needle plane is off (`l` = pronate, `L` = supinate the needle in the driver, since the camera cannot see instrument roll) and a **step micro-guide** at the bottom left (hidden with `H`).
+- **Two new exercises:** **Virtual knot** (drill Y, `drill_nudo_virtual`) and **Running suture** (drill Z, `drill_sutura_continua`: 4 railroad stitches + final knot), with uniform metrics (economy, collisions, excessive thread tension, out-of-view).
 
 ### What's new in 1.3.51
 
@@ -350,7 +366,7 @@ The [`web/`](web/) folder is a **frozen earlier web simulator**. It is no longer
 
 ### Versioning
 
-The current code version is **1.3.51** (`endotrainer.__version__`). Local history contains hundreds of commits; the detail of each release lives in git history. This repository is meant to keep that evolution organized, with version tags when it is published.
+The current code version is **1.3.52** (`endotrainer.__version__`). Local history contains hundreds of commits; the detail of each release lives in git history. This repository is meant to keep that evolution organized, with version tags when it is published.
 
 ### Author
 

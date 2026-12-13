@@ -40,10 +40,11 @@ class Configuracion(unittest.TestCase):
         from endotrainer.sim3d import niveles
         ids = ent.drill_ids()
         # 1.3.51: + drill_energia (W) y drill_esponja (X), al final del orden de desbloqueo
+        # 1.3.52: + drill_nudo_virtual (Y) y drill_sutura_continua (Z)
         self.assertEqual(ids, ["drill_posicion", "drill_agarre", "drill_transferencia", "drill_clipaje", "drill_corte",
-                               "drill_energia", "drill_esponja"])
+                               "drill_energia", "drill_esponja", "drill_nudo_virtual", "drill_sutura_continua"])
         keys = [ent.meta(d)["key"] for d in ids]
-        self.assertEqual(keys, ["R", "S", "T", "U", "V", "W", "X"])
+        self.assertEqual(keys, ["R", "S", "T", "U", "V", "W", "X", "Y", "Z"])
         usadas = set(niveles._g()["niveles"]["menu"].values()) | {"P", "0", "Q"}
         self.assertFalse(set(keys) & usadas)
         for d in ids:
@@ -308,9 +309,9 @@ class Menu(unittest.TestCase):
             self._hist(d)
             st, groups = menu.run({"sessions_dir": d}, alumno="OG", display=False)
             self.assertEqual(groups[0][0], menu.DRILL_GROUP)
-            self.assertEqual([c["key"] for c in groups[0][2]], ["R", "S", "T", "U", "V", "W", "X"])   # 1.3.51: + W, X
+            self.assertEqual([c["key"] for c in groups[0][2]], ["R", "S", "T", "U", "V", "W", "X", "Y", "Z"])   # 1.3.52: + Y, Z
             flat = [c for _, _, r in groups for c in r]
-            self.assertEqual(len(flat), 26)
+            self.assertEqual(len(flat), 28)
             byid = {c["id"]: c for c in groups[0][2]}
             self.assertEqual(byid["drill_posicion"]["stars"], 3); self.assertEqual(byid["drill_posicion"]["tier"], "residente")
             self.assertTrue(byid["drill_agarre"]["unlocked"]); self.assertFalse(byid["drill_transferencia"]["unlocked"])
@@ -321,7 +322,7 @@ class Menu(unittest.TestCase):
             self.assertEqual(res["procedure"], "colecistectomia")
             img, hits = menu.render_menu(st, groups, size=(1280, 720))
             cards_ = [h for h in hits if h[4] == "card"]
-            self.assertEqual(len(cards_), 26)
+            self.assertEqual(len(cards_), 28)
             self.assertTrue(all(h[3] <= 720 for h in cards_))
 
     def test_pestanas_mi_progreso(self):

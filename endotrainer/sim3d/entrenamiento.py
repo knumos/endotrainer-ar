@@ -49,7 +49,8 @@ COL = {"izquierda": (255, 230, 0), "derecha": (40, 220, 40), "neutro": (200, 200
 
 # ------------------------------------------------------------------------------------------------ configuración
 _DEFAULT = {
-    "orden": ["drill_posicion", "drill_agarre", "drill_transferencia", "drill_clipaje", "drill_corte", "drill_energia", "drill_esponja"],
+    "orden": ["drill_posicion", "drill_agarre", "drill_transferencia", "drill_clipaje", "drill_corte", "drill_energia", "drill_esponja",
+              "drill_nudo_virtual", "drill_sutura_continua"],
     "progresion": {"subir_sesiones": 2, "subir_estrellas": 2, "bajar_sesiones": 3, "bloqueo_obligatorio": True,
                    "instructor_desbloqueo": True, "libres": [], "desbloqueo_estrellas": 2},
     "puntuacion": {"estrellas_2": 60, "estrellas_3": 85, "max_incompleto": 40},
@@ -891,9 +892,11 @@ _CLASSES = {"drill_posicion": Posicion, "drill_agarre": Agarre, "drill_transfere
 
 
 def _classes():
-    """1.3.51: drills nuevos (drills_v1351: energia y esponja movil) registrados sin import circular."""
+    """1.3.51: drills nuevos (drills_v1351: energia y esponja movil) registrados sin import circular.
+    1.3.52: + drills_v1352 (nudo virtual y sutura continua con aguja curva e hilo virtual)."""
     from .drills_v1351 import CLASSES
-    return {**_CLASSES, **CLASSES}
+    from .drills_v1352 import CLASSES as CLASSES_1352
+    return {**_CLASSES, **CLASSES, **CLASSES_1352}
 
 
 def make_drill(drill_id, tier, field, z0):
@@ -1347,7 +1350,8 @@ def _tips(rep):
 
 # ------------------------------------------------------------------------------------------------ panel
 SKILLS = (("drill_posicion", "Precisión"), ("drill_agarre", "Agarre"), ("drill_transferencia", "Bimanual"),
-          ("drill_clipaje", "Clipaje"), ("drill_corte", "Corte"), ("drill_energia", "Energía"), ("drill_esponja", "Esponja"))
+          ("drill_clipaje", "Clipaje"), ("drill_corte", "Corte"), ("drill_energia", "Energía"), ("drill_esponja", "Esponja"),
+          ("drill_nudo_virtual", "Nudo"), ("drill_sutura_continua", "Sutura"))
 
 
 def skills_data(history, alumno, proc_history=None, limit=20, today=None):

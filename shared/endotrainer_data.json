@@ -1,5 +1,5 @@
 {
- "version": "1.3.51",
+ "version": "1.3.52",
  "_nota": "Fuente UNICA de contenido compartido (Python + Web). Coordenadas normalizadas: origen centro, 1.0 = media altura (360 px a 1280x720), y hacia abajo. Contenido clinico APROXIMADO, pendiente de revision.",
  "reference": {
   "width": 1280,
@@ -6458,7 +6458,9 @@
    "drill_clipaje",
    "drill_corte",
    "drill_energia",
-   "drill_esponja"
+   "drill_esponja",
+   "drill_nudo_virtual",
+   "drill_sutura_continua"
   ],
   "escena": {
    "structures": [],
@@ -6749,12 +6751,87 @@
       "t_corte_s": 90
      }
     }
-   }
+   },
+    "drill_nudo_virtual": {
+     "key": "Y",
+     "title": "Nudo virtual (anudado intracorpóreo)",
+     "habilidad": "Anudado intracorpóreo: lazo, cola y tracción en escuadra",
+     "_nota": "1.3.52 (Knot Tying, inspirado en Da Vinci Knot Tying + LAP Mentor Vaginal Cuff): hilo virtual XPBD (azul, cola amarilla) con la aguja curva en el portaagujas; envolver el hilo alrededor de la otra pinza (>= 1 vuelta = seminudo, >= 2 = nudo de cirujano), tomar la cola amarilla con esa pinza y traccionar en direcciones opuestas (>= angulo_escuadra_deg) por encima de tension_ok (cuerda/longitud en reposo) durante sostener_s. valor_req: nudo de cirujano = 2, seminudo = 1. Teclas: N/R Reset Needle, l/L pronar/supinar. APROXIMADO.",
+     "comun": {
+      "penal_error_s": 10,
+      "nodos": 72,
+      "hilo_mm": 75,
+      "radio_aguja_mm": 12,
+      "tension_ok": 0.8,
+      "angulo_escuadra_deg": 120,
+      "sostener_s": 0.15,
+      "ventana_lazo_s": 3.0,
+      "gap_mm": 4,
+      "mordida_mm": 3,
+      "z_tol_mm": 12
+     },
+     "tiers": {
+      "estudiante": {
+       "valor_req": 2,
+       "requiere_cirujano": false,
+       "t_corte_s": 240
+      },
+      "residente": {
+       "valor_req": 2,
+       "requiere_cirujano": true,
+       "t_corte_s": 200
+      },
+      "cirujano": {
+       "valor_req": 3,
+       "requiere_cirujano": true,
+       "t_corte_s": 180
+      }
+     }
+    },
+    "drill_sutura_continua": {
+     "key": "Z",
+     "title": "Sutura continua (railroad, cierre de enterotomía)",
+     "habilidad": "Sutura continua: paso de aguja, aproximación de bordes y nudo final",
+     "_nota": "1.3.52 (Railroad Track, inspirado en Da Vinci Railroad Track + LapSim Jejunojejunal Suturing): enterotomía de bordes paralelos (gap_mm) con 'puntos' guiados: entrar por el punto amarillo (anillo verde si el ángulo con la normal es <= 20°, amarillo si no), salir por el del borde opuesto, extraer la aguja y tensar (cuerda >= tension_ok) -> los bordes se aproximan (aprox); al final, nudo con valor_nudo (1 = seminudo, 2 = nudo de cirujano). Flechas verdes de pronación/supinación si el plano de la aguja se aparta > giro_umbral_deg del plano de ataque. APROXIMADO.",
+     "comun": {
+      "penal_error_s": 10,
+      "nodos": 80,
+      "hilo_mm": 80,
+      "radio_aguja_mm": 12,
+      "puntos": 4,
+      "gap_mm": 6,
+      "mordida_mm": 3,
+      "aprox": 0.75,
+      "tension_ok": 0.8,
+      "angulo_escuadra_deg": 120,
+      "sostener_s": 0.15,
+      "ventana_lazo_s": 3.0,
+      "giro_umbral_deg": 25,
+      "z_tol_mm": 12
+     },
+     "tiers": {
+      "estudiante": {
+       "radio_objetivo_mm": 4.0,
+       "valor_nudo": 1,
+       "t_corte_s": 420
+      },
+      "residente": {
+       "radio_objetivo_mm": 3.0,
+       "valor_nudo": 2,
+       "t_corte_s": 360
+      },
+      "cirujano": {
+       "radio_objetivo_mm": 2.5,
+       "valor_nudo": 2,
+       "t_corte_s": 300
+      }
+     }
+    }
   },
   "fuera": {
    "endoloop": "Fuera: necesita física de lazo/hilo y detectar que el lazo rodea la estructura; con solo cintas de color y mordaza ABIERTA/CERRADA no se puede medir (posible con sensores o modelo de cuerda).",
    "gancho_tension": "Fuera como drill: la disección con gancho bajo tensión ya existe con física real en apendicectomía, colecistectomía y pelvis (energía con espacio/pedal y tracción con la otra pinza).",
-   "nudo_intracorporeo": "Fuera como drill: el seguimiento no ve el hilo ni las vueltas alrededor de la pinza; el nudo se practica en Anastomosis (N0, teclas k/K, APROXIMADO)."
+   "nudo_intracorporeo": "Fuera como drill con hilo FÍSICO: el seguimiento no ve el hilo ni las vueltas alrededor de la pinza. 1.3.52: se practica con hilo VIRTUAL en drill_nudo_virtual (Y) y drill_sutura_continua (Z), y en Anastomosis (N0, teclas k/K, APROXIMADO)."
   }
  },
   "niveles": {
