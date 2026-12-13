@@ -11,7 +11,7 @@ REM          (o Git for Windows en sus carpetas habituales). Todo va en un bloqu
 REM          que cmd lee completo antes de ejecutarlo, asi git puede reemplazar
 REM          este mismo archivo durante la actualizacion sin romperlo.
 REM ======================================================================
-setlocal EnableExtensions
+setlocal EnableExtensions EnableDelayedExpansion
 (
 cd /d "%~dp0"
 chcp 65001 >nul 2>&1
@@ -19,8 +19,8 @@ set "GIT_TERMINAL_PROMPT=0"
 set "ARGS=%*"
 call :buscar_git
 call :actualizar
-call run3d_windows.bat %ARGS%
-exit /b %errorlevel%
+call run3d_windows.bat !ARGS!
+exit /b !errorlevel!
 )
 
 :buscar_git
