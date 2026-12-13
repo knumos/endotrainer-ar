@@ -26,8 +26,11 @@ def rows(*entries):
 
 class AlumnoCSV(unittest.TestCase):
     def test_columna_al_final(self):
-        self.assertEqual(scoring.COLUMNS[-1], "alumno")
-        self.assertEqual(scoring.COLUMNS[-2], "siguiente_recomendado")
+        # 1.3.51: tras alumno van las columnas de metricas uniformes (tambien al final, mismo mecanismo de upgrade)
+        from endotrainer.sim3d.metricas_uniformes import COLUMNAS
+        i = scoring.COLUMNS.index("alumno")
+        self.assertEqual(scoring.COLUMNS[i - 1], "siguiente_recomendado")
+        self.assertEqual(scoring.COLUMNS[i + 1:], COLUMNAS)
         self.assertIn("alumno", scoring.LEVEL_COLUMNS)
 
     def test_filter_history(self):
@@ -71,7 +74,8 @@ class AlumnoCSV(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "progreso.csv")
             # CSV "versión anterior" = COLUMNS sin alumno
-            old = scoring.COLUMNS[:-1]
+            ia = scoring.COLUMNS.index("alumno")
+            old = scoring.COLUMNS[:ia]
             with open(p, "w", encoding="utf-8-sig", newline="") as f:
                 w = csv.writer(f, delimiter=";"); w.writerow(old); w.writerow(["2026-11-01"] + [""] * (len(old) - 1))
             r = _apx(); r["alumno"] = "OG"
@@ -79,8 +83,8 @@ class AlumnoCSV(unittest.TestCase):
             with open(p, encoding="utf-8-sig", newline="") as f:
                 R = list(csv.reader(f, delimiter=";"))
             self.assertEqual(R[0], scoring.COLUMNS)
-            self.assertEqual(R[0][-1], "alumno")
-            self.assertEqual(R[1][-1], "")          # fila antigua, alumno vacío
+            self.assertEqual(R[0][ia], "alumno")
+            self.assertEqual(R[1][ia], "")          # fila antigua, alumno vacío
             self.assertEqual(dict(zip(R[0], R[2]))["alumno"], "OG")
             self.assertTrue(all(len(row) == len(scoring.COLUMNS) for row in R))
 

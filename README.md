@@ -4,7 +4,7 @@ Prototipo de realidad aumentada para entrenar cirugía laparoscópica y de míni
 
 An augmented-reality prototype for practicing laparoscopic and minimally invasive surgery in a box trainer, using real instruments and a USB camera.
 
-**Versión actual / Current version: 1.3.50.** Repositorio: [knumos/endotrainer-ar](https://github.com/knumos/endotrainer-ar).
+**Versión actual / Current version: 1.3.51.** Repositorio: [knumos/endotrainer-ar](https://github.com/knumos/endotrainer-ar).
 
 ---
 
@@ -112,7 +112,7 @@ La guía completa está en [docs/GUIA_PRIMER_USO.md](docs/GUIA_PRIMER_USO.md).
 #   .venv3d/bin/python main3d.py --proc pelvis
 ```
 
-Los drills de calentamiento se lanzan con `python main3d.py --proc drill_agarre` (también `drill_posicion`, `drill_transferencia`, `drill_clipaje`, `drill_corte`), o en Windows con `run3d_windows.bat drill_agarre`.
+Los drills de calentamiento se lanzan con `python main3d.py --proc drill_agarre` (también `drill_posicion`, `drill_transferencia`, `drill_clipaje`, `drill_corte`, `drill_energia`, `drill_esponja`), o en Windows con `run3d_windows.bat drill_agarre`.
 
 **Versión 2D (respaldo, sin el motor GPU):**
 
@@ -130,6 +130,15 @@ Esto es un **prototipo de entrenamiento**. **No es un dispositivo médico**, no 
 La anatomía y las métricas son aproximadas. No se recogen datos de pacientes: la cámara debe apuntar solo a la caja de práctica; las sesiones se guardan en local (métricas y, si se activa, video de la caja).
 
 La carpeta [`web/`](web/) es un **simulador web anterior, congelado**. Ya no se actualiza a la par del motor 3D de escritorio.
+
+### Novedades de la 1.3.51
+
+- **Disección con energía (drill W, `drill_energia`):** fascia que se vaporiza con monopolar/hook sobre un plano de vasos; la **bipolar tipo LigaSure** (mordaza cerrada + energía) sella de forma progresiva (`Max` ~1,0 s, `Min` ~1,5 s; tecla `e`), aplana el vaso y lo vira de rojo a blanco y a carbón si te pasas, con indicadores **Seal / Cut** en pantalla. Cortar entre dos sellos separados (6–8 mm según dificultad) da **corte limpio**; cortar un vaso sin sellar dispara un **sangrado arterial pulsátil** que se acumula y se controla al instante coagulando el muñón (queda registrado como complicación).
+- **Esponja móvil de sutura (drill X, `drill_esponja`):** la esponja es un cuerpo rígido con fricción *stick-slip*; si empujas la aguja sin sujetarla (contratracción con la otra pinza en el borde) se desliza y gira.
+- **Selector rápido de instrumento por mano** (sin cambiar la pinza física): barra abajo a la derecha o teclas `i` (izquierda) / `I` (derecha): Grasper, Maryland, Tijera, Bipolar, Monopolar/Hook, Engrapadora, Succión/Irrigación. **Freeze** de la mano asistente (`f`; `F` la otra) para mantener la tracción sin sostenerla, y **Hide UI** (`H`) para practicar sin paneles. El pedal (espacio) también activa la mano con rol de energía.
+- **Feedback visual en lugar de háptica:** mapa de tensión en el tejido (neutro → ámbar → rojo, `render.mapa_tension`) y efectos cortos: anillo cian al pinzar bien, halo rojo por choque de pinzas o tracción excesiva, chispas/humo (monopolar), arco azul (bipolar), chorro de sangrado y destello de coagulación.
+- **Métricas uniformes** en todos los ejercicios (economía de movimiento por mano, choques entre pinzas, tiempo con tensión excesiva, salidas de campo), añadidas **al final** de `progreso.csv` y `entrenamiento.csv`. Solo penalizan en los ejercicios nuevos: las puntuaciones anteriores no cambian.
+- Base para los Bloques B y C: `ToolCollider` (cápsula por pinza), cola `fx_events` y solver de hilo `curve_xpbd` (NumPy, probado).
 
 ### Novedades de la 1.3.50
 
@@ -164,7 +173,7 @@ La carpeta [`web/`](web/) es un **simulador web anterior, congelado**. Ya no se 
 
 ### Versionado
 
-La versión actual del código es **1.3.50** (`endotrainer.__version__`). El historial local tiene cientos de commits acumulados (el detalle de cada entrega está en el historial de git). La idea de este repositorio es mantener esa evolución ordenada, con etiquetas de versión al publicar.
+La versión actual del código es **1.3.51** (`endotrainer.__version__`). El historial local tiene cientos de commits acumulados (el detalle de cada entrega está en el historial de git). La idea de este repositorio es mantener esa evolución ordenada, con etiquetas de versión al publicar.
 
 ### Autor
 
@@ -280,7 +289,7 @@ The full walkthrough is in [docs/GUIA_PRIMER_USO.md](docs/GUIA_PRIMER_USO.md).
 #   .venv3d/bin/python main3d.py --proc pelvis
 ```
 
-Warm-up drills are started with `python main3d.py --proc drill_agarre` (also `drill_posicion`, `drill_transferencia`, `drill_clipaje`, `drill_corte`), or on Windows with `run3d_windows.bat drill_agarre`.
+Warm-up drills are started with `python main3d.py --proc drill_agarre` (also `drill_posicion`, `drill_transferencia`, `drill_clipaje`, `drill_corte`, `drill_energia`, `drill_esponja`), or on Windows with `run3d_windows.bat drill_agarre`.
 
 **2D fallback (no GPU engine):**
 
@@ -298,6 +307,15 @@ This is a **training prototype**. It is **not a medical device**, it is not inte
 Anatomy and scores are approximate. The project does not collect patient data: point the camera only at the practice box; sessions are stored locally (metrics and, if enabled, video of the box).
 
 The [`web/`](web/) folder is a **frozen earlier web simulator**. It is no longer kept in step with the desktop 3D engine.
+
+### What's new in 1.3.51
+
+- **Energy dissection (drill W, `drill_energia`):** fascia that vaporizes with monopolar/hook over a vessel plane; the **LigaSure-style bipolar** (closed jaws + energy) seals progressively (`Max` ~1.0 s, `Min` ~1.5 s; key `e`), flattens the vessel and turns it from red to white and to char if overdone, with on-screen **Seal / Cut** indicators. Cutting between two seals far enough apart (6–8 mm by level) gives a **clean cut**; cutting an unsealed vessel triggers **pulsatile arterial bleeding** that pools and is stopped instantly by coagulating the stump (logged as a complication).
+- **Mobile suture sponge (drill X, `drill_esponja`):** the sponge is a rigid body with stick-slip friction; pushing the needle without holding it (counter-traction with the other forceps on its edge) makes it slide and rotate.
+- **Quick instrument selector per hand** (same physical forceps): bar at the bottom right or keys `i` (left) / `I` (right): Grasper, Maryland, Scissors, Bipolar, Monopolar/Hook, Stapler, Suction/Irrigation. **Freeze** for the assistant hand (`f`; `F` the other one) keeps traction without holding it, and **Hide UI** (`H`) hides the panels. The pedal (space) also powers the hand with an energy role.
+- **Visual feedback instead of haptics:** tension map on the tissue (neutral → amber → red, `render.mapa_tension`) and short effects: cyan ring on a good grasp, red halo for forceps collisions or excessive traction, sparks/smoke (monopolar), blue arc (bipolar), bleeding jet and coagulation flash.
+- **Uniform metrics** in every exercise (motion economy per hand, forceps collisions, time under excessive tension, out-of-field events), appended **at the end** of `progreso.csv` and `entrenamiento.csv`. They only penalize the new exercises: earlier scores do not change.
+- Groundwork for Blocks B and C: `ToolCollider` (one capsule per forceps), the `fx_events` queue and the `curve_xpbd` thread solver (NumPy, tested).
 
 ### What's new in 1.3.50
 
@@ -332,7 +350,7 @@ The [`web/`](web/) folder is a **frozen earlier web simulator**. It is no longer
 
 ### Versioning
 
-The current code version is **1.3.50** (`endotrainer.__version__`). Local history contains hundreds of commits; the detail of each release lives in git history. This repository is meant to keep that evolution organized, with version tags when it is published.
+The current code version is **1.3.51** (`endotrainer.__version__`). Local history contains hundreds of commits; the detail of each release lives in git history. This repository is meant to keep that evolution organized, with version tags when it is published.
 
 ### Author
 

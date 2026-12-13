@@ -658,6 +658,27 @@ class LapRenderer:
             self.b_pos.write(x.tobytes()); self.b_nrm.write(self._normales(x, F).tobytes())
         with tm.cpu("cpu_sangre"):
             self.b_bld.write(t.bleed_weights(x, now).astype(np.float32).tobytes())
+        self._tension_vcol(t)
+
+    def _tension_vcol(self, t):
+        """1.3.51: mapa de tension (neutro -> ambar -> rojo) desde tissue.last_stretch (solver.stretch por tet) sobre
+        vcol. Solo sube b_col cuando cambia algo visible (y una vez para volver al color base). render.mapa_tension."""
+        if not getattr(self, "tension_on", True):
+            return
+        st = getattr(t, "last_stretch", None)
+        if st is None or getattr(t, "scene", None) is None:
+            return
+        tmap = self.__dict__.get("_tmap")
+        if tmap is None:
+            from .tension_map import TensionMap
+            tc = (getattr(t, "cfg", None) or {}).get("tear") or {}
+            if len(self.vcol) != len(t.scene.X) or len(st) != len(t.scene.T):
+                self.tension_on = False
+                return
+            tmap = self._tmap = TensionMap(self.vcol, t.scene.T, float(tc.get("warn_stretch", 1.6)), float(tc.get("stretch", 2.0)))
+        col = tmap.colors(st)
+        if col is not None:
+            self.b_col.write(np.ascontiguousarray(col, np.float32).tobytes())
 
     def _normales(self, x, F):
         """1.2 (fisica_perf.normales_kernel): normales del tejido en el kernel Taichi del solver si el tejido las

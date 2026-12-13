@@ -13,7 +13,10 @@ COLUMNS = ["fecha", "procedimiento", "duracion_s", "puntuacion", "seguridad", "p
            # jerarquia + alumno: al FINAL para que los progreso.csv antiguos se actualicen sin descolocar columnas.
            # No se inicializan en el resumen: pediculos_* y movilizacion_pct solo existen en los modos que los tienen.
            "nivel", "pediculos_ligados", "pediculos_total", "movilizacion_pct", "ganglios_pct", "ganglios_min_pct",
-           "cumple_umbral", "siguiente_recomendado", "alumno"]
+           "cumple_umbral", "siguiente_recomendado", "alumno",
+           # 1.3.51: metricas uniformes, tambien AL FINAL (peso 0 en los procedimientos: no cambian la puntuacion)
+           "economia_izq_cm", "economia_der_cm", "colisiones_pinzas", "tension_excesiva_eventos", "tension_excesiva_s",
+           "fuera_campo_eventos", "fuera_campo_s", "penalizacion_uniforme"]
 LEVEL_COLUMNS = COLUMNS[COLUMNS.index("nivel"):]
 
 
@@ -135,6 +138,9 @@ def summarize(rep, history=None):
     seg = max(0.0, 100.0 - pen); prog = float(np.clip(prog, 0, 100))
     s.update(seguridad=round(seg), progreso=round(prog), puntuacion=round(0.6 * seg + 0.4 * prog))
     s["alumno"] = clean_alumno(rep.get("alumno") or "")
+    if rep.get("metricas_uniformes"):          # 1.3.51: solo columnas (peso 0 en procedimientos legacy)
+        from .metricas_uniformes import fila
+        s.update(fila(rep))
     _levels(s, proc, cfg, d if "diseccion_3d" in rep else {}, history)
     if not tips:
         tips.append("Sin errores relevantes: repite buscando menor tiempo." if prog >= 80 else "Sesión segura: sigue avanzando en la tarea.")

@@ -33,7 +33,10 @@ OPEN, CLOSED = "ABIERTA", "CERRADA"
 CSV_NAME = "entrenamiento.csv"
 COLUMNS = ["fecha", "alumno", "drill", "dificultad", "completado", "tiempo_s", "errores", "puntuacion", "estrellas",
            "objetivos", "objetivos_total", "recorrido_izq_mm", "recorrido_der_mm", "recorrido_total_mm", "precision_mm",
-           "detalle_errores", "version"]
+           "detalle_errores", "version",
+           # 1.3.51: metricas uniformes AL FINAL (los entrenamiento.csv antiguos se actualizan sin descolocar columnas)
+           "economia_izq_cm", "economia_der_cm", "colisiones_pinzas", "tension_excesiva_eventos", "tension_excesiva_s",
+           "fuera_campo_eventos", "fuera_campo_s", "penalizacion_uniforme"]
 NOTA = ("Calentamiento APROXIMADO: puntuación orientativa estilo FLS (no validada); tiempo, errores y recorrido medidos "
         "con el seguimiento por cámara (cintas de color, sin sensores).")
 
@@ -46,7 +49,7 @@ COL = {"izquierda": (255, 230, 0), "derecha": (40, 220, 40), "neutro": (200, 200
 
 # ------------------------------------------------------------------------------------------------ configuración
 _DEFAULT = {
-    "orden": ["drill_posicion", "drill_agarre", "drill_transferencia", "drill_clipaje", "drill_corte"],
+    "orden": ["drill_posicion", "drill_agarre", "drill_transferencia", "drill_clipaje", "drill_corte", "drill_energia", "drill_esponja"],
     "progresion": {"subir_sesiones": 2, "subir_estrellas": 2, "bajar_sesiones": 3, "bloqueo_obligatorio": True,
                    "instructor_desbloqueo": True, "libres": [], "desbloqueo_estrellas": 2},
     "puntuacion": {"estrellas_2": 60, "estrellas_3": 85, "max_incompleto": 40},
@@ -108,6 +111,10 @@ def _clean_local(local):
         for k in ("bloqueo_obligatorio", "instructor_desbloqueo"):
             if k in pr:
                 d[k] = _truthy(pr[k])
+        if "sin_bloqueo" in pr:              # 1.3.51: drills abiertos sin la estrella del anterior
+            sb = pr["sin_bloqueo"]
+            sb = [sb] if isinstance(sb, str) else (sb if isinstance(sb, (list, tuple)) else [])
+            d["sin_bloqueo"] = [str(x).strip() for x in sb if str(x).strip().startswith("drill_")]
         if "libres" in pr:
             lv = pr["libres"]
             lv = [lv] if isinstance(lv, str) else (lv if isinstance(lv, (list, tuple)) else [])
@@ -883,10 +890,17 @@ _CLASSES = {"drill_posicion": Posicion, "drill_agarre": Agarre, "drill_transfere
             "drill_clipaje": Clipaje, "drill_corte": Corte}
 
 
+def _classes():
+    """1.3.51: drills nuevos (drills_v1351: energia y esponja movil) registrados sin import circular."""
+    from .drills_v1351 import CLASSES
+    return {**_CLASSES, **CLASSES}
+
+
 def make_drill(drill_id, tier, field, z0):
-    if drill_id not in _CLASSES:
+    cl = _classes()
+    if drill_id not in cl:
         raise ValueError(f"drill desconocido: {drill_id}")
-    return _CLASSES[drill_id](drill_id, tier, field, z0)
+    return cl[drill_id](drill_id, tier, field, z0)
 
 
 # ------------------------------------------------------------------------------------------------ CSV
@@ -977,20 +991,43 @@ def row_from_report(rep, alumno="", version="", fecha=None):
             "recorrido_izq_mm": float(rec.get("izquierda") or 0.0), "recorrido_der_mm": float(rec.get("derecha") or 0.0),
             "recorrido_total_mm": float(rec.get("total") or 0.0),
             "precision_mm": "" if rep.get("precision_mm") is None else float(rep["precision_mm"]),
-            "detalle_errores": det, "version": version}
+            "detalle_errores": det, "version": version, **_fila_uniforme(rep)}
+
+
+def _fila_uniforme(rep):
+    """1.3.51: columnas de metricas uniformes (vacias si el informe no las trae)."""
+    from .metricas_uniformes import fila
+    return fila(rep.get("metricas_uniformes") or {})
 
 
 def append_csv(row, path):
     """Añade una fila (cabecera la primera vez; ';', BOM UTF-8, coma decimal y guard anti-fórmula de scoring._fmt)."""
     from endotrainer.core.storage import private_dir, private_open
-    from .scoring import _fmt
+    from .scoring import _fmt, _header, _is_numeric_cell
     private_dir(os.path.dirname(path) or ".")
     new = not os.path.exists(path)
+    cols = COLUMNS
+    if not new:                       # 1.3.51: cabecera antigua = prefijo de COLUMNS -> se actualiza (filas viejas intactas)
+        old = _header(path)
+        if old and old != COLUMNS:
+            if COLUMNS[:len(old)] == old:
+                with open(path, encoding="utf-8-sig", newline="") as f:
+                    rows = list(csv.reader(f, delimiter=";"))[1:]
+                tmp = path + ".nuevo"
+                if os.path.exists(tmp):
+                    os.unlink(tmp)
+                with private_open(tmp, "w", newline="", encoding="utf-8-sig") as f:
+                    w = csv.writer(f, delimiter=";"); w.writerow(COLUMNS)
+                    for r in rows:
+                        w.writerow([c if _is_numeric_cell(c) else _fmt(c) for c in r + [""] * (len(COLUMNS) - len(r))])
+                os.replace(tmp, path)
+            else:
+                cols = old
     with private_open(path, "a", newline="", encoding="utf-8-sig" if new else "utf-8") as f:
         w = csv.writer(f, delimiter=";")
         if new:
             w.writerow(COLUMNS)
-        w.writerow([_fmt(row.get(c, "")) for c in COLUMNS])
+        w.writerow([_fmt(row.get(c, "")) for c in cols])
     return path
 
 
@@ -1057,6 +1094,8 @@ def unlocked(history, alumno, drill):
     dificultad). Es el criterio, no el bloqueo: ver gate()."""
     ids = drill_ids()
     if drill not in ids or ids.index(drill) == 0:
+        return True
+    if drill in (cfg()["progresion"].get("sin_bloqueo") or []):   # 1.3.51: ejercicios nuevos abiertos (energia, esponja)
         return True
     need = int(cfg()["progresion"]["desbloqueo_estrellas"])
     prev = ids[ids.index(drill) - 1]
@@ -1308,7 +1347,7 @@ def _tips(rep):
 
 # ------------------------------------------------------------------------------------------------ panel
 SKILLS = (("drill_posicion", "Precisión"), ("drill_agarre", "Agarre"), ("drill_transferencia", "Bimanual"),
-          ("drill_clipaje", "Clipaje"), ("drill_corte", "Corte"))
+          ("drill_clipaje", "Clipaje"), ("drill_corte", "Corte"), ("drill_energia", "Energía"), ("drill_esponja", "Esponja"))
 
 
 def skills_data(history, alumno, proc_history=None, limit=20, today=None):

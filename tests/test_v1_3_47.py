@@ -242,13 +242,13 @@ class MenuYInstructor(Base):
             names = [r["alumno"] for r in st["inst_rows"]]
             self.assertEqual(sorted(names), ["AB", "CD", "OG"])
             row0 = st["inst_rows"][0]
-            self.assertIn("abiertos", row0); self.assertEqual(row0["drills_total"], 5); self.assertFalse(row0["libre"])
+            self.assertIn("abiertos", row0); self.assertEqual(row0["drills_total"], len(IDS)); self.assertFalse(row0["libre"])
             sel = st["inst_rows"][st["inst_sel"]]["alumno"]
             menu.handle_key(ord("l"), st, groups)
             self.assertIn("LIBRE", st["msg"])
             menu.render_menu(st, groups)
             by = {r["alumno"]: r for r in st["inst_rows"]}
-            self.assertTrue(by[sel]["libre"]); self.assertEqual(by[sel]["abiertos"], 5)
+            self.assertTrue(by[sel]["libre"]); self.assertEqual(by[sel]["abiertos"], len(IDS))
             self.assertEqual(sum(r["libre"] for r in st["inst_rows"]), 1)
             _, hits = menu.render_menu(st, groups)
             hit = next(h for h in hits if h[4] == "libre" and h[5] == sel)                # clic en el botón revoca
@@ -331,7 +331,7 @@ class Manuales(unittest.TestCase):
 
     def test_version_y_claves_documentadas(self):
         import endotrainer
-        self.assertEqual(endotrainer.__version__, "1.3.50")
+        self.assertEqual(endotrainer.__version__, "1.3.51")
         for rel in self.DOCS:
             t = self._read(rel)
             self.assertIn("1.3.47", t, rel)

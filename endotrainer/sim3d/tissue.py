@@ -610,6 +610,8 @@ class Tissue3D:
         grab[sel] = h + 1; goff[sel] = x[sel] - center
         self.solver.grab.from_numpy(grab); self.solver.goff.from_numpy(goff.astype(np.float32))
         self.grab[hand] = {"idx": sel, "t0": now, "center": center, "anchor": p.copy(), "h": h}
+        if getattr(self, "fx", None) is not None:
+            self.fx.grasp_ok(center, now, hand)   # 1.3.51: anillo cian-azul de pinzado correcto
         name, dist = self.nearest_critical(center)
         if dist < self.cfg["tear"]["near_structure_m"]:
             self._event("agarre_sobre_critica", now, estructura=name, dist_mm=round(dist * 1000, 1))
@@ -623,6 +625,7 @@ class Tissue3D:
         sync_fisica(self)
         tc = self.cfg["tear"]
         st = self.solver.stretch.to_numpy(); st[~self.active] = 1.0
+        self.last_stretch = st                 # 1.3.51: mapa de tension (render) y metricas uniformes
         x = self.positions()
         for hand, g in list(self.grab.items()):
             c = x[g["idx"]].mean(0)
@@ -630,6 +633,9 @@ class Tissue3D:
             near = np.linalg.norm(cent - c, axis=1) < 4 * tc["radius"]
             m = float(st[near].max()) if near.any() else 1.0
             self.max_stretch = max(self.max_stretch, m)
+            fx = getattr(self, "fx", None)
+            if fx is not None and m > tc["warn_stretch"]:
+                fx.force(c, now, hand)          # 1.3.51: halo rojo de traccion excesiva
             if m > tc["warn_stretch"] and m <= tc["stretch"] and self.banner is None:
                 self._banner("TRACCIÓN EXCESIVA", now, 0.6)
             if m > tc["stretch"]:

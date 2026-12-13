@@ -750,6 +750,7 @@ class Sim3D:
         self.occ_stats = new_occ_stats()
         self.jaw_cal = None; self.jaw_cal_closed = {}; self.jaw_cal_msg = None; self._openings = {}
         self.jaw_cal_from_cfg = False; self._jaw_msg_until = 0.0; self.jaw_cal_result = None
+        self._init_v1351(local_cfg)
 
     def setup_tracking(self, markers, tracking_cfg=None, grasp_cfg=None):
         from endotrainer.tracking.color_marker import ColorMarkerTracker, tracker_kwargs
@@ -1251,6 +1252,7 @@ class Sim3D:
             if hand == m["hand"] and m["px"] is not None:
                 p = p + np.array([0, 0, m["lift"]])
             tools[hand] = {"pos": p, "jaw": jaws.get(hand), "cautery": bool(cautery.get(hand))}
+        tools = self._instr_apply(tools, now)     # 1.3.51: rol de instrumento por mano + Freeze (sin cambiar la pinza fisica)
         self._stage("pinzas_y_puntas_3d")
         step_tools = tools
         if self.tracker is not None and not scripted and any(h not in tools for h in getattr(self.tissue, "grab", {})):
@@ -1263,6 +1265,7 @@ class Sim3D:
             self._port_collide(tools, tdt, now)
         t_sim = now - self.t_start           # reloj de la sesion: el mismo para fisica (b['t0'], b['coag']) y render del sangrado
         self.tissue.step(dt, step_tools, t_sim)
+        self._metricas_tick(t_sim, tools)     # 1.3.51: metricas uniformes + fx (colision, tension) + indicadores Seal/Cut
         solape = self.c["fisica_perf"]["solape_gpu"] == "on"
         if not solape:
             self._adapt()
@@ -1320,6 +1323,7 @@ class Sim3D:
                     self.gl_panel(out)
                 if self.debug and self.tracker is not None:
                     self.debug_overlay(out, raw)
+                self.overlay_v1351(out, rgba=False)    # 1.3.51: fx_events + barra de instrumentos, encima (como en GLFW)
             finally:
                 self.vision_lock.release()
         else:                                  # Sec H2: job de vision atascado -> sin HUD este frame, nunca bloquear
@@ -1385,11 +1389,123 @@ class Sim3D:
                 comp = rgba.copy(); self.drill_draw(comp, rgba=True)
                 self._gl_drill_prev = (dk, comp); dirty = True
             rgba = self._gl_drill_prev[1]
+        vk = self.overlay_v1351_key()          # 1.3.51: fx_events + barra de instrumentos; se rehace solo si cambia
+        if vk is not None:
+            prev_v = self.__dict__.get("_gl_v1351_prev")
+            if dirty or prev_v is None or prev_v[0] != (vk, id(rgba)):
+                # mismas funciones de dibujo que la salida OpenCV (overlay_layer: lienzo negro + blanco -> RGBA
+                # premultiplicado) y composicion 'over' premultiplicada sobre la capa HUD/drill -> paridad de pixeles
+                top, any_ = overlay_layer(lambda img: self.overlay_v1351(img, rgba=False), self.w, self.h)
+                if any_:                       # solo en el rectangulo con contenido (barra + efectos): barato por frame
+                    x_, y_, w_, h_ = cv2.boundingRect(top[..., 3])
+                    comp = rgba.copy(); t_ = top[y_:y_ + h_, x_:x_ + w_].astype(np.float32)
+                    a_ = t_[..., 3:4] / 255.0
+                    comp[y_:y_ + h_, x_:x_ + w_] = np.clip(t_ + (1.0 - a_) * rgba[y_:y_ + h_, x_:x_ + w_].astype(np.float32) + 0.5,
+                                                           0, 255).astype(np.uint8)
+                else:
+                    comp = rgba
+                self._gl_v1351_prev = ((vk, id(rgba)), comp); dirty = True
+            rgba = self._gl_v1351_prev[1]
         self.renderer.blend_hud(rgba, dirty, self.gl_out.fbo)
         self.gl_frames = getattr(self, "gl_frames", 0) + 1
         self._stage("hud")
         self.frame_ms.append((time.perf_counter() - t0) * 1000)
         return GL_FRAME
+
+    # ------------------------------------------------------------------ 1.3.51 (Bloque A)
+    def _init_v1351(self, local_cfg):
+        """Selector rapido de instrumento (instrumentos.py), metricas uniformes, cola fx_events y mapa de tension.
+        Todo opcional y aditivo: los motores legacy ignoran 'role' y las metricas pesan 0 en sus puntuaciones."""
+        from .fx_events import FxQueue
+        from .instrumentos import InstrumentSelector
+        from .metricas_uniformes import MetricasUniformes
+        lc = local_cfg or {}
+        self.instr = InstrumentSelector(lc.get("instrumentos") if isinstance(lc.get("instrumentos"), dict) else None)
+        d = getattr(self.tissue, "drill", None)
+        for h_, r_ in (getattr(d, "roles_sugeridos", None) or {}).items():
+            self.instr.set_role(h_, r_)
+        self.instr.cambios = 0
+        mu = {**(self.c.get("metricas_uniformes") or {}), **(lc.get("metricas_uniformes") or {})}
+        self.metricas = MetricasUniformes(self.procedure, mu, self.c.get("field_m"))
+        self.fx = FxQueue()
+        try:
+            self.tissue.fx = self.fx               # Tissue3D: pinzado correcto / traccion excesiva -> fx
+        except AttributeError:
+            pass
+        _rn = lc.get("render") if isinstance(lc.get("render"), dict) else {}
+        self.renderer.tension_on = bool(_rn.get("mapa_tension", True))   # render.mapa_tension (true por defecto)
+        self._last_tools = {}
+
+    def fx_queue(self):
+        """Cola activa: la del drill nuevo si la tiene (sus efectos), si no la de la sesion."""
+        d = getattr(self.tissue, "drill", None)
+        q = getattr(d, "fxq", None)
+        return q if q is not None else self.__dict__.get("fx")
+
+    def _instr_apply(self, tools, now):
+        ins = self.__dict__.get("instr")
+        if ins is None:
+            return tools
+        out = ins.apply(tools, now)
+        if now < float(getattr(self, "pedal_until", -1.0)):
+            # pedal (espacio) -> tambien la mano con rol de ENERGIA (bipolar/monopolar) del selector; solo se AÑADE
+            # energia (la mano del raton sigue como antes): con los roles por defecto nada cambia respecto a 1.3.50
+            for t_ in out.values():
+                if t_.get("energia") and not t_.get("frozen"):
+                    t_["cautery"] = True
+        self._last_tools = out
+        return out
+
+    def _metricas_tick(self, t_sim, tools):
+        m = self.__dict__.get("metricas")
+        if m is None:
+            return
+        T = self.tissue
+        tension = bool(getattr(T, "tension_excesiva", False))
+        st = getattr(T, "last_stretch", None)
+        if st is not None and len(st):
+            try:
+                tension = tension or float(np.max(st)) > float(self.c["tear"]["warn_stretch"])
+            except (KeyError, TypeError, ValueError):
+                pass
+        fx = self.fx_queue()
+        for kind, arg in m.update(t_sim, tools, tension=tension):
+            if fx is not None and kind == "colision":
+                fx.collision(arg, t_sim)
+        d = getattr(T, "drill", None)
+        if d is not None and getattr(d, "usa_metricas_uniformes", False):
+            d.penal_uniforme = m.penalizacion()
+            if hasattr(d, "indicators") and self.__dict__.get("instr") is not None:
+                self.instr.set_indicators(d.indicators())
+        if fx is not None:
+            fx.pump(t_sim)
+
+    def overlay_v1351_key(self):
+        ins = self.__dict__.get("instr"); fx = self.fx_queue()
+        if ins is None and fx is None:
+            return None
+        t = float(getattr(self.tissue, "t", 0.0))
+        return (None if fx is None else fx.draw_key(t), None if ins is None else ins.bar_key(self.w, self.h), self.mirror)
+
+    def overlay_v1351(self, img, rgba=False):
+        """Efectos fx_events (anillos/halos/chispas sobre el tejido) + barra de instrumentos (abajo a la derecha)."""
+        try:
+            fx = self.fx_queue()
+            if fx is not None and self.__dict__.get("_pose_rt") is not None:
+                fx.draw(img, self.drill_project, float(getattr(self.tissue, "t", 0.0)), rgba=rgba)
+            ins = self.__dict__.get("instr")
+            if ins is not None:
+                ins.draw_bar(img, rgba=rgba)
+        except Exception as e:  # noqa  (la capa nunca debe tumbar la sesion)
+            if not self.__dict__.get("_v1351_err"):
+                print("[aviso] capa 1.3.51:", repr(e)); self._v1351_err = True
+
+    def instrumentos_report(self):
+        ins = self.__dict__.get("instr")
+        if ins is None:
+            return {}
+        return {"roles": dict(ins.roles), "modo_energia": dict(ins.modo), "cambios": int(ins.cambios),
+                "freeze_activo": sorted(ins.frozen), "ui_oculta": bool(ins.hide_ui)}
 
     def drill_project(self, P):
         """1.3.46: puntos del mundo (N,3) -> (pixeles de PANTALLA (N,2), pixeles por metro (N,)) con la misma camara
@@ -1748,6 +1864,11 @@ class Sim3D:
         self.hud.compact = not (self.show_help or dev or getattr(self, "jaw_cal", None) is not None
                                 or getattr(self, "jaw_cal_msg", None))
         self.hud.compact_keep = tuple(x for x in (self.c.get("aviso_hud"),) if x)
+        ins = self.__dict__.get("instr")
+        if ins is not None and ins.hide_ui and not self.debug and getattr(self, "jaw_cal", None) is None:
+            # 1.3.51 Hide UI (tecla H / boton): solo el cronometro; banner y alertas de seguridad se mantienen
+            self.hud.compact = True; self.hud.compact_head = f"{tiempo} · UI oculta (H)"
+            return [f"Tiempo {tiempo} · UI oculta (H = mostrar)"], T.banner, worst, None
         return lines, T.banner, worst, hint
 
     GL_PANEL_REFRESH_S = 1.0     # 1.3.45: el texto del panel g (medias de 120 frames) se recalcula 1 vez por segundo
@@ -1860,6 +1981,8 @@ class Sim3D:
                 **({"render_d": self.renderer.render_d_report()} if getattr(self.renderer, "rd_on", False) else {}),
                 **({"aviso_gpu": self.gl_aviso} if getattr(self, "gl_aviso", None) else {}),     # Optimus: GL fuera de la NVIDIA
                 **({"contexto": self.contexto_report()} if getattr(self, "contexto_on", False) else {}),   # 1.3.44
+                **({"metricas_uniformes": self.metricas.report(), "instrumentos": self.instrumentos_report()}
+                   if self.__dict__.get("metricas") is not None else {}),                                  # 1.3.51
                 "_nota": "Métricas de entrenamiento APROXIMADAS; no validadas clínicamente."}
 
     def contexto_report(self):
@@ -2325,6 +2448,27 @@ def _demo_drill(sim, run_multi):
         for k in range(n + 4):
             a = 2 * np.pi * k / n
             run_multi({Rh: (P(d.c + d.R * np.array([np.cos(a), np.sin(a)])), CLOSED, False)}, 1, tag="mitad" if k == n // 2 else None)
+    elif d.id == "drill_energia":              # 1.3.51: dos sellos bipolares por vaso y corte con tijera entre ellos
+        idle = P(d.xy(0.05, 0.05))
+        for i, v in enumerate(d.vessels):
+            pa = v.a + 0.40 * (v.b - v.a); pb = v.a + 0.60 * (v.b - v.a); pm = 0.5 * (pa + pb)
+            n_seal = int(60 * 1.0) + 2                # modo Max ~1,0 s; se suelta antes de la cuchilla (corte_tras_sello_s)
+            for q in (pa, pb):
+                run_multi({L: (q, CLOSED, True), Rh: (idle, OPEN, False)}, n_seal, tag="mitad" if i == 0 and q is pb else None)
+                run_multi({L: (q, OPEN, False), Rh: (idle, OPEN, False)}, 2)
+            run_multi({L: (idle + np.array([0.0, 0.02, 0.0]), OPEN, False), Rh: (pm, OPEN, False)}, 3)
+            run_multi({L: (idle + np.array([0.0, 0.02, 0.0]), OPEN, False), Rh: (pm, CLOSED, False)}, 3)
+            run_multi({L: (idle + np.array([0.0, 0.02, 0.0]), OPEN, False), Rh: (pm, OPEN, False)}, 2)
+    elif d.id == "drill_esponja":              # 1.3.51: IZQ sujeta la esponja (contratraccion) y DER pasa la aguja
+        sp = d.sp; hold = P(sp.to_world(np.array([-0.45 * sp.w, 0.35 * sp.h])))
+        run_multi({L: (hold, OPEN, False)}, 2); run_multi({L: (hold, CLOSED, False)}, 3)
+        for j, t in enumerate(d.targets):
+            q = P(sp.to_world(t))
+            run_multi({L: (hold, CLOSED, False), Rh: (q + np.array([0, 0, 0.03]), OPEN, False)}, 2)
+            run_multi({L: (hold, CLOSED, False), Rh: (q, CLOSED, False)}, int(60 * float(d.p.get("permanencia_s", 0.3))) + 4,
+                      tag="mitad" if j == len(d.targets) // 2 else None)
+            run_multi({L: (hold, CLOSED, False), Rh: (q + np.array([0, 0, 0.03]), CLOSED, False)}, 2)
+        run_multi({L: (hold, OPEN, False)}, 2)
     run_multi({L: (P(d.xy(0.05, 0.05)), OPEN, False)}, 3, tag="final")
 
 
@@ -2806,6 +2950,9 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
     m = sim.mouse
 
     def on_mouse(ev, x, y, flags, _):
+        if ev == cv2.EVENT_LBUTTONDOWN and getattr(sim, "instr", None) is not None and \
+                sim.instr.click(x, y, sim.w, sim.h, getattr(sim, "_last_tools", {})):
+            return                             # 1.3.51: clic en la barra de instrumentos (no cierra la pinza del raton)
         if not m.get("enabled", True):
             return
         if ev in (cv2.EVENT_LBUTTONDOWN, cv2.EVENT_RBUTTONDOWN, cv2.EVENT_MOUSEMOVE):
@@ -3027,6 +3174,8 @@ def _handle_key(sim, kc, clock, m, get_out, private_png):
             p = os.path.join("screenshots", datetime.now().strftime("py3d_%Y%m%d_%H%M%S_%f.png")); private_png(p, img); print("Captura:", p)
     elif kc == ord('j'):
         _key_report(sim)
+    elif getattr(sim, "instr", None) is not None and sim.instr.handle_key(kc, getattr(sim, "_last_tools", {})):
+        pass                                   # 1.3.51: i/I instrumento IZQ/DER · e Min/Max · f/F Freeze · H Hide UI
     return None
 
 
@@ -3299,6 +3448,8 @@ def _save_drill_report(sim, rep, out_dir):
     csv_p = _ent.csv_path(out_dir)
     try:
         drep = rep.get("entrenamiento_3d") or {}
+        if rep.get("metricas_uniformes"):                 # 1.3.51: columnas nuevas al final de entrenamiento.csv
+            drep = {**drep, "metricas_uniformes": rep["metricas_uniformes"]}
         summ = _ent.summarize(drep, _ent.read_csv(csv_p), getattr(sim, "alumno", "") or "", __version__)
         if getattr(sim, "drill_tier_forzada", False):
             summ["lineas"].append("Dificultad forzada (config/CLI): esta sesión no cuenta para subir o bajar")
