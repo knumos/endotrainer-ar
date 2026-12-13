@@ -40,6 +40,12 @@
 - Colon: anastomosis termino-terminal de colon. Nudo de cirujano en todas las anastomosis.
 
 
+## 1.3.55 (sobre 1.3.54) — Sin pinza virtual fantasma + apertura automática de la pinza
+Parche tras el informe de Oswaldo (13 dic 2026): «siguen apareciendo las pinzas virtuales» y la pinza derecha se leía siempre CERRADA.
+- **Sin pinza virtual fantasma**: con `render.pinza_virtual: false` (y `_ar`) y el seguimiento de cámara activo, **ninguna** pinza se dibuja, vea o no el tracker su mano en ese frame. Antes solo las manos vistas llevaban `novis`: una mano **congelada** (Freeze `f`/`F` o la barra) que el tracker perdía se dibujaba como pinza virtual (comprobado con `test_v1_3_55`). Solo el cursor del ratón (`u`) se dibuja. Las claves booleanas de `config.yaml` aceptan texto (`"false"`, `no`, `off`: `bool("false")` era `True`). El informe lleva `calibracion_pinzas.pinza_virtual_frames_dibujadas` (debe ser `{}`).
+- **`core/grasp.AperturaAuto`** (`tracking.apertura_auto`): si el umbral de ABIERTA calibrado nunca se alcanza (2 cintas separadas con apertura ≤ 0,85 × umbral durante ≥ 45 frames), `GraspMonitor` usa un umbral efectivo (0,9 × p80 de las aperturas con 2 cintas, ≥ 1,1 × umbral de cierre; solo baja el de apertura y se deshace solo). Caso real: derecha calibrada abierta a 0,56 (umbrales 0,196/0,365) pero a la distancia de trabajo 0,21-0,27 → CERRADA 100 s, 0 agarres. Aviso en consola + `calibracion_pinzas.apertura_auto` en el informe. `enabled: false` = 1.3.54.
+- Sin cambios: `dt = 1/60`, `ADAPT_MIN_FRAC`, `hold_frames`, clamp de 300 ms, sombra analítica 0,45, `solver.push`, `render.pinza_virtual: false` por defecto.
+
 ## 1.3.54 (sobre 1.3.53) — Shader realista (colecistectomía)
 Salto visual tipo LAP Mentor sin salir de Python/ModernGL, activo por defecto en `colecistectomia` (`render.shader_realista`).
 - **`sim3d/shader_realista.py`**: GLSL **inyectado** sobre `VS_MESH`/`FS_MESH`/`FS_POST` (las constantes de 1.3.29 no cambian; solo inserta líneas, así que las anclas de `sombra`, `render_d.detalle/sangrado/ao/sombra_mapa`, `oclusion` y el espejo de pantalla siguen únicas). `uniform mid` = material por dibujo (`MAT`: hígado/lecho 1, vesícula 2, grasa 3, conducto 4, arteria 5, vena 6, serosa 7, peritoneo 8, didáctico 10), `real_on` (tecla `w`, sin recompilar), `use_rest` + atributo `rp_r` (posición de reposo del tejido: el relieve no se desliza al deformar).

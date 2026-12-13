@@ -4,7 +4,7 @@ Prototipo de realidad aumentada para entrenar cirugía laparoscópica y de míni
 
 An augmented-reality prototype for practicing laparoscopic and minimally invasive surgery in a box trainer, using real instruments and a USB camera.
 
-**Versión actual / Current version: 1.3.54.** Repositorio: [knumos/endotrainer-ar](https://github.com/knumos/endotrainer-ar).
+**Versión actual / Current version: 1.3.55.** Repositorio: [knumos/endotrainer-ar](https://github.com/knumos/endotrainer-ar).
 
 ---
 
@@ -131,6 +131,11 @@ La anatomía y las métricas son aproximadas. No se recogen datos de pacientes: 
 
 La carpeta [`web/`](web/) es un **simulador web anterior, congelado**. Ya no se actualiza a la par del motor 3D de escritorio.
 
+### Novedades de la 1.3.55
+
+- **Sin pinza virtual «fantasma»:** con `render.pinza_virtual: false` no se dibuja ninguna pinza con la cámara activa, aunque el seguimiento pierda una mano (antes, una mano congelada con Freeze y perdida por el tracker se dibujaba como pinza virtual). Solo el cursor del ratón (`u`) se dibuja. Las claves de `config.yaml` con texto (`"false"`) ya no cuentan como verdaderas.
+- **Apertura automática de la pinza (`tracking.apertura_auto`):** si el umbral de ABIERTA de la calibración nunca se alcanza (p. ej. calibraste con la pinza muy abierta o cerca de la cámara y trabajas más lejos), se usa uno efectivo y se avisa; recalibra esa mano con la tecla `1` (izquierda) o `2` (derecha) a la distancia de trabajo.
+
 ### Novedades de la 1.3.54
 
 - **Shader realista de tejido húmedo (`render.shader_realista`, activo por defecto en la colecistectomía):** look tipo LAP Mentor sin salir de Python/ModernGL. Doble lóbulo especular (película serosa nítida + brillo ancho) con luz coaxial del laparoscopio, *subsurface scattering* aproximado (tejido traslúcido, no plástico), relieve procedural por material en coordenadas de reposo (no se desliza al deformar): **grasa** en glóbulos amarillo-dorados con surcos y capilares, **vesícula** verde oliva traslúcida con red de capilares, **hígado/lecho** rojo-marrón con microlobulillos, **conductos y arterias** con brillo tubular y realce de silueta, **duodeno** con serosa rosada y vasos subserosos. Oclusión por pliegues y por contacto entre estructuras, rebote rojizo de cavidad, viñeta óptica y *tone-mapping* fílmico ACES (los brillos ya no se queman en blanco).
@@ -195,7 +200,7 @@ La carpeta [`web/`](web/) es un **simulador web anterior, congelado**. Ya no se 
 
 ### Versionado
 
-La versión actual del código es **1.3.54** (`endotrainer.__version__`). El historial local tiene cientos de commits acumulados (el detalle de cada entrega está en el historial de git). La idea de este repositorio es mantener esa evolución ordenada, con etiquetas de versión al publicar.
+La versión actual del código es **1.3.55** (`endotrainer.__version__`). El historial local tiene cientos de commits acumulados (el detalle de cada entrega está en el historial de git). La idea de este repositorio es mantener esa evolución ordenada, con etiquetas de versión al publicar.
 
 ### Autor
 
@@ -330,6 +335,11 @@ Anatomy and scores are approximate. The project does not collect patient data: p
 
 The [`web/`](web/) folder is a **frozen earlier web simulator**. It is no longer kept in step with the desktop 3D engine.
 
+### What's new in 1.3.55
+
+- **No "ghost" virtual forceps:** with `render.pinza_virtual: false` no instrument is drawn while the camera tracking is active, even if the tracker loses a hand (before, a hand frozen with Freeze and then lost by the tracker was drawn as a virtual forceps). Only the mouse cursor (`u`) is drawn. Text values in `config.yaml` (`"false"`) no longer count as true.
+- **Automatic jaw-opening threshold (`tracking.apertura_auto`):** if the calibrated OPEN threshold is never reached (e.g. calibrated with the jaws very wide/near the camera, working farther away) an effective one is used and a warning is printed; recalibrate that hand with key `1` (left) or `2` (right) at working distance.
+
 ### What's new in 1.3.54
 
 - **Realistic wet-tissue shader (`render.shader_realista`, on by default in cholecystectomy):** LAP Mentor-like look without leaving Python/ModernGL. Two specular lobes (sharp serous film + broad sheen) under the coaxial laparoscope light, approximate subsurface scattering, per-material procedural relief in rest coordinates (does not slide when the mesh deforms): golden lobulated **fat** with grooves and capillaries, translucent olive **gallbladder** with a capillary network, red-brown **liver bed** with micro-lobules, **ducts and arteries** with tubular gloss and Fresnel rim, pink **duodenal serosa** with subserosal vessels. Crease and contact occlusion, reddish cavity bounce, optical vignette and ACES filmic tone mapping (wet highlights no longer clip to flat white).
@@ -394,7 +404,7 @@ The [`web/`](web/) folder is a **frozen earlier web simulator**. It is no longer
 
 ### Versioning
 
-The current code version is **1.3.54** (`endotrainer.__version__`). Local history contains hundreds of commits; the detail of each release lives in git history. This repository is meant to keep that evolution organized, with version tags when it is published.
+The current code version is **1.3.55** (`endotrainer.__version__`). Local history contains hundreds of commits; the detail of each release lives in git history. This repository is meant to keep that evolution organized, with version tags when it is published.
 
 ### Author
 

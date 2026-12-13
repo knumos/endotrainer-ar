@@ -8,6 +8,7 @@ from collections import deque
 
 from endotrainer import shared, __version__
 from . import backend
+from endotrainer.core.grasp import AperturaAuto
 from .ar import ArucoRegistrar, CollarTracker, VirtualScope, intrinsics, pixel_ray, display_to_source, sheet_object_points, hoja_giro_deg
 
 WINDOW = "Endotrainer 3D (GPU)"
@@ -598,6 +599,7 @@ GL_FRAME = _GLFrame()
 class Sim3D:
     # 1.3.48: valores por defecto de clase (instancias creadas con __new__ en pruebas/guiones no pasan por __init__)
     pose_ar = False; jcal = None; pinza_virtual_ar = False; pinza_virtual = False; pinza_sombra_ar = False; cal_path = None; cal_cfg = {}
+    pinza_virtual_frames = None; apertura_auto = None      # 1.3.55: contadores de pinza virtual dibujada / apertura automatica
 
     def __init__(self, w=1280, h=720, preset="auto", backend_name=None, local_cfg=None, calib=None, verbose=True, procedure="pelvis",
                  gl_ctx=None):
@@ -743,10 +745,14 @@ class Sim3D:
         self._cal_tip_px = {}            # punta (px de la camara) de la mano en calibracion (mira del cartel de toques)
         self.cal_pose_frames = 0
         _rn = (local_cfg or {}).get("render")                          # 1.3.48: render.pinza_virtual_ar (false = sin pinza virtual en AR)
-        self.pinza_virtual_ar = bool(_rn.get("pinza_virtual_ar", False)) if isinstance(_rn, dict) else False
+        self.pinza_virtual_ar = cfg_bool(_rn.get("pinza_virtual_ar"), False) if isinstance(_rn, dict) else False
         # 1.3.50: render.pinza_virtual (false = sin pinza virtual de manos reales TAMBIEN en el laparoscopio virtual, tecla v)
-        self.pinza_virtual = bool(_rn.get("pinza_virtual", False)) if isinstance(_rn, dict) else False
-        self.pinza_sombra_ar = bool(_rn.get("pinza_sombra_ar", False)) if isinstance(_rn, dict) else False   # sombra de la punta invisible
+        # 1.3.55: cfg_bool: "false"/"no"/"off"/"0" (texto) ya NO cuentan como true (bool("false") era True)
+        self.pinza_virtual = cfg_bool(_rn.get("pinza_virtual"), False) if isinstance(_rn, dict) else False
+        self.pinza_sombra_ar = cfg_bool(_rn.get("pinza_sombra_ar"), False) if isinstance(_rn, dict) else False   # sombra de la punta invisible
+        self.pinza_virtual_frames = {}          # 1.3.55: mano -> frames en que SE DIBUJO una pinza virtual (debe ser {} con pinza_virtual: false)
+        _aa = (local_cfg or {}).get("tracking"); _aa = _aa.get("apertura_auto") if isinstance(_aa, dict) else None
+        self.apertura_auto = AperturaAuto(_aa if isinstance(_aa, dict) else None)    # 1.3.55: umbral de apertura inalcanzable -> efectivo
         self.jcal = None; self.pose_ar = False; self.align_models = {}; self.cal_path = None
         self._real_hands = set(); self._occ_pos = {}
         self.occ_stats = new_occ_stats()
@@ -897,6 +903,28 @@ class Sim3D:
             return f" · eje: imagen (borde {edge_name(e, self.w, self.h)})"
         last = self.shaft.last.get(hand) or {}
         return " · eje: trocar fijo" + (f" ({last['reason']})" if last.get("reason") else "")
+
+    def _apertura_auto_tick(self, openings, tips):
+        """1.3.55: alimenta AperturaAuto con las aperturas de frames con DOS cintas (mordazas separadas) y deja en
+        GraspMonitor.open_eff el umbral de apertura efectivo de cada mano (vacio = el calibrado, como 1.3.54)."""
+        aa = self.apertura_auto
+        if aa is None or self.grasp is None or not aa.enabled:
+            return
+        tr = self.tracker; blobs = getattr(tr, "jaw_blobs", None) or {}; modes = getattr(tr, "jaw_mode", None) or {}
+        for k in tips:
+            lo, hi = self.grasp.thresholds(k)
+            o = openings.get(k)
+            if tips.get(k) is not None and o is not None and blobs.get(k) == 2 and modes.get(k) in (None, "dos"):
+                aa.add(k, float(o))
+            eff = aa.efectivo(k, lo, hi)
+            if eff is None:
+                self.grasp.open_eff.pop(k, None)
+            else:
+                if k not in getattr(aa, "avisado", set()):
+                    aa.avisado = getattr(aa, "avisado", set()) | {k}
+                    print(f"[aviso] pinza {k}: el umbral de ABIERTA calibrado ({hi:.2f}) no se alcanza nunca (2 cintas <= {aa.p90(k):.2f}); "
+                          f"uso {eff:.2f} automaticamente. Recalibra esa mano (tecla {'1' if k == 'izquierda' else '2'}) a la distancia de trabajo.")
+                self.grasp.open_eff[k] = eff
 
     def _jaw_stats(self, openings):
         """Solo informe (1.3.22): por mano, frames con 2 blobs (mordazas separadas) frente a 1, motivo del blob unico y
@@ -1120,6 +1148,7 @@ class Sim3D:
                 self.jaw_cal_feed(now, openings, vis, tips, R, tv)  # 1.3.48: captura automatica por mano (cuenta atras ~1,5 s)
             held = self.tracker.held_hands() if hasattr(self.tracker, "held_hands") else None
             stale = self.tracker.stale_hands() if hasattr(self.tracker, "stale_hands") else None
+            self._apertura_auto_tick(openings, tips)       # 1.3.55: umbral de apertura inalcanzable -> efectivo por mano
             self.grasp.update(openings, tips, [], None, now, held=held, stale=stale)
             self._jaw_stats(openings)
             self.tq.update(self.tracker, self.grasp, now, None if self.mode == "virtual" else getattr(self.reg, "n_seen", None))
@@ -1281,15 +1310,23 @@ class Sim3D:
         # hoja se dibujaba como siempre. 1.3.50: tampoco en el laparoscopio virtual (v) ni sin hoja: render.pinza_virtual (false)
         # manda fuera de AR y render.pinza_virtual_ar (false) en AR; true en cada una devuelve el comportamiento de 1.3.47/1.3.48.
         ocultar_virtual = (not self.pinza_virtual_ar) if ar_now else (not self.pinza_virtual)
+        # 1.3.55: con render.pinza_virtual(_ar) false NO se dibuja NINGUNA pinza con el seguimiento de camara activo, este o no su
+        # mano vista este frame: antes solo las manos de _real_hands llevaban novis, y una mano congelada (Freeze, f/F o la barra)
+        # que el tracker perdia se dibujaba como pinza virtual "fantasma". Solo el cursor del raton (tecla u, depuracion) se dibuja.
+        _mano_raton = m["hand"] if mouse_overlay_active(m) else None
+        _sin_vis_vivo = bool(ocultar_virtual and self.tracker is not None and not scripted)
         occ_en = bool(self.renderer.occ_cfg.get("enabled", True)); self.occ_stats["frames"] += 1; n_occ = 0
         for hand, tl in tools.items():
             pos = tl["pos"] + (np.array([0, 0, self.c["grasp"]["lift_m"]]) if hand in self.tissue.grab else 0)
             ax, L = self._tool_geom(hand, pos, R, tv)
             dt_ = {"pos": pos, "axis": ax, "len": L, "jaw": tl["jaw"], "cautery": tl["cautery"]}
-            if ocultar_virtual and hand in self._real_hands:
+            if ocultar_virtual and (hand in self._real_hands or (_sin_vis_vivo and hand != _mano_raton)):
                 dt_["novis"] = True
                 if self.pinza_sombra_ar:
                     dt_["sombra"] = True
+            else:
+                pvf_ = self.__dict__.setdefault("pinza_virtual_frames", {})
+                pvf_[hand] = pvf_.get(hand, 0) + 1                                               # 1.3.55: informe (debe quedar vacio)
             if occ_en and ar_now and hand in self._real_hands:   # pinza real seguida (1.3.48: solo en AR): oclusor (pose perdida = sin oclusor, como 1.3.35)
                 dt_["occ"] = True; dt_["occ_eje"] = self.axis_src.get(hand) == "imagen"; n_occ += 1
                 st_ = self.occ_stats
@@ -2454,6 +2491,8 @@ class Sim3D:
                    "marker_mm_por_mano": {k: round(float(v), 2) for k, v in (getattr(self, "marker_mm_mano", None) or {}).items()},
                    "k_fusion_por_mano": {k: round(float(v), 3) for k, v in (getattr(self, "k_fusion_mano", None) or {}).items()},
                    "pinza_virtual": bool(getattr(self, "pinza_virtual", False)),
+                   "pinza_virtual_frames_dibujadas": dict(getattr(self, "pinza_virtual_frames", None) or {}),
+                   "apertura_auto": (self.apertura_auto.report() if getattr(self, "apertura_auto", None) is not None else {}),
                    "pose_congelada": {"activada": bool(getattr(self, "pose_congelada_on", True)),
                                       "frames": getattr(self, "cal_pose_frames", 0),
                                       "congelados": getattr(getattr(self, "cal_pose", None), "freezes", 0),
@@ -2903,6 +2942,21 @@ def toggle_mouse(m):
     if not m["enabled"]:
         m["px"] = None; m["closed"] = False; m["cautery"] = False; m["lift"] = 0.0
     return m["enabled"]
+
+
+def cfg_bool(v, default=False):
+    """1.3.55: booleano de config.yaml tolerante: true/false, 1/0 y texto (si/no/on/off/true/false). None -> default.
+    bool("false") era True: una clave escrita entre comillas encendia la pinza virtual."""
+    if v is None:
+        return bool(default)
+    if isinstance(v, str):
+        t = v.strip().lower()
+        if t in ("false", "no", "off", "0", "n", "f", "", "none", "null"):
+            return False
+        if t in ("true", "yes", "si", "sí", "on", "1", "y", "t"):
+            return True
+        return bool(default)
+    return bool(v)
 
 
 def mouse_overlay_active(m):

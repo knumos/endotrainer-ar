@@ -78,6 +78,10 @@ tracking:
   # jaw_second_far_area_min: 0.4    # mas alla del limite fijo, la 2a cinta debe medir 0,4-2,5 x una cinta (si no, es ruido)
   # jaw_second_far_area_max: 2.5
   # jaw_second_ref_base: true       # el minimo de la 2a cinta (0,25) se mide contra UNA cinta (min(principal, ref)); false = 1.3.47
+  # 1.3.55: si el umbral de ABIERTA calibrado no se alcanza NUNCA (con 2 cintas separadas la apertura no pasa de 0,85 x ese umbral
+  # durante >= 45 frames), se usa uno efectivo automatico (0,9 x p80 de las aperturas vistas; solo baja ese umbral y se deshace solo).
+  # Pasa si calibraste con la pinza muy abierta/cerca de la camara y trabajas mas lejos. Recalibra esa mano igualmente (tecla 1 / 2).
+  # apertura_auto: {enabled: true, ventana: 150, min_muestras: 45, frac_inalcanzable: 0.85, frac_efectivo: 0.9}   # enabled: false = 1.3.54
   # 1.3.49: la PUNTA es el extremo distal de la funda (no su centroide, que quedaba ~9-10 mm atras con fundas de 11-19 mm):
   # eje = PCA del blob si es alargado y apunta como el vastago (si no, la direccion del vastago); percentil 95 sobre ese eje.
   # Con 2 cintas se usa la union de las dos (mismo punto abierta y cerrada). La apertura se sigue midiendo entre centroides.
@@ -137,6 +141,7 @@ render:                 # 1.3.48
   # pinza_sombra_ar: false  # true: con la pinza invisible se conserva solo su sombra sobre el tejido
   # 1.3.50: tampoco en el laparoscopio virtual (tecla v) ni sin hoja se dibuja la pinza virtual de las manos reales.
   pinza_virtual: false      # false (defecto) = sin pinza virtual en NINGUNA modalidad; true = se dibuja en el modo virtual (v), como 1.3.48
+                            # 1.3.55: tambien sin pinza 'fantasma' (mano congelada con Freeze que el seguimiento pierde); solo el cursor del raton (u) se dibuja
   mapa_tension: true        # 1.3.51: tejido neutro -> ambar -> rojo segun el estiramiento (feedback visual en lugar de haptica); false = como 1.3.50
   # 1.3.54: shader realista de tejido humedo (doble lobulo especular, SSS, relieve por material, AO de contacto, ACES).
   # auto (defecto) = activo en colecistectomia; true = en todos los procedimientos; false = aspecto clasico (identico a 1.3.53).
