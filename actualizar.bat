@@ -44,10 +44,10 @@ if not defined GIT (
   set "SEGUIR="
 )
 if defined SEGUIR (
-  "%GIT%" rev-parse --is-inside-work-tree >nul 2>&1
+  "!GIT!" rev-parse --is-inside-work-tree >nul 2>&1
   if errorlevel 1 (
     echo.
-    echo [ERROR] Esta carpeta no es un clon de git: "%CD%"
+    echo [ERROR] Esta carpeta no es un clon de git: "!CD!"
     echo   Se abrira la version que ya tienes sin actualizar.
     pause
     set "SEGUIR="
@@ -55,9 +55,9 @@ if defined SEGUIR (
 )
 if defined SEGUIR (
   set "ANTES="
-  for /f "usebackq delims=" %%H in (`"%GIT%" rev-parse --short HEAD 2^>nul`) do set "ANTES=%%H"
+  for /f "usebackq delims=" %%H in (`"!GIT!" rev-parse --short HEAD 2^>nul`) do set "ANTES=%%H"
   echo Buscando actualizaciones ^(git pull --ff-only^) ...
-  "%GIT%" pull --ff-only
+  "!GIT!" pull --ff-only
   if errorlevel 1 (
     echo.
     echo [ERROR] No se pudo actualizar sin mezclar cambios ^(fast-forward^).
@@ -66,16 +66,16 @@ if defined SEGUIR (
     echo    - tu copia tiene commits propios que no estan en GitHub;
     echo    - no hay internet o GitHub pidio iniciar sesion.
     echo   Archivos con cambios locales:
-    "%GIT%" status --short
+    "!GIT!" status --short
     echo   Para descartar los cambios locales de un archivo: git checkout -- ARCHIVO
     echo   Se abrira la version que ya tienes ^(sin actualizar^).
     pause
   ) else (
     set "DESPUES="
-    for /f "usebackq delims=" %%H in (`"%GIT%" rev-parse --short HEAD 2^>nul`) do set "DESPUES=%%H"
+    for /f "usebackq delims=" %%H in (`"!GIT!" rev-parse --short HEAD 2^>nul`) do set "DESPUES=%%H"
     if "!ANTES!"=="!DESPUES!" (echo Ya tenias la ultima version.) else (echo Actualizado: !ANTES! -^> !DESPUES!)
   )
-  "%GIT%" log -1 --date=short --format="Version local: %%h del %%cd"
+  "!GIT!" log -1 --date=short --format="Version local: %%h del %%cd"
 )
 call run3d_windows.bat !ARGS!
 exit /b !errorlevel!
