@@ -1,5 +1,5 @@
 {
- "version": "1.3.52",
+ "version": "1.3.53",
  "_nota": "Fuente UNICA de contenido compartido (Python + Web). Coordenadas normalizadas: origen centro, 1.0 = media altura (360 px a 1280x720), y hacia abajo. Contenido clinico APROXIMADO, pendiente de revision.",
  "reference": {
   "width": 1280,
@@ -6460,7 +6460,9 @@
    "drill_energia",
    "drill_esponja",
    "drill_nudo_virtual",
-   "drill_sutura_continua"
+   "drill_sutura_continua",
+   "drill_needle_targeting",
+   "drill_ring_tower"
   ],
   "escena": {
    "structures": [],
@@ -6756,7 +6758,7 @@
      "key": "Y",
      "title": "Nudo virtual (anudado intracorpóreo)",
      "habilidad": "Anudado intracorpóreo: lazo, cola y tracción en escuadra",
-     "_nota": "1.3.52 (Knot Tying, inspirado en Da Vinci Knot Tying + LAP Mentor Vaginal Cuff): hilo virtual XPBD (azul, cola amarilla) con la aguja curva en el portaagujas; envolver el hilo alrededor de la otra pinza (>= 1 vuelta = seminudo, >= 2 = nudo de cirujano), tomar la cola amarilla con esa pinza y traccionar en direcciones opuestas (>= angulo_escuadra_deg) por encima de tension_ok (cuerda/longitud en reposo) durante sostener_s. valor_req: nudo de cirujano = 2, seminudo = 1. Teclas: N/R Reset Needle, l/L pronar/supinar. APROXIMADO.",
+     "_nota": "1.3.52 (Knot Tying, inspirado en Da Vinci Knot Tying + LAP Mentor Vaginal Cuff): hilo virtual XPBD (azul, cola amarilla) con la aguja curva en el portaagujas; envolver el hilo alrededor de la otra pinza (>= 1 vuelta = seminudo, >= 2 = nudo de cirujano), tomar la cola amarilla con esa pinza y traccionar en direcciones opuestas (>= angulo_escuadra_deg) por encima de tension_ok (cuerda/longitud en reposo) durante sostener_s. valor_req: nudo de cirujano = 2, seminudo = 1. Teclas: N Reset Needle (1.3.53: R ya no, flecha arriba en GTK), l/L pronar/supinar. APROXIMADO.",
      "comun": {
       "penal_error_s": 10,
       "nodos": 72,
@@ -6824,6 +6826,79 @@
        "radio_objetivo_mm": 2.5,
        "valor_nudo": 2,
        "t_corte_s": 300
+      }
+     }
+    },
+    "drill_needle_targeting": {
+     "key": "D",
+     "title": "Needle Targeting (dianas 3D con aguja curva)",
+     "habilidad": "Control de la aguja curva: orientación, pronación/supinación y transferencia",
+     "_nota": "1.3.53 (inspirado en Da Vinci Needle Targeting): dianas/arcos 3D a distintas alturas y orientaciones; pasar la PUNTA de la aguja curva (CurvedNeedle) por el centro de cada diana: anillo verde (fx needle_ok) si el ángulo entre la punta y la normal de la diana es <= tol_angulo_deg, amarillo (needle_bad) si entra oblicua; golpear el borde (borde_mm) o soltar la aguja = error. transferencia: cada diana pide una mano (DER, IZQ, ...). Teclas: N Reset Needle (o botón), l/L pronar/supinar. APROXIMADO.",
+     "comun": {
+      "penal_error_s": 10,
+      "radio_aguja_mm": 12,
+      "borde_mm": 1.5,
+      "giro_umbral_deg": 25,
+      "z_tol_mm": 12
+     },
+     "tiers": {
+      "estudiante": {
+       "dianas": 4,
+       "radio_diana_mm": 6.0,
+       "tol_angulo_deg": 30,
+       "transferencia": false,
+       "t_corte_s": 240
+      },
+      "residente": {
+       "dianas": 5,
+       "radio_diana_mm": 5.0,
+       "tol_angulo_deg": 25,
+       "transferencia": true,
+       "t_corte_s": 210
+      },
+      "cirujano": {
+       "dianas": 6,
+       "radio_diana_mm": 4.0,
+       "tol_angulo_deg": 20,
+       "transferencia": true,
+       "t_corte_s": 180
+      }
+     }
+    },
+    "drill_ring_tower": {
+     "key": "O",
+     "title": "Ring Tower Transfer (anillos y varillas flexibles)",
+     "habilidad": "Extracción siguiendo la curva, transferencia bimanual y colocación precisa",
+     "_nota": "1.3.53 (inspirado en Da Vinci Ring Tower Transfer): varillas flexibles empotradas (CurveXPBD, w[0] = w[1] = 0) con forma en reposo curva (origen) o inclinada (destino); anillos rígidos de colores que se deslizan por la varilla. Sacar el anillo siguiendo la curvatura, pasarlo a la otra pinza (transferencia) y enhebrarlo en la torre destino del mismo color. Flexión = desplazamiento máximo / longitud: > flex_ambar varilla ámbar, > flex_rojo roja + halo rojo + exceso de fuerza (tensión excesiva en métricas uniformes). APROXIMADO.",
+     "comun": {
+      "penal_error_s": 10,
+      "alto_mm": 40,
+      "radio_anillo_mm": 5.0,
+      "agarre_mm": 4.0,
+      "desliz_mm": 14.0,
+      "z_tol_mm": 12
+     },
+     "tiers": {
+      "estudiante": {
+       "anillos": 2,
+       "flex_ambar": 0.12,
+       "flex_rojo": 0.25,
+       "transferencia": false,
+       "t_corte_s": 240
+      },
+      "residente": {
+       "anillos": 3,
+       "flex_ambar": 0.1,
+       "flex_rojo": 0.22,
+       "transferencia": true,
+       "t_corte_s": 240
+      },
+      "cirujano": {
+       "anillos": 3,
+       "flex_ambar": 0.08,
+       "flex_rojo": 0.18,
+       "transferencia": true,
+       "t_corte_s": 200
       }
      }
     }

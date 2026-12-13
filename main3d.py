@@ -14,7 +14,8 @@ ap.add_argument("--virtual", action="store_true", help="forzar laparoscopio virt
 ap.add_argument("--preset", default="auto")
 ap.add_argument("--proc", default=None, choices=["pelvis", "anastomosis", "anastomosis_colon", "vats", "tamis", "uniportal", "tamis_cierre", "ivor_abdominal", "ivor_toracica", "ivor_anastomosis", "hemicolectomia_der", "hemicolectomia_izq", "anastomosis_ileocolica", "gastrectomia_distal", "anastomosis_gastroyeyunal", "resection_anterior_baja", "anastomosis_colorrectal", "apendicectomia", "colecistectomia",
                                                "drill_posicion", "drill_agarre", "drill_transferencia", "drill_clipaje", "drill_corte",
-                                               "drill_energia", "drill_esponja", "drill_nudo_virtual", "drill_sutura_continua"],
+                                               "drill_energia", "drill_esponja", "drill_nudo_virtual", "drill_sutura_continua",
+                                               "drill_needle_targeting", "drill_ring_tower"],
                 help="pelvis = linfadenectomia pelvica + diseccion; anastomosis(_colon) = sutura manual termino-terminal; "
                      "vats = VATS izquierda (4L/7/10L); tamis = escision de espesor completo; uniportal = sleeve bronquial por puerto unico; "
                      "gastrectomia_distal = control vascular + D2 JGCA + movilizacion; "

@@ -16,7 +16,10 @@ COLUMNS = ["fecha", "procedimiento", "duracion_s", "puntuacion", "seguridad", "p
            "cumple_umbral", "siguiente_recomendado", "alumno",
            # 1.3.51: metricas uniformes, tambien AL FINAL (peso 0 en los procedimientos: no cambian la puntuacion)
            "economia_izq_cm", "economia_der_cm", "colisiones_pinzas", "tension_excesiva_eventos", "tension_excesiva_s",
-           "fuera_campo_eventos", "fuera_campo_s", "penalizacion_uniforme"]
+           "fuera_campo_eventos", "fuera_campo_s", "penalizacion_uniforme",
+           # 1.3.53: Bloque C (dianas, anillos, flexion excesiva, anatomia AR, grapados), tambien AL FINAL
+           "dianas_limpias", "anillos_colocados", "flexion_excesiva_eventos", "anatomia_aciertos", "anatomia_errores",
+           "grapados"]
 LEVEL_COLUMNS = COLUMNS[COLUMNS.index("nivel"):]
 
 

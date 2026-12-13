@@ -361,9 +361,9 @@ class GuiasTest(unittest.TestCase):
 class DrillsTest(unittest.TestCase):
     def test_registro_teclas_y_parametros(self):
         ids = ent.drill_ids()
-        self.assertEqual(ids[-2:], ["drill_nudo_virtual", "drill_sutura_continua"])
+        self.assertEqual(ids[ids.index("drill_nudo_virtual"):][:2], ["drill_nudo_virtual", "drill_sutura_continua"])
         self.assertEqual(ent.meta("drill_nudo_virtual")["key"], "Y"); self.assertEqual(ent.meta("drill_sutura_continua")["key"], "Z")
-        for d in ids[-2:]:
+        for d in ("drill_nudo_virtual", "drill_sutura_continua"):
             for t in ent.TIERS:
                 p = ent.params(d, t)
                 self.assertIn("t_corte_s", p); self.assertIn("penal_error_s", p)
@@ -426,7 +426,7 @@ class DrillsTest(unittest.TestCase):
         run = Runner(d); top = d.needle.p + d.needle.R @ np.array([0.0, d.needle.radius, 0.0])
         run({R: (top, "ABIERTA", False)}, 2); run({R: (top, "CERRADA", False)}, 2)
         run({R: (top + [0.02, -0.02, 0.02], "CERRADA", False)}, 10)
-        self.assertEqual(KEYS_SUTURA["reset_needle"], ("N", "R"))
+        self.assertEqual(KEYS_SUTURA["reset_needle"], ("N",))         # 1.3.53: sin R (flecha arriba en OpenCV/GTK)
         self.assertEqual(d.handle_key(ord("l")), "pronar"); self.assertEqual(d.handle_key(ord("L")), "supinar")
         self.assertEqual(d.rotaciones, 2)
         self.assertEqual(d.handle_key(ord("N")), "reset_needle")
@@ -438,7 +438,8 @@ class DrillsTest(unittest.TestCase):
         self.assertEqual(d.click((x0 + x1) // 2, (y0 + y1) // 2, 1280, 720), "reset_needle")
         self.assertIsNone(d.click(640, 360, 1280, 720)); self.assertEqual(d.resets, 2)
         d.hide_ui = True; self.assertIsNone(d.click((x0 + x1) // 2, (y0 + y1) // 2, 1280, 720))
-        self.assertEqual(d.handle_key(ord("R")), "reset_needle"); self.assertEqual(d.report()["sutura"]["reset_needle"], 3)
+        self.assertIsNone(d.handle_key(ord("R")))                                                 # 1.3.53: R ya no reinicia
+        self.assertEqual(d.handle_key(ord("N")), "reset_needle"); self.assertEqual(d.report()["sutura"]["reset_needle"], 3)
 
     def test_capa_dibuja_rgba(self):
         for did in ("drill_nudo_virtual", "drill_sutura_continua"):
@@ -482,7 +483,8 @@ class IntegracionTest(unittest.TestCase):
         self.assertTrue(np.allclose(tools[R]["axis"], exp / np.linalg.norm(exp)))
         sim2 = SimpleNamespace(tissue=SimpleNamespace(drill=d), instr=None, _last_tools={})
         self.assertIsNone(A._handle_key(sim2, ord("N"), None, {}, lambda: None, None)); self.assertEqual(d.resets, 1)
-        self.assertIsNone(A._handle_key(sim2, ord("R"), None, {}, lambda: None, None)); self.assertEqual(d.resets, 2)
+        self.assertIsNone(A._handle_key(sim2, ord("R"), None, {}, lambda: None, None)); self.assertEqual(d.resets, 1)   # 1.3.53
+        self.assertIsNone(A._handle_key(sim2, ord("N"), None, {}, lambda: None, None)); self.assertEqual(d.resets, 2)
         legacy = SimpleNamespace(tissue=SimpleNamespace(drill=ent.make_drill("drill_corte", "estudiante", FIELD, Z0)), instr=None)
         self.assertIsNone(A._drill_key(legacy, ord("N")))                                         # los demas drills no cambian
         src = open(os.path.join(ROOT, "endotrainer", "sim3d", "app3d.py"), encoding="utf-8").read()
@@ -508,9 +510,9 @@ class IntegracionTest(unittest.TestCase):
         from endotrainer.sim3d import menu
         g = menu.drill_group([], "OG")
         keys = [c["key"] for c in g[2]]
-        self.assertEqual(keys, list("RSTUVWXYZ"))
+        self.assertEqual(keys[:9], list("RSTUVWXYZ"))                # 1.3.53: + D y O al final (misma fila)
         src = open(os.path.join(ROOT, "endotrainer", "sim3d", "menu.py"), encoding="utf-8").read()
-        self.assertIn("R–Z = calentamiento", src); self.assertIn("<= 9", src)
+        self.assertIn("R–Z, D, O = calentamiento", src); self.assertIn("<= 11", src)
 
     def test_constantes_protegidas(self):
         from endotrainer.sim3d import app3d as A
@@ -526,8 +528,8 @@ class VersionYDocs(unittest.TestCase):
 
     def test_version_y_docs(self):
         import endotrainer
-        self.assertEqual(endotrainer.__version__, "1.3.52")
-        self.assertEqual(json.load(open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8"))["version"], "1.3.52")
+        self.assertEqual(endotrainer.__version__, "1.3.53")
+        self.assertEqual(json.load(open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8"))["version"], "1.3.53")
         for rel in ("README.md", "FEATURES.md"):
             self.assertIn("1.3.52", self._read(rel), rel)
         src = self._read("main3d.py"); bat = open(os.path.join(ROOT, "run3d_windows.bat"), "rb").read().decode("ascii")

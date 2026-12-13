@@ -36,7 +36,10 @@ COLUMNS = ["fecha", "alumno", "drill", "dificultad", "completado", "tiempo_s", "
            "detalle_errores", "version",
            # 1.3.51: metricas uniformes AL FINAL (los entrenamiento.csv antiguos se actualizan sin descolocar columnas)
            "economia_izq_cm", "economia_der_cm", "colisiones_pinzas", "tension_excesiva_eventos", "tension_excesiva_s",
-           "fuera_campo_eventos", "fuera_campo_s", "penalizacion_uniforme"]
+           "fuera_campo_eventos", "fuera_campo_s", "penalizacion_uniforme",
+           # 1.3.53: Bloque C (dianas, anillos, flexion excesiva, anatomia AR, grapados), tambien AL FINAL
+           "dianas_limpias", "anillos_colocados", "flexion_excesiva_eventos", "anatomia_aciertos", "anatomia_errores",
+           "grapados"]
 NOTA = ("Calentamiento APROXIMADO: puntuación orientativa estilo FLS (no validada); tiempo, errores y recorrido medidos "
         "con el seguimiento por cámara (cintas de color, sin sensores).")
 
@@ -50,7 +53,7 @@ COL = {"izquierda": (255, 230, 0), "derecha": (40, 220, 40), "neutro": (200, 200
 # ------------------------------------------------------------------------------------------------ configuración
 _DEFAULT = {
     "orden": ["drill_posicion", "drill_agarre", "drill_transferencia", "drill_clipaje", "drill_corte", "drill_energia", "drill_esponja",
-              "drill_nudo_virtual", "drill_sutura_continua"],
+              "drill_nudo_virtual", "drill_sutura_continua", "drill_needle_targeting", "drill_ring_tower"],
     "progresion": {"subir_sesiones": 2, "subir_estrellas": 2, "bajar_sesiones": 3, "bloqueo_obligatorio": True,
                    "instructor_desbloqueo": True, "libres": [], "desbloqueo_estrellas": 2},
     "puntuacion": {"estrellas_2": 60, "estrellas_3": 85, "max_incompleto": 40},
@@ -893,10 +896,12 @@ _CLASSES = {"drill_posicion": Posicion, "drill_agarre": Agarre, "drill_transfere
 
 def _classes():
     """1.3.51: drills nuevos (drills_v1351: energia y esponja movil) registrados sin import circular.
-    1.3.52: + drills_v1352 (nudo virtual y sutura continua con aguja curva e hilo virtual)."""
+    1.3.52: + drills_v1352 (nudo virtual y sutura continua con aguja curva e hilo virtual).
+    1.3.53: + drills_v1353 (Needle Targeting y Ring Tower Transfer)."""
     from .drills_v1351 import CLASSES
     from .drills_v1352 import CLASSES as CLASSES_1352
-    return {**_CLASSES, **CLASSES, **CLASSES_1352}
+    from .drills_v1353 import CLASSES as CLASSES_1353
+    return {**_CLASSES, **CLASSES, **CLASSES_1352, **CLASSES_1353}
 
 
 def make_drill(drill_id, tier, field, z0):
@@ -1351,7 +1356,8 @@ def _tips(rep):
 # ------------------------------------------------------------------------------------------------ panel
 SKILLS = (("drill_posicion", "Precisión"), ("drill_agarre", "Agarre"), ("drill_transferencia", "Bimanual"),
           ("drill_clipaje", "Clipaje"), ("drill_corte", "Corte"), ("drill_energia", "Energía"), ("drill_esponja", "Esponja"),
-          ("drill_nudo_virtual", "Nudo"), ("drill_sutura_continua", "Sutura"))
+          ("drill_nudo_virtual", "Nudo"), ("drill_sutura_continua", "Sutura"), ("drill_needle_targeting", "Dianas"),
+          ("drill_ring_tower", "Anillos"))
 
 
 def skills_data(history, alumno, proc_history=None, limit=20, today=None):

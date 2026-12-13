@@ -9,12 +9,17 @@
   * penalizacion = sum(peso_k * metrica_k). Pesos por ejercicio (sim3d_gpu.metricas_uniformes.pesos); los ejercicios
     legacy (todo lo anterior a 1.3.51) tienen peso 0 -> sus puntuaciones no cambian.
 dt de cada frame acotado a 300 ms (clamp), como los temporizadores de eventos.
-Las columnas nuevas se anaden AL FINAL de progreso.csv / entrenamiento.csv (COLUMNAS)."""
+Las columnas nuevas se anaden AL FINAL de progreso.csv / entrenamiento.csv (COLUMNAS).
+1.3.53 (Bloque C): + dianas_limpias, anillos_colocados, flexion_excesiva_eventos, anatomia_aciertos, anatomia_errores y
+grapados (tambien al final; las escribe Sim3D en extra; 0 si el ejercicio no las usa)."""
 import numpy as np
 
 HANDS = ("izquierda", "derecha")
 COLUMNAS = ["economia_izq_cm", "economia_der_cm", "colisiones_pinzas", "tension_excesiva_eventos", "tension_excesiva_s",
             "fuera_campo_eventos", "fuera_campo_s", "penalizacion_uniforme"]
+COLUMNAS_V1353 = ["dianas_limpias", "anillos_colocados", "flexion_excesiva_eventos", "anatomia_aciertos", "anatomia_errores",
+                  "grapados"]
+COLUMNAS = COLUMNAS + COLUMNAS_V1353      # 1.3.53: siempre AL FINAL
 MIN_PASO_M, MAX_PASO_M = 0.0005, 0.040
 R_TOOL_M = 0.0025
 REARME_M = 0.004
@@ -25,7 +30,10 @@ PESOS_DEFECTO = {"drill_energia": {"colisiones_pinzas": 2.0, "tension_excesiva_s
                  "drill_esponja": {"colisiones_pinzas": 2.0, "tension_excesiva_s": 1.0, "fuera_campo_s": 0.5, "economia_cm": 0.0},
                  # 1.3.52 (Bloque B): sutura y nudo con hilo virtual (tension excesiva = estiramiento del hilo)
                  "drill_nudo_virtual": {"colisiones_pinzas": 2.0, "tension_excesiva_s": 1.0, "fuera_campo_s": 0.5, "economia_cm": 0.0},
-                 "drill_sutura_continua": {"colisiones_pinzas": 2.0, "tension_excesiva_s": 1.0, "fuera_campo_s": 0.5, "economia_cm": 0.0}}
+                 "drill_sutura_continua": {"colisiones_pinzas": 2.0, "tension_excesiva_s": 1.0, "fuera_campo_s": 0.5, "economia_cm": 0.0},
+                 # 1.3.53 (Bloque C): dianas 3D (aguja curva) y torres de anillos (tension excesiva = varilla en ROJO)
+                 "drill_needle_targeting": {"colisiones_pinzas": 2.0, "tension_excesiva_s": 1.0, "fuera_campo_s": 0.5, "economia_cm": 0.0},
+                 "drill_ring_tower": {"colisiones_pinzas": 2.0, "tension_excesiva_s": 1.5, "fuera_campo_s": 0.5, "economia_cm": 0.0}}
 
 
 def pesos_de(ejercicio, cfg=None):
@@ -54,6 +62,7 @@ class MetricasUniformes:
         self.tension_eventos = 0; self.tension_s = 0.0; self._tension = False
         self.fuera_eventos = 0; self.fuera_s = 0.0; self._fuera = {}; self._vista = set()
         self._t = None
+        self.extra = {}                          # 1.3.53: contadores de ejercicio/modo (COLUMNAS_V1353)
 
     def umbral_entrada(self):
         return 2.0 * self.r_tool
@@ -124,6 +133,7 @@ class MetricasUniformes:
                 "colisiones_pinzas": int(self.colisiones), "tension_excesiva_eventos": int(self.tension_eventos),
                 "tension_excesiva_s": round(self.tension_s, 2), "fuera_campo_eventos": int(self.fuera_eventos),
                 "fuera_campo_s": round(self.fuera_s, 2), "penalizacion_uniforme": round(self.penalizacion(), 2),
+                **{c: int(self.extra.get(c, 0) or 0) for c in COLUMNAS_V1353},
                 "pesos": dict(self.pesos)}
 
 

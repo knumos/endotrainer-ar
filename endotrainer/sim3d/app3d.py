@@ -1436,6 +1436,78 @@ class Sim3D:
         _rn = lc.get("render") if isinstance(lc.get("render"), dict) else {}
         self.renderer.tension_on = bool(_rn.get("mapa_tension", True))   # render.mapa_tension (true por defecto)
         self._last_tools = {}
+        self._init_v1353(lc)
+
+    # ------------------------------------------------------------------ 1.3.53 (Bloque C)
+    def _init_v1353(self, lc):
+        """Engrapadora lineal/vascular (rol 'engrapadora' del selector rapido) y modo de identificacion anatomica AR
+        (tecla A). Aditivo: sin el rol engrapadora ni la tecla A nada cambia respecto a 1.3.52."""
+        from .engrapadora import Engrapadora
+        self.grapadora = Engrapadora(lc.get("engrapadora") if isinstance(lc.get("engrapadora"), dict) else None)
+        self.anat = None
+        self._anat_cfg = lc.get("anatomia_ar") if isinstance(lc.get("anatomia_ar"), dict) else None
+        self._anat_topo = None
+        self._pedal_now = False
+
+    def toggle_anatomia(self):
+        """Tecla A: activa/desactiva el modo de identificacion anatomica AR (preset segun el procedimiento)."""
+        from .anatomia_ar import AnatomiaAR, preset_para
+        if self.__dict__.get("anat") is not None and self.anat.activo:
+            self.anat.activo = False
+            return False
+        if self.__dict__.get("anat") is None:
+            T = self.tissue; d = getattr(T, "drill", None)
+            z0 = float(getattr(d, "z0", 0.0)) if d is not None else 0.0
+            sc = getattr(T, "scene", None)
+            self.anat = AnatomiaAR(preset_para(self.procedure), self.c.get("field_m") or (0.1, 0.07), z0,
+                                   getattr(sc, "structures", None) if d is None else None, cfg=self._anat_cfg)
+            self._anat_mesh()
+        self.anat.activo = True
+        return True
+
+    def _anat_mesh(self):
+        """Malla real del tejido (superficie de los tets activos) si el motor la tiene; si no, relieve sintetico."""
+        T = self.tissue
+        if getattr(T, "drill", None) is not None or not hasattr(T, "surface") or not hasattr(T, "positions"):
+            return False
+        topo = getattr(T, "topo", None)
+        if topo == self._anat_topo:
+            return True
+        try:
+            self.anat.set_mesh(T.positions(), T.surface()); self._anat_topo = topo
+            return True
+        except Exception as e:  # noqa  (sin malla valida: se queda el relieve sintetico)
+            print("[aviso] anatomia AR sin malla del tejido:", repr(e)); self._anat_topo = topo
+            return False
+
+    def _tick_v1353(self, t_sim, tools):
+        """Engrapadora (objetivos = vasos del drill de energia) + anatomia AR + columnas nuevas de metricas."""
+        from .engrapadora import aplicar_a_vasos, objetivos_de_drill
+        T = self.tissue; d = getattr(T, "drill", None)
+        g = self.__dict__.get("grapadora")
+        if g is not None:
+            fx = self.fx_queue()
+            pedal = bool(self.__dict__.get("_pedal_now")) or any(tl.get("cautery") for tl in tools.values()
+                                                                    if tl.get("role") == "engrapadora")
+            for kind, arg in g.update(t_sim, tools, objetivos_de_drill(d) if d is not None else (), pedal=pedal, fxq=fx):
+                if kind == "disparo" and d is not None and hasattr(getattr(d, "model", None), "vessels"):
+                    aplicar_a_vasos(d.model, arg, t_sim); d.version += 1
+        a = self.__dict__.get("anat")
+        if a is not None and a.activo:
+            V = None
+            if not a._sint and hasattr(T, "positions"):
+                self._anat_mesh(); V = T.positions()
+            a.update(t_sim, tools, V)
+        m = self.__dict__.get("metricas")
+        if m is not None:
+            ex = {}
+            if d is not None and hasattr(d, "metricas_extra"):
+                ex.update(d.metricas_extra())
+            if a is not None:
+                ex.update(anatomia_aciertos=a.aciertos, anatomia_errores=a.errores)
+            if g is not None:
+                ex.update(grapados=g.disparos)
+            m.extra.update(ex)
 
     def fx_queue(self):
         """Cola activa: la del drill nuevo si la tiene (sus efectos), si no la de la sesion."""
@@ -1448,6 +1520,7 @@ class Sim3D:
         if ins is None:
             return tools
         out = ins.apply(tools, now)
+        self._pedal_now = now < float(getattr(self, "pedal_until", -1.0))   # 1.3.53: pedal = disparo de la engrapadora
         if now < float(getattr(self, "pedal_until", -1.0)):
             # pedal (espacio) -> tambien la mano con rol de ENERGIA (bipolar/monopolar) del selector; solo se AÑADE
             # energia (la mano del raton sigue como antes): con los roles por defecto nada cambia respecto a 1.3.50
@@ -1494,6 +1567,9 @@ class Sim3D:
         for kind, arg in m.update(t_sim, tools, tension=tension):
             if fx is not None and kind == "colision":
                 fx.collision(arg, t_sim)
+        tick_ = getattr(self, "_tick_v1353", None)
+        if tick_ is not None:
+            tick_(t_sim, tools)        # 1.3.53: engrapadora + anatomia AR + columnas nuevas
         d = getattr(T, "drill", None)
         if d is not None and getattr(d, "usa_metricas_uniformes", False):
             d.penal_uniforme = m.penalizacion()
@@ -1507,14 +1583,27 @@ class Sim3D:
         if ins is None and fx is None:
             return None
         t = float(getattr(self.tissue, "t", 0.0))
-        return (None if fx is None else fx.draw_key(t), None if ins is None else ins.bar_key(self.w, self.h), self.mirror)
+        g = self.__dict__.get("grapadora"); a = self.__dict__.get("anat")
+        return (None if fx is None else fx.draw_key(t), None if ins is None else ins.bar_key(self.w, self.h), self.mirror,
+                None if g is None else g.draw_key(), None if a is None else a.draw_key(t))      # 1.3.53
 
     def overlay_v1351(self, img, rgba=False):
         """Efectos fx_events (anillos/halos/chispas sobre el tejido) + barra de instrumentos (abajo a la derecha)."""
         try:
             fx = self.fx_queue()
+            t_ = float(getattr(self.tissue, "t", 0.0))
+            a_ = self.__dict__.get("anat"); g_ = self.__dict__.get("grapadora")
+            if self.__dict__.get("_pose_rt") is not None:      # 1.3.53: parches anatomicos y grapas, bajo los efectos
+                if a_ is not None and a_.activo:
+                    a_.draw(img, self.drill_project, t_, rgba=rgba)
+                if g_ is not None:
+                    g_.draw(img, self.drill_project, rgba=rgba)
+            if a_ is not None and a_.activo:
+                a_.draw_hud(img, rgba=rgba)
+            if g_ is not None:
+                g_.draw_hud(img, rgba=rgba)
             if fx is not None and self.__dict__.get("_pose_rt") is not None:
-                fx.draw(img, self.drill_project, float(getattr(self.tissue, "t", 0.0)), rgba=rgba)
+                fx.draw(img, self.drill_project, t_, rgba=rgba)
             ins = self.__dict__.get("instr")
             if ins is not None:
                 ins.draw_bar(img, rgba=rgba)
@@ -1871,11 +1960,12 @@ class Sim3D:
             if getattr(T, "es_drill", False):
                 lines.append("Ratón (cursor on): mantener clic izq. = pinza CERRADA (soltar = abrir) · der. energía · rueda levantar · r repetir")
                 if hasattr(getattr(T, "drill", None), "handle_key"):
-                    lines.append("Sutura: N/R = Reset Needle (o botón) · l/L = pronar/supinar la aguja · H = ocultar guía")
+                    lines.append("Sutura: N = Reset Needle (o botón) · l/L = pronar/supinar la aguja · H = ocultar guía")
             elif hasattr(T, "hud_lines"):
                 lines.append("Porta (izq.): mantener clic = clavar · soltar = sacar · t = pinza dcha. · k nudo 2-1-1 · K lazo")
             else:
                 lines.append("Ratón (cursor on): izq. cerrar · der. energía · rueda tracción · espacio pedal")
+            lines.append("A anatomía AR (D preset) · engrapadora: rol en la barra (i/I), G cartucho 35/60 mm, M práctica/realista")
             lines += ["n/b paso · h ayuda · d diagnóstico · q salir y resumen",
                       "u cursor · v AR/virtual · [ ] óptica · , . horizonte · +/- avance",
                       "o opacidad · m espejo · r reiniciar · j informe · s captura",
@@ -2007,6 +2097,9 @@ class Sim3D:
                 **({"contexto": self.contexto_report()} if getattr(self, "contexto_on", False) else {}),   # 1.3.44
                 **({"metricas_uniformes": self.metricas.report(), "instrumentos": self.instrumentos_report()}
                    if self.__dict__.get("metricas") is not None else {}),                                  # 1.3.51
+                **({"engrapadora": self.grapadora.report()}
+                   if self.__dict__.get("grapadora") is not None and self.grapadora.disparos else {}),      # 1.3.53
+                **({"anatomia_ar": self.anat.report()} if self.__dict__.get("anat") is not None else {}),
                 "_nota": "Métricas de entrenamiento APROXIMADAS; no validadas clínicamente."}
 
     def contexto_report(self):
@@ -2486,6 +2579,10 @@ def _demo_drill(sim, run_multi):
     elif d.id in ("drill_nudo_virtual", "drill_sutura_continua"):   # 1.3.52: aguja curva + hilo virtual + nudo
         from .drills_v1352 import demo
         demo(d, run_multi)
+        return
+    elif d.id in ("drill_needle_targeting", "drill_ring_tower"):   # 1.3.53: dianas 3D y torres de anillos
+        from .drills_v1353 import demo as demo_1353
+        demo_1353(d, run_multi)
         return
     elif d.id == "drill_esponja":              # 1.3.51: IZQ sujeta la esponja (contratraccion) y DER pasa la aguja
         sp = d.sp; hold = P(sp.to_world(np.array([-0.45 * sp.w, 0.35 * sp.h])))
@@ -3160,14 +3257,45 @@ def _run_live_loop(sim, cam, clock, rec, worker, rd_csv, rd_fh, m, frame_record,
                         "render_ms": sim.render_ms[-1] if sim.render_ms else None,
                         "frame_ms": sim.frame_ms[-1] if sim.frame_ms else None,
                         **{k_: v_[-1] for k_, v_ in sim.loop_ms.items() if len(v_)}})
-        kc = k & 0xFF if k != -1 else -1
+        kc = _cv_keycode(k)                    # 1.3.53: flechas/navegacion ignoradas (flecha arriba = 'R' en GTK)
         act = _handle_key(sim, kc, clock, m, lambda: out, private_png)
         if act == "quit": break
         elif act == "reset": ev_n = 0
 
 
+def _cv_keycode(k):
+    """1.3.53: codigo de waitKeyEx -> tecla (& 0xFF) o -1. Las flechas y teclas de navegacion de GTK (0xFF50-0xFF58,
+    teclado numerico 0xFF95-0xFF9F) darian 'Q', 'R', 'S', 'T'... al quedarse con el byte bajo (flecha arriba = 82 = 'R'
+    disparaba Reset Needle en 1.3.52): se descartan. En Windows las flechas ya dan 0 en el byte bajo."""
+    if k is None or k == -1:
+        return -1
+    low16 = k & 0xFFFF
+    if 0xFF50 <= low16 <= 0xFF58 or 0xFF95 <= low16 <= 0xFF9F:
+        return -1
+    return k & 0xFF
+
+
+def _v1353_key(sim, kc):
+    """1.3.53: A = anatomia AR on/off, D = siguiente preset (con el modo activo), G = cartucho 35/60 mm,
+    M = modo practica/realista de la engrapadora. -> accion o None."""
+    if kc is None or kc < 0:
+        return None
+    if kc == ord('A') and hasattr(sim, "toggle_anatomia"):
+        return "anatomia_on" if sim.toggle_anatomia() else "anatomia_off"
+    a = getattr(sim, "anat", None)
+    if kc == ord('D') and a is not None and a.activo:
+        a.next_preset(); sim._anat_topo = None
+        if hasattr(sim, "_anat_mesh"):
+            sim._anat_mesh()
+        return "anatomia_preset"
+    g = getattr(sim, "grapadora", None)
+    if g is not None:
+        return g.handle_key(kc)
+    return None
+
+
 def _drill_key(sim, kc):
-    """1.3.52: teclas propias del drill activo (sutura/nudo: N/R Reset Needle, l/L pronar/supinar). -> accion o None."""
+    """1.3.52: teclas propias del drill activo (sutura/nudo y dianas: N Reset Needle, l/L pronar/supinar). -> accion o None."""
     d = getattr(getattr(sim, "tissue", None), "drill", None)
     if d is None or not hasattr(d, "handle_key"):
         return None
@@ -3214,7 +3342,9 @@ def _handle_key(sim, kc, clock, m, get_out, private_png):
     elif kc == ord('j'):
         _key_report(sim)
     elif _drill_key(sim, kc):
-        pass                                   # 1.3.52: N/R Reset Needle · l/L pronar/supinar la aguja (drills de sutura)
+        pass                                   # 1.3.52: N Reset Needle · l/L pronar/supinar la aguja (drills de sutura)
+    elif _v1353_key(sim, kc):
+        pass                                   # 1.3.53: A anatomia AR · D preset · G cartucho 35/60 · M practica/realista
     elif getattr(sim, "instr", None) is not None and sim.instr.handle_key(kc, getattr(sim, "_last_tools", {})):
         pass                                   # 1.3.51: i/I instrumento IZQ/DER · e Min/Max · f/F Freeze · H Hide UI
     return None
@@ -3361,6 +3491,10 @@ def _reset_locked(sim):
     if sv is not None:             # charcos, gotas y mancha del sangrado visual (la textura GPU se limpia en el siguiente frame)
         sv.reset()
     if sim.grasp is not None: sim.grasp.reset()
+    if getattr(sim, "grapadora", None) is not None:          # 1.3.53: grapas y estado de la engrapadora
+        sim.grapadora.reset()
+    if getattr(sim, "anat", None) is not None:               # 1.3.53: aciertos/errores del modo anatomia
+        sim.anat.reset_quiz()
     if sim.tracker is not None and hasattr(sim.tracker, "reset_metrics"):
         sim.tracker.reset_metrics()
 

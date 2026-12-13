@@ -4,7 +4,7 @@ Prototipo de realidad aumentada para entrenar cirugía laparoscópica y de míni
 
 An augmented-reality prototype for practicing laparoscopic and minimally invasive surgery in a box trainer, using real instruments and a USB camera.
 
-**Versión actual / Current version: 1.3.52.** Repositorio: [knumos/endotrainer-ar](https://github.com/knumos/endotrainer-ar).
+**Versión actual / Current version: 1.3.53.** Repositorio: [knumos/endotrainer-ar](https://github.com/knumos/endotrainer-ar).
 
 ---
 
@@ -112,7 +112,7 @@ La guía completa está en [docs/GUIA_PRIMER_USO.md](docs/GUIA_PRIMER_USO.md).
 #   .venv3d/bin/python main3d.py --proc pelvis
 ```
 
-Los drills de calentamiento se lanzan con `python main3d.py --proc drill_agarre` (también `drill_posicion`, `drill_transferencia`, `drill_clipaje`, `drill_corte`, `drill_energia`, `drill_esponja`, `drill_nudo_virtual`, `drill_sutura_continua`), o en Windows con `run3d_windows.bat drill_agarre`.
+Los drills de calentamiento se lanzan con `python main3d.py --proc drill_agarre` (también `drill_posicion`, `drill_transferencia`, `drill_clipaje`, `drill_corte`, `drill_energia`, `drill_esponja`, `drill_nudo_virtual`, `drill_sutura_continua`, `drill_needle_targeting`, `drill_ring_tower`), o en Windows con `run3d_windows.bat drill_agarre`.
 
 **Versión 2D (respaldo, sin el motor GPU):**
 
@@ -131,9 +131,18 @@ La anatomía y las métricas son aproximadas. No se recogen datos de pacientes: 
 
 La carpeta [`web/`](web/) es un **simulador web anterior, congelado**. Ya no se actualiza a la par del motor 3D de escritorio.
 
+### Novedades de la 1.3.53
+
+- **Needle Targeting (drill D, `drill_needle_targeting`):** dianas 3D a distintas alturas y orientaciones (4/5/6 según nivel). Se pasa la punta de la aguja curva por el centro de la diana activa (amarilla); el anillo queda **verde** si la aguja entra casi paralela a la normal (≤ 30/25/20° según nivel) y **amarillo** si entra oblicua. Golpear el borde o soltar la aguja penaliza; en residente y cirujano cada diana pide una mano (obliga a **transferir** la aguja). Flechas de pronación/supinación (`l`/`L`), **Reset Needle** con `N` o el botón.
+- **Ring Tower Transfer (drill O, `drill_ring_tower`):** varillas flexibles (XPBD, base empotrada) curvas e inclinadas con anillos de color. Se toma el anillo, se **desliza siguiendo la curva** hasta sacarlo por la punta, se transfiere a la otra mano y se ensarta en la torre de su mismo color. Si se fuerza la varilla se pone **ámbar** y luego **roja** con halo rojo, y cuenta como exceso de fuerza.
+- **Anatomía AR (`anatomia_ar`, tecla `A`; `D` cambia de preset):** zonas anatómicas pegadas a la superficie 3D (presets pelvis/recto: uréter, vasos ilíacos y mesentéricos; VATS: hilio y arteria pulmonar, frénico; inguinal: vejiga, triángulos *of doom* y *of pain*). Tocar con la **pinza roma** (Grasper) ilumina la zona con un parche verde semitransparente y su nombre; modo pregunta con aciertos y errores.
+- **Engrapadora (`engrapadora`):** nuevo rol en el selector rápido (`i`/`I`). Cartucho **35 mm vascular** o **60 mm lineal** (`G`), banda verde AR de alineación (ámbar si el vaso sobresale), compresión con barra en el HUD (**3 s práctica / 10 s realista**, `M`) y disparo con el pedal (espacio): dos líneas de grapas plateadas y corte limpio entre ellas; sin sangrado si el vaso quedó dentro de la zona.
+- **Arreglo:** en la ventana OpenCV la **flecha arriba** ya no dispara *Reset Needle* (antes llegaba como la letra `R`); ahora solo `N` o el botón.
+- Métricas nuevas al **final** de los CSV: `dianas_limpias`, `anillos_colocados`, `flexion_excesiva_eventos`, `anatomia_aciertos`, `anatomia_errores`, `grapados`.
+
 ### Novedades de la 1.3.52
 
-- **Sutura y nudo con hilo virtual (sin hilo físico):** aguja curva 3D (½ círculo, radio 12 mm) que se toma cerrando la mordaza sobre ella y sigue el eje de la pinza; si la otra pinza cierra sobre la aguja hay **transferencia mano a mano sin saltos**. Hilo deformable XPBD (azul con **cola amarilla**, ~15 % final) que choca consigo mismo y con las dos pinzas, de modo que se puede **enrollar alrededor del portaagujas**. **Reset Needle**: tecla `N` (o `R`) o el botón abajo a la izquierda.
+- **Sutura y nudo con hilo virtual (sin hilo físico):** aguja curva 3D (½ círculo, radio 12 mm) que se toma cerrando la mordaza sobre ella y sigue el eje de la pinza; si la otra pinza cierra sobre la aguja hay **transferencia mano a mano sin saltos**. Hilo deformable XPBD (azul con **cola amarilla**, ~15 % final) que choca consigo mismo y con las dos pinzas, de modo que se puede **enrollar alrededor del portaagujas**. **Reset Needle**: tecla `N` o el botón abajo a la izquierda.
 - **Paso de aguja guiado:** punto **amarillo** = objetivo activo, se vuelve **verde** al atravesarlo; anillo verde si la aguja entra casi perpendicular (≤ 20° con la normal) y amarillo si no. Cada punto extraído y tensado **aproxima los bordes** de la herida de forma visible.
 - **Nudo intracorpóreo:** se cuenta el enrollamiento del hilo alrededor de la otra pinza (1 vuelta = seminudo, 2 = nudo de cirujano); al tomar la cola amarilla y **tensar en escuadra** (direcciones opuestas) con tensión suficiente aparece un **destello verde** y el cierre queda bloqueado. Si falta tensión o la tracción no es opuesta: *«Aprieta más el nudo»* / *«Tensa en escuadra»*.
 - **Guías para pinza recta:** flechas verdes curvas de **pronación/supinación** alrededor del vástago cuando el plano de la aguja no es el óptimo (`l` = pronar, `L` = supinar la aguja en el portaagujas, porque la cámara no ve el giro de la pinza) y **micro-guía por paso** abajo a la izquierda (se oculta con `H`).
@@ -181,7 +190,7 @@ La carpeta [`web/`](web/) es un **simulador web anterior, congelado**. Ya no se 
 
 ### Versionado
 
-La versión actual del código es **1.3.52** (`endotrainer.__version__`). El historial local tiene cientos de commits acumulados (el detalle de cada entrega está en el historial de git). La idea de este repositorio es mantener esa evolución ordenada, con etiquetas de versión al publicar.
+La versión actual del código es **1.3.53** (`endotrainer.__version__`). El historial local tiene cientos de commits acumulados (el detalle de cada entrega está en el historial de git). La idea de este repositorio es mantener esa evolución ordenada, con etiquetas de versión al publicar.
 
 ### Autor
 
@@ -297,7 +306,7 @@ The full walkthrough is in [docs/GUIA_PRIMER_USO.md](docs/GUIA_PRIMER_USO.md).
 #   .venv3d/bin/python main3d.py --proc pelvis
 ```
 
-Warm-up drills are started with `python main3d.py --proc drill_agarre` (also `drill_posicion`, `drill_transferencia`, `drill_clipaje`, `drill_corte`, `drill_energia`, `drill_esponja`, `drill_nudo_virtual`, `drill_sutura_continua`), or on Windows with `run3d_windows.bat drill_agarre`.
+Warm-up drills are started with `python main3d.py --proc drill_agarre` (also `drill_posicion`, `drill_transferencia`, `drill_clipaje`, `drill_corte`, `drill_energia`, `drill_esponja`, `drill_nudo_virtual`, `drill_sutura_continua`, `drill_needle_targeting`, `drill_ring_tower`), or on Windows with `run3d_windows.bat drill_agarre`.
 
 **2D fallback (no GPU engine):**
 
@@ -316,9 +325,18 @@ Anatomy and scores are approximate. The project does not collect patient data: p
 
 The [`web/`](web/) folder is a **frozen earlier web simulator**. It is no longer kept in step with the desktop 3D engine.
 
+### What's new in 1.3.53
+
+- **Needle Targeting (drill D, `drill_needle_targeting`):** 3D targets at different heights and orientations (4/5/6 by level). Pass the curved needle tip through the centre of the active (yellow) target; the ring turns **green** when the needle enters nearly along the normal (≤ 30/25/20° by level) and **yellow** when oblique. Hitting the rim or dropping the needle is penalized; at resident and surgeon levels each target asks for a hand (forcing a needle **transfer**). Pronation/supination arrows (`l`/`L`), **Reset Needle** with `N` or the button.
+- **Ring Tower Transfer (drill O, `drill_ring_tower`):** flexible (XPBD, clamped base) curved and tilted rods with coloured rings. Grab the ring, **slide it along the curve** off the tip, transfer it to the other hand and thread it on the tower of the same colour. Forcing the rod turns it **amber** and then **red** with a red halo, counted as excessive force.
+- **AR anatomy (`anatomia_ar`, key `A`; `D` switches preset):** anatomical zones glued to the 3D surface (pelvis/rectum: ureter, iliac and mesenteric vessels; VATS: pulmonary hilum and artery, phrenic nerve; inguinal: bladder, triangles of doom and pain). Touching with the **blunt grasper** lights the zone with a semi-transparent green patch and its label; quiz mode with hits and errors.
+- **Stapler (`engrapadora`):** new role in the quick selector (`i`/`I`). **35 mm vascular** or **60 mm linear** cartridge (`G`), green AR alignment band (amber when the vessel sticks out), compression with an HUD bar (**3 s practice / 10 s realistic**, `M`) and firing with the pedal (space): two silver staple lines and a clean cut between them; no bleeding when the vessel lay inside the zone.
+- **Fix:** in the OpenCV window the **up arrow** no longer triggers *Reset Needle* (it arrived as the letter `R`); only `N` or the button now.
+- New metrics appended **at the end** of the CSVs: `dianas_limpias`, `anillos_colocados`, `flexion_excesiva_eventos`, `anatomia_aciertos`, `anatomia_errores`, `grapados`.
+
 ### What's new in 1.3.52
 
-- **Suturing and knot tying with a virtual thread (no physical suture):** a 3D curved needle (½ circle, 12 mm radius) is picked up by closing the jaws on it and follows the instrument axis; closing the other instrument on it gives a **jump-free hand-to-hand transfer**. Deformable XPBD thread (blue with a **yellow tail**, last ~15 %) with self-collision and collision with both instruments, so it can be **wrapped around the needle driver**. **Reset Needle**: key `N` (or `R`) or the button at the bottom left.
+- **Suturing and knot tying with a virtual thread (no physical suture):** a 3D curved needle (½ circle, 12 mm radius) is picked up by closing the jaws on it and follows the instrument axis; closing the other instrument on it gives a **jump-free hand-to-hand transfer**. Deformable XPBD thread (blue with a **yellow tail**, last ~15 %) with self-collision and collision with both instruments, so it can be **wrapped around the needle driver**. **Reset Needle**: key `N` or the button at the bottom left.
 - **Guided needle passes:** **yellow** dot = active target, turns **green** when passed; green ring when the needle enters nearly perpendicular (≤ 20° from the normal), yellow otherwise. Each stitch pulled through and tensioned **visibly approximates the wound edges**.
 - **Intracorporeal knot:** thread winding around the other instrument is counted (1 turn = half knot, 2 = surgeon's knot); grabbing the yellow tail and **pulling square** (opposite directions) with enough tension shows a **green flash** and locks the closure. Missing tension or non-opposite pull: *"Aprieta más el nudo"* / *"Tensa en escuadra"*.
 - **Straight-instrument guidance:** curved green **pronation/supination** arrows around the shaft when the needle plane is off (`l` = pronate, `L` = supinate the needle in the driver, since the camera cannot see instrument roll) and a **step micro-guide** at the bottom left (hidden with `H`).
@@ -366,7 +384,7 @@ The [`web/`](web/) folder is a **frozen earlier web simulator**. It is no longer
 
 ### Versioning
 
-The current code version is **1.3.52** (`endotrainer.__version__`). Local history contains hundreds of commits; the detail of each release lives in git history. This repository is meant to keep that evolution organized, with version tags when it is published.
+The current code version is **1.3.53** (`endotrainer.__version__`). Local history contains hundreds of commits; the detail of each release lives in git history. This repository is meant to keep that evolution organized, with version tags when it is published.
 
 ### Author
 

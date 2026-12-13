@@ -7,7 +7,8 @@
   drill_sutura_continua  Sutura continua / Railroad Track (Da Vinci Railroad Track + LapSim Jejunojejunal Suturing):
                          cierre de enterotomia de bordes paralelos con 4 puntos guiados (amarillo -> verde), aproximacion
                          progresiva de los bordes al tensar cada punto y nudo final.
-Teclas (solo con estos ejercicios): N o R = Reset Needle (tambien boton en pantalla, abajo a la izquierda),
+Teclas (solo con estos ejercicios): N = Reset Needle (tambien boton en pantalla, abajo a la izquierda; 1.3.53: R ya no,
+porque en OpenCV/GTK la flecha arriba llega como 82 = 'R' y reiniciaba la aguja sin querer),
 l = pronar / L = supinar la aguja en el portaagujas (emula el giro de muneca: la camara no ve el roll de la pinza).
 Hide UI (H) oculta la micro-guia, las flechas y el boton. Metricas uniformes como en los drills de 1.3.51 (economia,
 colisiones, tension excesiva del hilo, salidas de campo). Valores APROXIMADOS (no validados)."""
@@ -25,7 +26,7 @@ from .sutura_virtual import (AGARRE_COLA_M, COL_AGUJA, COL_COLA, COL_FLECHA, COL
 from .tool_collider import ToolCollider
 
 ROLES_SUTURA = {"izquierda": "grasper", "derecha": "maryland"}
-KEYS_SUTURA = {"reset_needle": ("N", "R"), "pronar": "l", "supinar": "L"}
+KEYS_SUTURA = {"reset_needle": ("N",), "pronar": "l", "supinar": "L"}     # 1.3.53: sin "R" (flecha arriba en GTK)
 ANCLA_ANIM_S = 0.4
 
 
@@ -97,7 +98,7 @@ class _SuturaBase(_UniformMixin, Drill):
 
     # --- teclas / boton
     def handle_key(self, kc):
-        """Tecla (codigo) -> accion aplicada o None. N/R Reset Needle, l pronar, L supinar."""
+        """Tecla (codigo) -> accion aplicada o None. N Reset Needle, l pronar, L supinar."""
         if kc is None or kc < 0:
             return None
         ch = chr(kc & 0xFF) if 32 <= (kc & 0xFF) < 127 else ""
@@ -199,7 +200,7 @@ class _SuturaBase(_UniformMixin, Drill):
                 self._say(f"Transferencia de la aguja {e[1][:3].upper()} -> {e[2][:3].upper()}", now)
                 self.fxq.grasp_ok(self.needle.p, now, e[2])
             elif e[0] == "suelta":
-                self._say("Aguja suelta (N/R = Reset Needle)", now)
+                self._say("Aguja suelta (N = Reset Needle)", now)
         if held_prev is not None and self.needle.holder is None:
             self.hilo.release_sticky()
         H = self.hilo
