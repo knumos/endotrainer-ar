@@ -22,7 +22,10 @@ COLUMNS = ["fecha", "procedimiento", "duracion_s", "puntuacion", "seguridad", "p
            "grapados",
            # 1.3.62: Bloque D (orden de la spec de Phys), tambien AL FINAL
            "sangre_ml", "sangrado_control_s", "sellados_bipolares", "cortes_sangrantes_proc", "grapado_espera_s",
-           "contratraccion_pct", "succion_ml", "vesicula_perforaciones"]
+           "contratraccion_pct", "succion_ml", "vesicula_perforaciones",
+           # 1.3.64: penalizaciones P1 de Anat (colecistectomia con contexto y vaso_proc), tambien AL FINAL
+           "p1_puntos", "p1_sellos_prohibidos", "p1_clips_fuera_zona", "p1_clips_insuficientes", "p1_cortes_fuera_zona",
+           "p1_fugas_biliares"]
 LEVEL_COLUMNS = COLUMNS[COLUMNS.index("nivel"):]
 
 
@@ -114,6 +117,11 @@ def summarize(rep, history=None):
         if cx_:                                # 1.3.44: contexto anatomico encendido (si no, ni la clave existe)
             pctx, s["contexto_linea"], ctips = contexto_penalizacion(cx_)
             pen += pctx; tips.extend(ctips)
+            if d.get("vasos_proc"):                 # 1.3.64 (Anat P1): clips, sellos y cortes de vaso_proc
+                p1, c1, t1 = p1_penalizacion(d["vasos_proc"])
+                pen += p1; tips.extend(t1); s.update(c1)
+                if p1:
+                    s["contexto_linea"] += f" · técnica de clips/cortes −{p1:g}"
     else:
         per = d.get("por_punto", []); n, plan = d.get("puntos", 0), max(1, d.get("plan", 1))
         trans = sum(p["transmural"] for p in per); kn = d.get("nudo") or {}
@@ -188,6 +196,46 @@ def contexto_penalizacion(cx):
         org = ", ".join(k.split(":")[0].split(" (")[0] for k in (cx.get("lesiones") or {}))
         tips.append(f"Presión excesiva sobre {org}: separa con la pinza abierta y sin empujar la punta contra el órgano.")
     return pts, linea, tips
+
+
+def p1_penalizacion(vp, pz=None):
+    """1.3.64 (Anat P1, aprobado por Oswaldo): penalizacion por la tecnica de clips/sellos/cortes de vaso_proc.report().
+    Cada sello puntua UNA vez (energia sobre el conducto = sello prohibido, aunque ademas toque la zona prohibida) y el corte
+    sin clips proximales no se suma a un vaso que ya tiene un sello prohibido. Pesos en contexto_cfg.penalizaciones_p1.
+    Devuelve (puntos, columnas del CSV, consejos)."""
+    if pz is None:
+        from .contexto import datos
+        pz = (datos().get("contexto_cfg") or {}).get("penalizaciones_p1") or {}
+    g = lambda k, d_=0.0: float(pz.get(k, d_))
+    sellos, cortes = vp.get("sellos") or [], vp.get("cortes") or []
+    pts = 0.0; prohib = fuera = insuf = cfuera = fugas = 0; vasos_prohib = set(); tips = []
+    for sl in sellos:
+        zona, bil, energia = sl.get("zona"), bool(sl.get("biliar")), sl.get("como") != "clip"
+        if bil and energia:                                  # bipolar en el conducto = sello prohibido (una sola vez)
+            pts += g("sello_prohibido_conducto"); prohib += 1; vasos_prohib.add(sl.get("vaso"))
+        elif zona == "prohibida":
+            pts += g("sello_prohibido_conducto" if bil else "sello_prohibido_arteria"); prohib += 1; vasos_prohib.add(sl.get("vaso"))
+        elif zona == "fuera":
+            fuera += 1
+    pts += min(fuera * g("clip_fuera_zona"), g("clip_fuera_zona_max", 3.0))
+    for ct in cortes:
+        if ct.get("fuga") or (ct.get("biliar") and not ct.get("limpio")):
+            pts += g("fuga_biliar"); fugas += 1
+        elif ct.get("limpio") and not ct.get("proximales_ok", True) and ct.get("vaso") not in vasos_prohib:
+            pts += g("clips_proximales_insuficientes"); insuf += 1
+        if ct.get("zona") not in (None, "corte"):
+            pts += g("corte_fuera_zona"); cfuera += 1
+    if prohib:
+        tips.append(f"{prohib} sello(s)/clip(s) en zona prohibida o con energía sobre el conducto cístico: clipa el conducto lejos del colédoco, no uses bipolar.")
+    if insuf:
+        tips.append("Corte sin dos clips proximales válidos: pon un clip en cada zona proximal (≥ 2 mm entre ellos) antes de cortar.")
+    if cfuera:
+        tips.append(f"{cfuera} corte(s) fuera de la zona de corte: corta entre los clips proximales y el distal.")
+    if fugas:
+        tips.append("Conducto cortado sin clipar: fuga biliar. Clipa antes de cortar.")
+    cols = {"p1_puntos": round(pts, 1), "p1_sellos_prohibidos": prohib, "p1_clips_fuera_zona": fuera,
+            "p1_clips_insuficientes": insuf, "p1_cortes_fuera_zona": cfuera, "p1_fugas_biliares": fugas}
+    return pts, cols, tips
 
 
 def _levels(s, proc, cfg, d, history):

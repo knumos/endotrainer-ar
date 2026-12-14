@@ -246,7 +246,8 @@ class VasosProc:
             if tipo in ("corte_limpio", "sangrado_arterial", "fuga_biliar"):
                 prox = self.proximales(j) if j is not None else 0     # 1.3.63 (Anat): solo se registra (sin puntuacion)
                 self.cortes.append({"vaso": ev.get("vaso"), "s_mm": ev.get("s_mm"), "limpio": tipo == "corte_limpio",
-                                    "proximales": prox, "proximales_ok": prox >= 2, **extra})
+                                    "proximales": prox, "proximales_ok": prox >= 2, "fuga": tipo == "fuga_biliar",
+                                    "biliar": bool(j is not None and getattr(self.vasos[j], "biliar", False)), **extra})
                 extra = {**extra, "proximales": prox}
             if tipo == "corte_limpio":
                 t._event("vaso_corte_limpio", now, estructura=ev.get("vaso"), s_mm=ev.get("s_mm"), como=ev.get("como"), **extra)
@@ -288,7 +289,7 @@ class VasosProc:
         zona = clasificar_ext(ev["a_mm"], ev["b_mm"], z) if z else None
         self.clips_n += 1
         self.sellos.append({"vaso": v.name, "s_mm": ev["s_mm"], "a_mm": ev["a_mm"], "b_mm": ev["b_mm"], "como": "clip",
-                            **({"zona": zona} if zona else {})})
+                            "biliar": bool(getattr(v, "biliar", False)), **({"zona": zona} if zona else {})})
         self.t._event("vaso_clip", now, estructura=v.name, s_mm=ev["s_mm"], a_mm=ev["a_mm"], b_mm=ev["b_mm"],
                       **({"zona": zona} if zona else {}))
         if zona == "prohibida":
@@ -318,7 +319,8 @@ class VasosProc:
                 self.sellados += 1
                 s_mm = round(500.0 * (a + b), 1); a_mm = round(1000.0 * a, 2); b_mm = round(1000.0 * b, 2)
                 zona = clasificar_ext(a_mm, b_mm, self.zonas[j]) if self.zonas[j] else None
-                self.sellos.append({"vaso": v.name, "s_mm": s_mm, "a_mm": a_mm, "b_mm": b_mm, **({"zona": zona} if zona else {})})
+                self.sellos.append({"vaso": v.name, "s_mm": s_mm, "a_mm": a_mm, "b_mm": b_mm, "como": "energia",
+                                    "biliar": bool(getattr(v, "biliar", False)), **({"zona": zona} if zona else {})})
                 self.t._event("vaso_sellado", now, estructura=v.name, s_mm=s_mm, **({"zona": zona} if zona else {}))
                 if getattr(v, "biliar", False):       # 1.3.63 (Anat): energia en el conducto cistico (registro, sin puntuacion)
                     self.sellos_energia_conducto += 1

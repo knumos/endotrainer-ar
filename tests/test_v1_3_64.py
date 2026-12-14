@@ -309,3 +309,80 @@ class ColorYAnatomiaSoloContexto1364(unittest.TestCase):
         on = CX.aplicar(c, "colecistectomia")
         self.assertTrue(on["contexto_activo"]); self.assertIn("contexto", on)
         self.assertNotIn("contexto_activo", c)
+
+
+class PenalizacionesP1Anat1364(unittest.TestCase):
+    """1.3.64: penalizaciones P1 de Anat (aprobadas por Oswaldo): corte fuera de zona -4; bipolar en el conducto = sello
+    prohibido -10 sin doble conteo."""
+
+    def sello(self, vaso="Conducto cístico", como="energia", zona="distal", biliar=True):
+        return {"vaso": vaso, "s_mm": 26.0, "como": como, "biliar": biliar, "zona": zona}
+
+    def corte(self, vaso="Conducto cístico", zona="corte", limpio=True, prox=2, biliar=True):
+        return {"vaso": vaso, "s_mm": 20.0, "limpio": limpio, "proximales": prox, "proximales_ok": prox >= 2, "fuga": not limpio and biliar,
+                "biliar": biliar, "zona": zona}
+
+    def pen(self, sellos=(), cortes=()):
+        from endotrainer.sim3d.scoring import p1_penalizacion
+        return p1_penalizacion({"sellos": list(sellos), "cortes": list(cortes)})
+
+    def test_pesos_en_el_json(self):
+        pz = CX.datos()["contexto_cfg"]["penalizaciones_p1"]
+        self.assertEqual((pz["corte_fuera_zona"], pz["sello_prohibido_conducto"]), (4, 10))
+
+    def test_corte_fuera_de_zona_menos_4(self):
+        p, c, _ = self.pen(cortes=[self.corte(zona="proximal1")])
+        self.assertEqual(p, 4.0); self.assertEqual(c["p1_cortes_fuera_zona"], 1)
+        self.assertEqual(self.pen(cortes=[self.corte()])[0], 0.0)                 # en la zona corte: sin penalizar
+
+    def test_bipolar_en_el_conducto_es_sello_prohibido_menos_10_una_vez(self):
+        for zona in ("distal", "prohibida", "proximal1"):                          # tambien si ademas cae en la prohibida
+            p, c, _ = self.pen(sellos=[self.sello(zona=zona)])
+            self.assertEqual(p, 10.0, zona); self.assertEqual(c["p1_sellos_prohibidos"], 1)
+        p, c, _ = self.pen(sellos=[self.sello(zona="proximal1"), self.sello(zona="proximal2")], cortes=[self.corte(prox=2)])
+        self.assertEqual(p, 20.0)                                                  # dos sellos = dos veces -10, el corte no suma
+        p, c, _ = self.pen(sellos=[self.sello(zona="proximal1")], cortes=[self.corte(prox=1)])
+        self.assertEqual(p, 10.0); self.assertEqual(c["p1_clips_insuficientes"], 0)   # sin doble conteo con "clips insuficientes"
+
+    def test_arteria_clip_y_prohibida(self):
+        art = dict(vaso="A. cística", biliar=False)
+        self.assertEqual(self.pen(sellos=[self.sello(como="energia", zona="proximal1", **art)])[0], 0.0)   # bipolar = clip valido
+        self.assertEqual(self.pen(sellos=[self.sello(como="energia", zona="prohibida", **art)])[0], 5.0)
+        self.assertEqual(self.pen(sellos=[self.sello(como="clip", zona="prohibida")])[0], 10.0)             # clip en la prohibida del conducto
+        self.assertEqual(self.pen(sellos=[self.sello(como="clip", zona="fuera") for _ in range(5)])[0], 3.0)  # -1 c/u, max -3
+
+    def test_corte_sin_clips_y_fuga(self):
+        p, c, _ = self.pen(cortes=[self.corte(prox=1, biliar=False, vaso="A. cística")])
+        self.assertEqual(p, 5.0); self.assertEqual(c["p1_clips_insuficientes"], 1)
+        p, c, _ = self.pen(cortes=[self.corte(limpio=False, prox=0)])
+        self.assertEqual(p, 5.0); self.assertEqual(c["p1_fugas_biliares"], 1); self.assertEqual(c["p1_clips_insuficientes"], 0)
+
+    def test_summarize_resta_y_columnas_al_final(self):
+        from endotrainer.sim3d import scoring
+        self.assertEqual(scoring.COLUMNS[-6:], ["p1_puntos", "p1_sellos_prohibidos", "p1_clips_fuera_zona", "p1_clips_insuficientes",
+                                                  "p1_cortes_fuera_zona", "p1_fugas_biliares"])
+        self.assertEqual(scoring.COLUMNS[-8:-6], ["succion_ml", "vesicula_perforaciones"])
+        base = {"procedimiento": "colecistectomia", "duracion_s": 60,
+                "diseccion_3d": {"contexto": {"contactos": {"x": 1}}, "exposicion_ganglios": {"a": 1.0}}}
+        s0 = scoring.summarize(base)
+        con = {**base, "diseccion_3d": {**base["diseccion_3d"], "vasos_proc": {
+            "sellos": [self.sello(zona="proximal1")], "cortes": [self.corte(zona="proximal1")]}}}
+        s1 = scoring.summarize(con)
+        self.assertEqual(s0["seguridad"] - s1["seguridad"], 14); self.assertEqual(s1["p1_puntos"], 14.0)
+        self.assertNotIn("p1_puntos", s0)                                         # sin vaso_proc: nada cambia
+        self.assertIn("técnica de clips/cortes −14", s1["contexto_linea"])
+
+    def test_vivo_bipolar_en_conducto_y_corte_en_proximal(self):
+        from endotrainer.sim3d.tissue import Tissue3D
+        from tests.test_v1_3_61_f2 import tools, punto
+        t = Tissue3D(app3d._merge(app3d.proc_cfg("colecistectomia"), {"vaso_proc": {"on": True, "legacy": False}, "cvs_gate": None,
+                     "vaso_zonas": {"Conducto cístico": {"prohibida": [0, 5], "proximal1": [8, 11], "proximal2": [13, 16],
+                                                         "corte": [18, 22], "distal": [24, 29]}}}), "test")
+        vp = t.vasos_proc; P = np.asarray(t.scene.structures[vp.idx[0]]["pts"])
+        run = lambda tl, n: [t.step(1 / 60, tl, t.t + 1 / 60) for _ in range(n)]
+        run(tools(punto(P, 26), "ABIERTA", "bipolar"), 2); run(tools(punto(P, 26), "CERRADA", "bipolar", True), 62); run({}, 1)
+        run(tools(punto(P, 12), "ABIERTA", "tijera"), 2); run(tools(punto(P, 12), "CERRADA", "tijera"), 1); run({}, 2)
+        from endotrainer.sim3d.scoring import p1_penalizacion
+        p, c, _ = p1_penalizacion(vp.report())
+        self.assertEqual(c["p1_sellos_prohibidos"], 1); self.assertEqual(c["p1_fugas_biliares"], 1); self.assertEqual(c["p1_cortes_fuera_zona"], 1)
+        self.assertEqual(p, 10 + 5 + 4)

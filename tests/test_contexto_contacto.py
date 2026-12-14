@@ -219,7 +219,7 @@ class Puntaje(unittest.TestCase):
         self.assertEqual(a["seguridad"] - b["seguridad"], 6 + 3 + 12)
         self.assertIn("−21", b["contexto_linea"]); self.assertTrue(any("Energía sobre Colon" in t for t in b["consejos"]))
         self.assertTrue(any(l.startswith("Contexto:") for l in b["lineas"]))
-        self.assertEqual(COLUMNS[-1], "alumno")                    # sin columnas nuevas en progreso.csv
+        self.assertFalse(any(c.startswith("contexto") for c in COLUMNS))   # el contexto no anade columnas a progreso.csv (1.3.64: las p1_* son de vaso_proc, al final)
 
     def test_epiplon_mecanico_0_energia_3(self):
         from endotrainer.sim3d.scoring import contexto_penalizacion

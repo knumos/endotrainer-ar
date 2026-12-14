@@ -10,6 +10,9 @@
  },
  "contexto_cfg": {
   "activo": "on",
+  "penalizaciones_p1": {"_nota": "1.3.64 (Anat P1, hallazgos_v1361 s.2-3; aprobado por Oswaldo el 14 dic 2026 con el corte fuera de zona en -4 y el bipolar en el conducto = sello prohibido -10 sin doble conteo). Puntos de seguridad, APROXIMADO (docente). Solo con el contexto encendido y sim3d_gpu.vaso_proc.on (sin vaso_proc no hay sellos ni cortes). Un sello puntua UNA vez: energia sobre el conducto cistico = sello prohibido (-10) aunque ademas caiga en la zona prohibida; clip/sello en la zona prohibida: -10 en el conducto, -5 en la arteria; clip o sello de arteria fuera de las zonas validas: -1 c/u hasta -3; corte con < 2 clips/sellos proximales validos: -5 (no se suma si el vaso ya tiene un sello prohibido); corte fuera de la zona corte: -4; conducto cortado sin clipar (fuga biliar): -5. El sangrado arterial sigue puntuando por la regla de sangrados sin coagular de siempre.",
+   "sello_prohibido_conducto": 10, "sello_prohibido_arteria": 5, "clip_fuera_zona": 1, "clip_fuera_zona_max": 3,
+   "clips_proximales_insuficientes": 5, "corte_fuera_zona": 4, "fuga_biliar": 5},
   "_activo": "1.3.64 (aprobado por Oswaldo, 14 dic 2026 05:46): ENCENDIDO por defecto en la colecistectomia (los demas procedimientos no tienen contexto). --contexto off (main3d.py) o 'contexto: off' en config.yaml lo apagan; apagado = imagen y puntaje identicos al golden (v1.3.43). Antes (1.3.44-1.3.63): off.",
   "halo": true,
   "_halo": "Aspecto realista: las criticas ya no se distinguen por color; halo temporal (amarillo nivel 1, rojo nivel 2) solo mientras la punta esta cerca. config.yaml contexto_halo: false lo apaga.",
