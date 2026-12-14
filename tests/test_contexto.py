@@ -37,9 +37,10 @@ def calot_puntos(cfg):
 
 
 class Datos(unittest.TestCase):
-    def test_apagado_por_defecto(self):
-        self.assertEqual(CX.datos()["contexto_cfg"]["activo"], "off")
-        self.assertFalse(CX.pedido({})); self.assertFalse(CX.pedido(None)); self.assertFalse(CX.pedido({"contexto": "off"}))
+    def test_encendido_por_defecto_1364(self):
+        # 1.3.64 (Oswaldo, 14 dic 05:46): ENCENDIDO por defecto (antes off); contexto: off explicito lo sigue apagando
+        self.assertEqual(CX.datos()["contexto_cfg"]["activo"], "on")
+        self.assertTrue(CX.pedido({})); self.assertTrue(CX.pedido(None)); self.assertFalse(CX.pedido({"contexto": "off"}))
         self.assertFalse(CX.pedido({"contexto": False}))
         self.assertTrue(CX.pedido({"contexto": "on"})); self.assertTrue(CX.pedido({"contexto": True}))   # YAML on -> True
 

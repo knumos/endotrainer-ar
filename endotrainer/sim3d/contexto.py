@@ -431,7 +431,8 @@ def _on(v):
 
 
 def pedido(local_cfg):
-    """True si config.yaml / --contexto piden el contexto (por defecto: contexto_cfg.activo = off)."""
+    """True si config.yaml / --contexto piden el contexto (por defecto: contexto_cfg.activo = on desde la 1.3.64; antes off).
+    Un config.yaml sin la clave toma el defecto; contexto: off explicito lo apaga."""
     v = (local_cfg or {}).get("contexto", None)
     return _on(datos().get("contexto_cfg", {}).get("activo", "off") if v is None else v)
 

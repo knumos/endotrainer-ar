@@ -106,7 +106,8 @@ class Flags(unittest.TestCase):
 
 def _sim(proc, rd, w=320, h=180):
     from endotrainer.sim3d import app3d
-    lc = {"sim3d_gpu": {"render_d": rd}} if rd is not None else None
+    # 1.3.64: el contexto viene ON por defecto; estas pruebas (golden / bit a bit) lo apagan explicito
+    lc = {"contexto": "off", **({"sim3d_gpu": {"render_d": rd}} if rd is not None else {})}
     return app3d, app3d.Sim3D(w, h, "test", "cpu", local_cfg=lc, verbose=False, procedure=proc)
 
 

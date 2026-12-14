@@ -267,3 +267,23 @@ class DefectosOswaldo1364(unittest.TestCase):
         c = overrides_sim3d_gpu(base(), {"sim3d_gpu": {"grasp": {"lift_pausa_aviso": False, "slip_stretch": 1.45}}})
         self.assertFalse(c["grasp"]["lift_pausa_aviso"]); self.assertEqual(c["grasp"]["slip_stretch"], 1.45)
         self.assertEqual(c["grasp"]["radius"], 0.004)
+
+
+class ContextoPorDefecto1364(unittest.TestCase):
+    """1.3.64 (Oswaldo, 14 dic 05:46): contexto anatomico de la colecistectomia ENCENDIDO por defecto."""
+
+    def test_config_yaml_viejo_enciende_y_off_explicito_respeta(self):
+        on = lambda lc, proc="colecistectomia": bool(CX.pedido(lc) and CX.disponible(proc))   # = Sim3D.contexto_on
+        for viejo in ({}, None, {"display": {"backend": "opencv"}}, {"contexto_halo": False}):
+            self.assertTrue(on(viejo), viejo)
+        for off in ({"contexto": "off"}, {"contexto": False}, {"contexto": "false"}, {"contexto": 0}):
+            self.assertFalse(on(off), off)
+        self.assertTrue(on({"contexto": "on"})); self.assertTrue(on({"contexto": True}))
+        for proc in ("pelvis", "vats", "tamis"):
+            self.assertFalse(on({}, proc), proc)                 # solo la colecistectomia tiene contexto
+
+    def test_cli_gana_sobre_el_defecto(self):
+        import os
+        src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "main3d.py"), encoding="utf-8").read()
+        self.assertIn('ap.add_argument("--contexto", choices=["on", "off"], default=None', src)
+        self.assertIn('cfg["contexto"] = a.contexto', src)

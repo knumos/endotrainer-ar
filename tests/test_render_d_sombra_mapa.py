@@ -100,7 +100,8 @@ class Flags(unittest.TestCase):
 
 def _sim(proc, rd, w=320, h=180):
     from endotrainer.sim3d import app3d
-    lc = {"sim3d_gpu": {"render_d": rd}} if rd is not None else None
+    # 1.3.64: el contexto viene ON por defecto; estas pruebas (golden / bit a bit) lo apagan explicito
+    lc = {"contexto": "off", **({"sim3d_gpu": {"render_d": rd}} if rd is not None else {})}
     return app3d, app3d.Sim3D(w, h, "test", "cpu", local_cfg=lc, verbose=False, procedure=proc)
 
 
@@ -122,7 +123,7 @@ def _contraste(proc, h_mm=5.0, dx=0.0, W=640, H=360):
     """Contraste tras el post bajo la punta: 1 - Y(con el instrumento en el pase de sombra) / Y(sin el), mismo frame."""
     import cv2
     from endotrainer.sim3d import app3d
-    sim = app3d.Sim3D(W, H, "test", "cpu", local_cfg={"sim3d_gpu": {"render_d": {"sombra_mapa": "on"}}}, verbose=False, procedure=proc)
+    sim = app3d.Sim3D(W, H, "test", "cpu", local_cfg={"contexto": "off", "sim3d_gpu": {"render_d": {"sombra_mapa": "on"}}}, verbose=False, procedure=proc)
     R, tv = sim.scope.pose(); raw = app3d.synthetic_box_frame(sim, R, tv, W, H)
     P = np.asarray(sim.tissue.positions()); fm = sim.tissue.cfg.get("field_m")
     c = (np.array([fm[0] * 0.5, fm[1] * 0.5]) if fm is not None else P[:, :2].mean(0)) + [dx, 0.0]

@@ -638,11 +638,13 @@ class Sim3D:
         for _m in _fpa:
             print("[aviso]", _m)
         self.c = overrides_sim3d_gpu(self.c, local_cfg)   # 1.3.61: overrides de config.yaml sim3d_gpu (1.3.64: + grasp)
-        # 1.3.44: contexto anatomico (organos alrededor del campo, contacto que puntua, aspecto realista, halo). APAGADO por
-        # defecto (--contexto on / config.yaml contexto: on). Apagado: self.c intacto (imagen y puntaje de v1.3.43).
+        # 1.3.44: contexto anatomico (organos alrededor del campo, contacto que puntua, aspecto realista, halo). 1.3.64:
+        # ENCENDIDO por defecto en la colecistectomia (aprobado por Oswaldo); --contexto off / config.yaml contexto: off lo
+        # apaga. Apagado: self.c intacto (imagen y puntaje de v1.3.43, el golden).
         from . import contexto as _cx
         self.contexto_on = bool(_cx.pedido(local_cfg) and _cx.disponible(procedure))
-        self.contexto_aviso = "" if self.contexto_on or not _cx.pedido(local_cfg) else \
+        _cx_pedido_expl = (local_cfg or {}).get("contexto") is not None   # 1.3.64: el aviso solo si se pidio a mano
+        self.contexto_aviso = "" if self.contexto_on or not (_cx.pedido(local_cfg) and _cx_pedido_expl) else \
             f"contexto anatómico no disponible en {procedure} (solo colecistectomía en la 1.3.44)"
         if self.contexto_aviso:
             print("[aviso]", self.contexto_aviso)

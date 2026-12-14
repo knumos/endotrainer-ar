@@ -48,6 +48,8 @@ Sin cambios de puntuación. `grapado.on` y `vessel_loop.on` van APAGADOS (con el
 
 **Defaults aprobados por Oswaldo (14 dic 2026, 05:42):** `grasp.lift_pausa_aviso` pasa a ENCENDIDO (el auto-levantado se pausa mientras la tracción junto al agarre supera `tear.warn_stretch` 1,6) y `grasp.slip_stretch` sube de 1,45 a 1,65, por encima del aviso, para que el aviso salga antes de que la pinza resbale (`grasp.slip` sigue apagado). Un config.yaml viejo sin la clave toma el nuevo defecto; `sim3d_gpu: {grasp: {lift_pausa_aviso: false}}` lo apaga (ahora `grasp` se lee de config.yaml como amort/retorno/soporte). Las pruebas bit a bit de F1–F4 pasan el flag en OFF explícito.
 
+**Contexto anatómico encendido por defecto (aprobado por Oswaldo, 14 dic 2026, 05:46):** `contexto_cfg.activo` (shared/sim3d_contexto.json) pasa de `off` a `on`: la colecistectomía arranca con hígado, duodeno, estómago, colon, epiplón y peritoneo, el contacto que puntúa (progreso_contexto.csv) y el aspecto realista. Un config.yaml sin la clave `contexto` lo enciende; `contexto: off` o `--contexto off` lo apagan, y apagado la imagen y el puntaje siguen idénticos al golden (no cambia). Los demás procedimientos no tienen contexto (sin aviso si no se pidió a mano). Las pruebas del golden/bit a bit pasan `contexto: off` explícito.
+
 **Anat (solo con el contexto encendido):** el duodeno D2 baja y va a caudal, fuera del cono central de la óptica; la óptica (mismo trocar umbilical y avance 0,10) apunta al triángulo, con el infundíbulo y el cuerpo vesicular en el tercio superior; serosa rosa-gris con vasos finos y colon con tenias y apéndices epiploicos.
 
 

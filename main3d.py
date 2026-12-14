@@ -46,7 +46,7 @@ ap.add_argument("--display", choices=["opencv", "glfw"], default=None,
                      "tambien config.yaml display.backend")
 ap.add_argument("--contexto", choices=["on", "off"], default=None,
                 help="1.3.44: organos de contexto alrededor del campo (colecistectomia): contacto que puntua, aspecto realista "
-                     "y halo de criticas. APAGADO por defecto; tambien config.yaml contexto: on")
+                     "y halo de criticas. ENCENDIDO por defecto desde la 1.3.64 (--contexto off lo apaga); tambien config.yaml contexto: off")
 a = ap.parse_args()
 if a.niveles:
     from endotrainer.sim3d.niveles import format_levels

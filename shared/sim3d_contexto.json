@@ -9,8 +9,8 @@
   "pinzas": {"modelos": ["Maryland curva", "grasper fenestrado recto", "tijera curva", "portaagujas"], "diametro_mm": 5, "largo_mm": 330}
  },
  "contexto_cfg": {
-  "activo": "off",
-  "_activo": "OFF por defecto en la 1.3.44: --contexto on (main3d.py) o 'contexto: on' en config.yaml. Apagado = imagen y puntaje identicos a v1.3.43.",
+  "activo": "on",
+  "_activo": "1.3.64 (aprobado por Oswaldo, 14 dic 2026 05:46): ENCENDIDO por defecto en la colecistectomia (los demas procedimientos no tienen contexto). --contexto off (main3d.py) o 'contexto: off' en config.yaml lo apagan; apagado = imagen y puntaje identicos al golden (v1.3.43). Antes (1.3.44-1.3.63): off.",
   "halo": true,
   "_halo": "Aspecto realista: las criticas ya no se distinguen por color; halo temporal (amarillo nivel 1, rojo nivel 2) solo mientras la punta esta cerca. config.yaml contexto_halo: false lo apaga.",
   "atenuacion_m": [0.11, 0.17],

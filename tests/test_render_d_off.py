@@ -53,6 +53,7 @@ class Shaders(unittest.TestCase):
 
 def _scene(lc=None, proc="pelvis", frames=3):
     from endotrainer.sim3d import app3d
+    lc = {"contexto": "off", **(lc or {})}       # 1.3.64: contexto ON por defecto; el golden es con el contexto apagado
     sim = app3d.Sim3D(320, 180, "test", "cpu", local_cfg=lc, verbose=False, procedure=proc)
     R0, t0 = sim.scope.pose(); raw = app3d.synthetic_box_frame(sim, R0, t0, 320, 180)
     W, Hh = sim.tissue.cfg["field_m"]
@@ -65,6 +66,7 @@ def _scene(lc=None, proc="pelvis", frames=3):
 def _live(lc=None, n=12):
     """Frames completos (fisica + render) con guion fijo; devuelve hashes del render y el informe."""
     from endotrainer.sim3d import app3d
+    lc = {"contexto": "off", **(lc or {})}       # 1.3.64: contexto ON por defecto (solo afecta a la colecistectomia)
     sim = app3d.Sim3D(320, 180, "test", "cpu", local_cfg=lc, verbose=False)
     hs = []; orig = sim.renderer.render
     def spy(*a, **k):

@@ -71,7 +71,7 @@ class Render(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.sims = {}
-        for nombre, lc in (("on", {}), ("off", {"render": {"shader_realista": False}})):
+        for nombre, lc in (("on", {"contexto": "off"}), ("off", {"contexto": "off", "render": {"shader_realista": False}})):   # 1.3.64: contexto ON por defecto
             try:
                 sim = app3d.Sim3D(W_, H_, "test", "cpu", local_cfg=lc, verbose=False, procedure="colecistectomia")
             except Exception as e:  # noqa
