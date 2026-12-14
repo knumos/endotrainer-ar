@@ -351,6 +351,8 @@ class LapRenderer:
                     self.rd_avisos.append(f"render_d.{e_} desactivado: fallo al crear {que}")
         # 1.3.54: shader realista (render.shader_realista; Sim3D lo resuelve por procedimiento). OFF = sin inyeccion.
         self.realista = bool(self.rc.get("shader_realista", False)); self.real_on = self.realista
+        from .render_f6 import activos as _f6_activos           # 1.3.66 Bloque D F6 (todo off por defecto)
+        self.f6_act, self.f6_motivos = _f6_activos(cfg, self.realista); self.f6 = None
         self._vs_mesh_src, fs = self._mesh_sources()
         self._fs_mesh_src = inject(fs) if self._sombra_on else fs
         if self.smap is not None and self._sombra_on and self.smap["modo"] == "mapa":
@@ -368,6 +370,9 @@ class LapRenderer:
                     self.rd_avisos.append(f"render_d.{e_} desactivado: el shader no compila")
             if self.realista:
                 self.realista = self.real_on = False; self.rd_avisos.append("shader_realista desactivado: el shader no compila")
+            for e_ in ("pelicula_humeda", "sss_espesor", "tension_realista", "isquemia"):
+                if self.f6_act.get(e_):
+                    self.f6_act[e_] = False; self.f6_motivos[e_] = "shader fallo"
             self._vs_mesh_src = VS_MESH; self._fs_mesh_src = inject(FS_MESH) if self._sombra_on else FS_MESH
             self.p_mesh = ctx.program(vertex_shader=VS_MESH, fragment_shader=self._fs_mesh_src)
         self.sombra_last = None                # (n, A, B, P) del ultimo frame (tests y capturas)
@@ -439,6 +444,12 @@ class LapRenderer:
                 _u(self.p_mesh, k_, v_)
         self.b_smoke = ctx.buffer(reserve=4 * 4 * cfg["smoke"]["max"])
         self.vao_smoke = ctx.vertex_array(self.p_pts, [(self.b_smoke, "3f 1f", "pos", "age")])
+        if any(self.f6_act.values()):          # 1.3.66 F6: recursos solo con algun efecto activo
+            from .render_f6 import F6Estado
+            try:
+                self.f6 = F6Estado(self, tissue, cfg, self.f6_act, self.f6_motivos)
+            except Exception as e:             # noqa  (p.ej. el humo soft no compila): F6 off con aviso
+                self.f6 = None; self.rd_avisos.append(f"render.f6 desactivado: {e!r}"[:160])
         self.tool_vaos = []
         self._init_extra()
         # oclusion de la pinza REAL (rama feat/oclusion-pinza): recursos perezosos, solo si alguna herramienta llega con
@@ -584,6 +595,12 @@ class LapRenderer:
             vs = SR.inject_vs(vs); fs = SR.inject_fs(fs)
             if getattr(self, "_vp", None) is not None:
                 fs = SR.inject_vaso(fs)        # 1.3.61 F2: segS (solo con vaso_proc.on)
+            fa = getattr(self, "f6_act", {}) or {}
+            if any(fa.get(e_) for e_ in ("pelicula_humeda", "sss_espesor", "tension_realista", "isquemia")):
+                from . import render_f6 as RF  # 1.3.66 F6: solo inserta (anclas de los demas intactas)
+                if RF.usa_atributo(fa):
+                    vs = RF.inject_vs(vs)
+                fs = RF.inject_fs(fs, fa, RF.f6_cfg(self.cfg))
         if self.detalle is not None:
             from . import detalle_normal as DN
             vs = DN.inject_vs(vs); fs = DN.inject_fs(fs, self._det_gmax)
@@ -733,6 +750,8 @@ class LapRenderer:
                 attrs.append((self.b_rp, "3f", "rp"))
             if self.b_rp_r is not None:        # 1.3.54: reposo para el relieve del shader realista
                 attrs.append((self.b_rp_r, "3f", "rp_r"))
+            if self.f6 is not None and self.f6.b_f6 is not None:     # 1.3.66 F6: (blanqueo, finura) por vertice
+                attrs.append((self.f6.b_f6, "2f", "f6a"))
             self.vao_t = ctx.vertex_array(pm, attrs, self.b_idx, skip_errors=True)
             self._topo = t.topo
         with tm.cpu("cpu_normales"):
@@ -740,6 +759,8 @@ class LapRenderer:
         with tm.cpu("cpu_sangre"):
             self.b_bld.write(t.bleed_weights(x, now).astype(np.float32).tobytes())
         self._tension_vcol(t)
+        if self.f6 is not None:
+            self.f6.atributo(t, len(x))
 
     def _tension_vcol(self, t):
         """1.3.51: mapa de tension (neutro -> ambar -> rojo) desde tissue.last_stretch (solver.stretch por tet) sobre
@@ -749,6 +770,8 @@ class LapRenderer:
             return self._grapado_vcol(t, gp)
         if not getattr(self, "tension_on", True):
             return
+        if (getattr(self, "f6_act", None) or {}).get("tension_realista"):
+            return                             # 1.3.66 F6: blanqueo en el shader, sin ambar/rojo didactico
         st = getattr(t, "last_stretch", None)
         if st is None or getattr(t, "scene", None) is None:
             return
@@ -770,7 +793,7 @@ class LapRenderer:
         from .grapado_proc import blanquear
         st = getattr(t, "last_stretch", None); tc = (getattr(t, "cfg", None) or {}).get("tear") or {}
         warn, lim = float(tc.get("warn_stretch", 1.6)), float(tc.get("stretch", 2.0)); vs = None
-        if getattr(self, "tension_on", True) and st is not None and len(st) == len(t.scene.T):
+        if getattr(self, "tension_on", True) and st is not None and len(st) == len(t.scene.T)                 and not (getattr(self, "f6_act", None) or {}).get("tension_realista"):
             vs = vertex_stretch(st, t.scene.T, len(self.vcol))
         hot = None if vs is None else vs > 0.5 * (1.0 + warn)
         kt = None if hot is None or not hot.any() else (int(hot.sum()), int(round(float(vs[hot].sum()) / 0.02)))
@@ -1027,6 +1050,8 @@ class LapRenderer:
             _u(pm, "rough", 0.42); _u(pm, "wet", 0.7); _u(pm, "alpha", 1.0); _u(pm, "procedural", 0.0)
             if self.realista:
                 _u(pm, "real_on", 1.0 if self.real_on else 0.0); _u(pm, "use_rest", 0.0)
+            if self.f6 is not None:            # 1.3.66 F6: wet, luz casi coaxial, fuentes de isquemia, velo
+                self.f6.uniforms(pm, t, now, R)
         with tm.cpu("cpu_sombra"):             # incluye el heightmap del tejido si nadie lo calculo antes en el frame
             if self._sombra_on:                # sombra sobre estructuras estaticas y tejido; nunca sobre instrumentos
                 from .sombra import project_tools
@@ -1150,7 +1175,10 @@ class LapRenderer:
                         self._extra_draw(rg[ntool][0], n_ext, False)
         # humo
         sm = t.smoke
-        if len(sm):
+        if self.f6 is not None and self.f6.act.get("humo_soft"):
+            with tm.pase("humo"):              # 1.3.66 F6: soft particles + velo (lee la profundidad de la escena)
+                self.f6.dibujar_humo(mvp, near, far)
+        elif len(sm):
             with tm.pase("humo"):
                 ctx.enable(self.mgl.BLEND); ctx.blend_func = self.mgl.SRC_ALPHA, self.mgl.ONE_MINUS_SRC_ALPHA
                 ctx.enable(self.mgl.PROGRAM_POINT_SIZE); ctx.depth_mask = False
@@ -1306,6 +1334,8 @@ class LapRenderer:
         if getattr(self, "_released", False):
             return
         self._released = True
+        if getattr(self, "f6", None) is not None:
+            self.f6.release()
         if getattr(self, "timers", None) is not None:
             self.timers.release()
         for nm in ("vao_extra_sm", "vao_extra", "b_extra_pos", "b_extra_nrm", "b_extra_col", "b_extra_bld", "b_extra_idx"):

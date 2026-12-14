@@ -38,6 +38,11 @@ def _line_side(c, ln):
 _FACES = [(1, 2, 3), (0, 3, 2), (0, 1, 3), (0, 2, 1)]   # caras exteriores (tet orientado det>0)
 
 
+def _humo_soft(cfg):
+    from .render_f6 import humo_soft_on
+    return humo_soft_on(cfg)
+
+
 class Tissue3D:
     contexto = ctx_contacto = None             # 1.3.44 (solo con el contexto encendido)
 
@@ -945,6 +950,12 @@ class Tissue3D:
         self.smoke = np.concatenate([self.smoke, s])[-self.cfg["smoke"]["max"]:]
 
     def _smoke_step(self, dt):
+        hs = self.__dict__.get("_humo_soft")
+        if hs is None:
+            hs = self._humo_soft = _humo_soft(self.cfg)
+        if len(self.smoke) and hs:
+            from .render_f6 import paso_humo                 # 1.3.66 F6: flotacion (solo con render.f6.humo_soft)
+            paso_humo(self.smoke, dt, self.cfg)
         if len(self.smoke):
             self.smoke[:, :3] += self.smoke[:, 3:6] * dt; self.smoke[:, 3:5] *= 0.98; self.smoke[:, 6] += dt
             self.smoke = self.smoke[self.smoke[:, 6] < self.cfg["smoke"]["life_s"]]

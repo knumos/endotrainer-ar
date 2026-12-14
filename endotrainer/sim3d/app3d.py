@@ -632,6 +632,9 @@ class Sim3D:
         lrd = {**((local_cfg.get("sim3d") or {}).get("render_d") or {}), **((local_cfg.get("sim3d_gpu") or {}).get("render_d") or {})}
         if lrd:
             self.c["render_d"] = {**(self.c.get("render_d") or {}), **lrd}
+        _lr6 = local_cfg.get("render") if isinstance(local_cfg.get("render"), dict) else {}
+        if isinstance(_lr6.get("f6"), dict):                # 1.3.66 Bloque D F6: render.f6 de config.yaml (todo off por defecto)
+            self.c["render"] = {**self.c["render"], "f6": {**((self.c["render"].get("f6") or {})), **_lr6["f6"]}}
         # fisica-perf (fisica_perf.py): config.yaml sim3d_gpu.fisica_perf; kill switches, defaults en codigo
         from .fisica_perf import fisica_perf_cfg
         self.c["fisica_perf"], _fpa = fisica_perf_cfg((local_cfg.get("sim3d_gpu") or {}).get("fisica_perf"))
