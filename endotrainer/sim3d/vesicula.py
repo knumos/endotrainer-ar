@@ -383,7 +383,8 @@ class Vesicula:
         self.K = _kernels()
         self.grabs = {}; self.dormida = False; self._quieto = 0; self._t_ant = None
         self.F_vis = self.F; self._vis_ver = 0
-        self.ms = []; self._cull(); self.calentar()
+        self.max_stretch = 1.0; self.tgt = self.x.copy()
+        self.ms = []; self._cull(); self.calentar(); self._asentar()
 
     # ------------------------------------------------------------ capsulas del solver
     def _caps_sync(self, forzar=False):
@@ -400,6 +401,20 @@ class Vesicula:
         x0 = self.g_x.to_numpy().copy()
         self._subpasos(1.0 / 60.0, 1)
         self.g_x.from_numpy(x0); self.g_v.from_numpy(np.zeros((self.n, 3), np.float32))
+
+    def _asentar(self, max_frames=150):
+        """Asienta el cascaron bajo su propio peso al crearlo (una vez, como mucho max_frames cuadros): asi nace dormido y sin
+        coste en reposo, y el primer cuadro de juego no ve el asentamiento."""
+        self.x = self.x0.copy(); xa = self.x0.copy()
+        for _ in range(int(max_frames)):
+            self._subpasos(1.0 / 60.0, int(self.p["substeps"]))
+            xn = self.g_x.to_numpy(); mov = float(np.abs(xn - xa).max()); xa = xn
+            if mov < 2e-6:
+                self._quieto = 20
+                break
+        self.x = xa; self.xprev = xa.copy(); self.volumen = float(self.g_par.to_numpy()[3])
+        if self._quieto >= 20 and self.p["dormir"]:
+            self.dormida = True
 
     # ------------------------------------------------------------ fisica
     def _subpasos(self, dt, ns):

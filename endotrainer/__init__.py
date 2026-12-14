@@ -1,2 +1,2 @@
 """Endotrainer AR."""
-__version__ = "1.3.66"
+__version__ = "1.3.67"
