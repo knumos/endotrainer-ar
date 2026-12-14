@@ -136,6 +136,8 @@ class Grasa(unittest.TestCase):
                 t = np.clip(((fuera[:, :2] - a) @ ab) / max(ab @ ab, 1e-12), 0, 1)
                 dd = np.linalg.norm(fuera[:, :2] - (a + t[:, None] * ab), axis=1)
                 ok |= dd <= R[i] + t * (R[i + 1] - R[i]) + 0.015       # 1.3.61: caida del cubrimiento 4 -> 10 mm
+        # 1.3.63 (Anat): rampa 10 -> 20 mm: la rampa tambien deja grasa fina fuera del poligono, hasta rampa_m
+        ok |= -d[(d < -sc.spacing) & (X[:, 2] > 0.001)] <= float(self.c["fat_huella"]["rampa_m"]) + sc.spacing
         self.assertTrue(ok.all(), fuera[~ok][:5])
         lat = X[(X[:, 0] > 0.080) & (X[:, 1] < 0.030) & (X[:, 2] > 0.001)]
         self.assertEqual(len(lat), 0)                            # lateral a la vesicula: higado/lecho, sin grasa
