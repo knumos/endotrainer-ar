@@ -224,6 +224,15 @@ def p1_penalizacion(vp, pz=None):
         elif zona == "fuera":
             fuera += 1
     pts += min(fuera * g("clip_fuera_zona"), g("clip_fuera_zona_max", 3.0))
+    cerca = 0                                                # 1.3.68 (propuesta de Anat; peso 0 = apagado): corte pegado a un clip
+    if g("corte_cerca_clip") > 0:
+        for ct in cortes:
+            if ct.get("limpio") and ct.get("s_mm") is not None:
+                s_ = float(ct["s_mm"])
+                ds = [max(float(q.get("a_mm", q.get("s_mm", 1e9)) ) - s_, s_ - float(q.get("b_mm", q.get("s_mm", -1e9))), 0.0)
+                      for q in sellos if q.get("vaso") == ct.get("vaso") and (q.get("a_mm") is not None or q.get("s_mm") is not None)]
+                if ds and min(ds) < g("corte_cerca_clip_mm", 2.0):
+                    pts += g("corte_cerca_clip"); cerca += 1
     for ct in cortes:
         if ct.get("fuga") or (ct.get("biliar") and not ct.get("limpio")):
             pts += g("fuga_biliar"); fugas += 1
@@ -239,8 +248,12 @@ def p1_penalizacion(vp, pz=None):
         tips.append(f"{cfuera} corte(s) fuera de la zona de corte: corta entre los clips proximales y el distal.")
     if fugas:
         tips.append("Conducto cortado sin clipar: fuga biliar. Clipa antes de cortar.")
+    if cerca:
+        tips.append(f"{cerca} corte(s) a menos de {g('corte_cerca_clip_mm', 2.0):g} mm de un clip: deja un muñón de 2-4 mm más allá del clip proximal.")
     cols = {"p1_puntos": round(pts, 1), "p1_sellos_prohibidos": prohib, "p1_clips_fuera_zona": fuera,
             "p1_clips_insuficientes": insuf, "p1_cortes_fuera_zona": cfuera, "p1_fugas_biliares": fugas}
+    if g("corte_cerca_clip") > 0:
+        cols["p1_cortes_cerca_clip"] = cerca                 # 1.3.68: al final; solo con el peso encendido
     return pts, cols, tips
 
 

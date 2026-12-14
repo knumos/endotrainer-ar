@@ -10,9 +10,10 @@
  },
  "contexto_cfg": {
   "activo": "on",
+ "anat_p1": {"_nota": "1.3.68 (Anat P1/P2, spec_col_lapmentor.md filas 2, 7-8, 10, 12 y 3a/3c): cambios del CAMPO y modos de practica, TODOS APAGADOS por defecto (apagado = 1.3.67 bit a bit). Solo con el contexto encendido. config.yaml contexto_anat: {clave: true} los enciende. cistico_oblicuo: conducto cistico mas oblicuo (largo 34 mm) y zonas CVS del hepatocistico ampliadas; peritoneo: lamina rasgable (capa superficial de la grasa, E x10, umbral de desgarro menor); duodeno_grasa: color mas apagado de D1 y lamina de grasa por delante (solo dibujo); alerta_traccion: metrica/evento de traccion que cierra el triangulo (requiere vesicula.on; el cartel solo con contexto_ayuda); modo_tarea: arranca con la CVS hecha (grasa del hepatocistico retirada) para practicar solo clips y corte. APROXIMADO (docente).", "cistico_oblicuo": false, "peritoneo": false, "duodeno_grasa": false, "alerta_traccion": false, "modo_tarea": false},
   "penalizaciones_p1": {"_nota": "1.3.64 (Anat P1, hallazgos_v1361 s.2-3; aprobado por Oswaldo el 14 dic 2026 con el corte fuera de zona en -4 y el bipolar en el conducto = sello prohibido -10 sin doble conteo). Puntos de seguridad, APROXIMADO (docente). Solo con el contexto encendido y sim3d_gpu.vaso_proc.on (sin vaso_proc no hay sellos ni cortes). Un sello puntua UNA vez: energia sobre el conducto cistico = sello prohibido (-10) aunque ademas caiga en la zona prohibida; clip/sello en la zona prohibida: -10 en el conducto, -5 en la arteria; clip o sello de arteria fuera de las zonas validas: -1 c/u hasta -3; corte con < 2 clips/sellos proximales validos: -5 (no se suma si el vaso ya tiene un sello prohibido); corte fuera de la zona corte: -4; conducto cortado sin clipar (fuga biliar): -5. El sangrado arterial sigue puntuando por la regla de sangrados sin coagular de siempre.",
    "sello_prohibido_conducto": 10, "sello_prohibido_arteria": 5, "clip_fuera_zona": 1, "clip_fuera_zona_max": 3,
-   "clips_proximales_insuficientes": 5, "corte_fuera_zona": 4, "fuga_biliar": 5},
+   "clips_proximales_insuficientes": 5, "corte_fuera_zona": 4, "fuga_biliar": 5, "_corte_cerca_clip": "1.3.68 (propuesta de Anat, hallazgos_v1361 s.2: corte a < 2 mm del borde de un clip = -5; PENDIENTE de aprobacion de Oswaldo, por eso 0 = apagado). Con peso > 0 puntua cada corte limpio a menos de corte_cerca_clip_mm del borde del clip/sello mas cercano del mismo vaso.", "corte_cerca_clip": 0, "corte_cerca_clip_mm": 2.0},
   "_activo": "1.3.64 (aprobado por Oswaldo, 14 dic 2026 05:46): ENCENDIDO por defecto en la colecistectomia (los demas procedimientos no tienen contexto). --contexto off (main3d.py) o 'contexto: off' en config.yaml lo apagan; apagado = imagen y puntaje identicos al golden (v1.3.43). Antes (1.3.44-1.3.63): off.",
   "halo": true,
   "_halo": "Aspecto realista: las criticas ya no se distinguen por color; halo temporal (amarillo nivel 1, rojo nivel 2) solo mientras la punta esta cerca. config.yaml contexto_halo: false lo apaga.",
@@ -62,6 +63,15 @@
     "vena": [0.40, 0.25, 0.40],
     "ganglio": [0.70, 0.48, 0.40]
    },
+   "nucleo_p1": {"_nota": "1.3.68: cambios del campo de la spec de Anat que solo se aplican con el contexto encendido Y su bandera de contexto_cfg.anat_p1 (apagadas por defecto).",
+    "cistico_oblicuo": {"_nota": "Fila 2: cistico mas oblicuo (union en (0,026, 0,050, 0,007), largo 34 mm, mismo radio) y fila 10: zonas CVS hepatocisticas anterior/posterior ampliadas (tercio inferior ya estaba).",
+     "estructuras": {"Conducto cístico (ligar tras CVS)": {"pts": [[0.026, 0.05, 0.007], [0.036, 0.046, 0.009], [0.047, 0.04, 0.011], [0.056, 0.035, 0.012]]}},
+     "zonas_cvs": {"anterior": {"min": [0.03, 0.008, 0.0115], "max": [0.06, 0.046, 0.03]}, "posterior": {"min": [0.03, 0.008, 0.007], "max": [0.06, 0.046, 0.0115]}}},
+    "peritoneo": {"_nota": "Filas 7-8 / s.4: lamina rasgable = capa superficial de la losa de grasa (mat 2, ~1 celda), E x10 (30 kPa), desgarro con stretch_capa 1,5 (< tear.stretch 2,0). Cuenta como grasa para la CVS: la zona queda limpia con la lamina abierta y la grasa retirada. APROXIMADO.",
+     "layers": [{"depth_m": 0.0015, "depth_celdas": 0.75, "mat": 2, "E": 30000.0, "nu": 0.45, "rho": 920.0}], "tear": {"stretch_capa": 1.5}, "colors": {"pared": [0.9, 0.72, 0.56]}},
+    "duodeno_grasa": {"_nota": "Fila 12: D1 mas apagado y lamina de grasa de 3,5 mm por delante de la mitad medial (z +4 mm). Solo dibujo (clase pieza): el duodeno no-go sigue igual.",
+     "color_duodeno": [0.62, 0.46, 0.42],
+     "piezas": [{"nombre": "Grasa del ligamento hepatoduodenal: lámina por delante de D1 (visual)", "clase": "pieza", "material": "grasa", "color": [0.8, 0.6, 0.3], "primitivas": [{"tipo": "lamina", "o": [0.03, 0.061, 0.0245], "u": [0.016, 0.0, 0.0], "v": [0.0, 0.012, 0.0], "e": 0.0035}]}]}},
    "nucleo": {
     "_nota": "1.3.60 (Anat P0 1, 2, 5 y 6; spec_col_lapmentor.md): cambios del CAMPO que se aplican SOLO con el contexto encendido (contexto.aplicar). Con el contexto apagado la escena, la imagen y el puntaje son los de 1.3.59 (golden sin tocar). APROXIMADO (docente).",
     "estructuras": {

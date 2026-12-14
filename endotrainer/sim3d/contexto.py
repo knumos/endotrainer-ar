@@ -457,6 +457,10 @@ def aplicar(cfg, procedure, local_cfg=None):
     nu = p.get("nucleo")
     if nu:
         _aplicar_nucleo(c, cfg, nu)
+    fl = anat_p1(cc, local_cfg)                  # 1.3.68: banderas de Anat P1/P2 (todas apagadas por defecto)
+    cc["anat_p1_efectivo"] = fl
+    if p.get("nucleo_p1") and any(fl.values()):
+        _aplicar_p1(c, p["nucleo_p1"], fl)
     ves = vesicula_color(cc, local_cfg)
     cc["vesicula_color_efectivo"] = ves
     c["contexto"] = [_con_color_vesicula(o, ves) for o in c["contexto"]]
@@ -464,6 +468,43 @@ def aplicar(cfg, procedure, local_cfg=None):
         c["contexto"] = [({**o, "dibujar": False} if o.get("material") == "vesicula" else o) for o in c["contexto"]]
     c["contexto_activo"] = True
     return c
+
+
+ANAT_P1_CLAVES = ("cistico_oblicuo", "peritoneo", "duodeno_grasa", "alerta_traccion", "modo_tarea")
+
+
+def anat_p1(cc, local_cfg=None):
+    """1.3.68: banderas de Anat P1/P2, TODAS apagadas por defecto. contexto_cfg.anat_p1 (JSON) y config.yaml contexto_anat
+    ({clave: true}) las encienden. Claves desconocidas se ignoran."""
+    f = {k: False for k in ANAT_P1_CLAVES}
+    for src in ((cc or {}).get("anat_p1"), (local_cfg or {}).get("contexto_anat")):
+        if isinstance(src, dict):
+            for k, v in src.items():
+                if k in f:
+                    f[k] = _on(v)
+    return f
+
+
+def _aplicar_p1(c, p1, fl):
+    """1.3.68: cambios del campo por bandera (copias: no muta cfg ni el JSON). Se aplican DESPUES del nucleo."""
+    co = p1.get("cistico_oblicuo")
+    if fl.get("cistico_oblicuo") and co:
+        rep = co.get("estructuras") or {}
+        c["structures"] = [({**s, **rep[s["name"]]} if s["name"] in rep else s) for s in c.get("structures", [])]
+        zr = co.get("zonas_cvs") or {}
+        if zr and c.get("mobilization"):
+            c["mobilization"] = [({**z, **zr[z.get("hud")]} if z.get("hud") in zr else z) for z in c["mobilization"]]
+    pe = p1.get("peritoneo")
+    if fl.get("peritoneo") and pe:
+        c["layers"] = list(c.get("layers") or []) + [dict(x) for x in pe.get("layers", [])]
+        c["tear"] = {**c.get("tear", {}), **(pe.get("tear") or {})}
+        c["colors"] = {**c.get("colors", {}), **(pe.get("colors") or {})}
+    dg = p1.get("duodeno_grasa")
+    if fl.get("duodeno_grasa") and dg:
+        obj = []
+        for o in c.get("contexto", []):
+            obj.append({**o, "color": list(dg["color_duodeno"])} if o.get("nombre", "").startswith("Duodeno D1-D2") and dg.get("color_duodeno") else o)
+        c["contexto"] = obj + [dict(x) for x in dg.get("piezas", [])]
 
 
 VESICULA_COLOR_DEFECTO = {"a": [0.60, 0.64, 0.58], "b": [0.72, 0.70, 0.66], "rosa": [0.78, 0.60, 0.58], "rosa_frac": 0.30,

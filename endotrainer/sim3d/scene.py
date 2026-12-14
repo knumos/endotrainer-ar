@@ -206,7 +206,10 @@ class Scene:
         rho = np.where(self.mat == 1, m["ganglio"]["rho"], m["grasa"]["rho"])
         # capas superficiales (p.ej. pared rectal en TAMIS): material >=2 en los tets a <depth de la superficie
         for ly in cfg.get("layers", []):
-            sel = (self.mat == 0) & (cent[:, 2] > fat_top(cent[:, 0], cent[:, 1], cfg) - ly["depth_m"])
+            ftop = fat_top(cent[:, 0], cent[:, 1], cfg); dep = ly["depth_m"]
+            if ly.get("depth_celdas"):             # 1.3.68: espesor en celdas (peritoneo): max(depth_m, k * top / nz). Sin la clave = como antes
+                dep = np.maximum(dep, float(ly["depth_celdas"]) * ftop / nz)
+            sel = (self.mat == 0) & (cent[:, 2] > ftop - dep)
             self.mat[sel] = ly["mat"]; E = np.where(sel, ly["E"], E); nu = np.where(sel, ly["nu"], nu); rho = np.where(sel, ly["rho"], rho)
         # 1.3.60 F1 1.3 (Phys): rigidez por zona, E x mult en los tets cuyo centroide cae en la zona (AABB min/max o
         # esfera c/r; "mat" opcional: grasa | ganglio | capa). Lista vacia (defecto) = materiales de siempre.

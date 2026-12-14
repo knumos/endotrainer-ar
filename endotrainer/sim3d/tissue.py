@@ -710,6 +710,12 @@ class Tissue3D:
             cc = x[self.scene.T[cand]].mean(1)
             nc = np.linalg.norm(cc - c, axis=1) < 4 * tc["radius"]
             m = float(st[cand[nc]].max()) if nc.any() else 1.0
+            if tc.get("stretch_capa") and nc.any():          # 1.3.68 (OFF): la lamina (mat >= 2) se desgarra con un stretch menor
+                sel_ = cand[nc]; lay_ = self.scene.mat[sel_] >= 2
+                if lay_.any():
+                    s_ = st[sel_]
+                    s_ = np.where(lay_, 1.0 + (s_ - 1.0) * (float(tc["stretch"]) - 1.0) / max(1e-6, float(tc["stretch_capa"]) - 1.0), s_)
+                    m = float(s_.max())
             g["m"] = m                          # 1.3.62: ultimo estiramiento junto al agarre (lift_pausa_aviso)
             self.max_stretch = max(self.max_stretch, m)
             fx = getattr(self, "fx", None)

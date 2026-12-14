@@ -1,0 +1,154 @@
+"""v1.3.68: Anat P1/P2 de la colecistectomia (banderas TODAS apagadas por defecto)."""
+import copy
+import unittest
+
+import numpy as np
+
+from endotrainer.sim3d import app3d, contexto as CX, scoring
+
+try:
+    from endotrainer.sim3d import backend
+    import taichi  # noqa: F401
+    HAS_TI = True
+except Exception:  # pragma: no cover
+    HAS_TI = False
+
+CIST = "Conducto cístico (ligar tras CVS)"
+
+
+def cfg_ctx(anat=None, extra=None, local=None):
+    cfg = app3d._merge(app3d.proc_cfg("colecistectomia"), extra or {})
+    lc = dict(local or {})
+    if anat:
+        lc["contexto_anat"] = anat
+    return CX.aplicar(cfg, "colecistectomia", lc or None)
+
+
+class Banderas(unittest.TestCase):
+    def test_todas_apagadas_por_defecto(self):
+        c = cfg_ctx()
+        self.assertEqual(c["contexto_cfg"]["anat_p1_efectivo"], {k: False for k in CX.ANAT_P1_CLAVES})
+        self.assertFalse(c.get("layers")); self.assertNotIn("stretch_capa", c["tear"])
+
+    def test_apagadas_cfg_identica(self):
+        a = cfg_ctx(); b = cfg_ctx({"cistico_oblicuo": False, "peritoneo": "off", "claves_raras": True})
+        for k in ("structures", "mobilization", "contexto", "tear", "colors", "layers"):
+            self.assertEqual(a.get(k), b.get(k), k)
+
+    def test_yaml_enciende_y_no_muta(self):
+        base = app3d.proc_cfg("colecistectomia"); snap = copy.deepcopy(base)
+        c = CX.aplicar(base, "colecistectomia", {"contexto_anat": {"peritoneo": "on"}})
+        self.assertTrue(c["contexto_cfg"]["anat_p1_efectivo"]["peritoneo"]); self.assertTrue(c["layers"])
+        self.assertEqual(base, snap)
+
+    def test_sin_contexto_no_hace_nada(self):
+        c = CX.aplicar(app3d.proc_cfg("pelvis"), "pelvis", {"contexto_anat": {"peritoneo": True}})
+        self.assertNotIn("contexto_cfg", c)
+
+
+class CisticoOblicuo(unittest.TestCase):
+    def test_trazado_y_zonas(self):
+        c0, c1 = cfg_ctx(), cfg_ctx({"cistico_oblicuo": True})
+        s0 = [s for s in c0["structures"] if s["name"] == CIST][0]; s1 = [s for s in c1["structures"] if s["name"] == CIST][0]
+        self.assertEqual(s1["pts"][0], [0.026, 0.05, 0.007]); self.assertEqual(s1["pts"][-1], s0["pts"][-1])
+        self.assertEqual(s1["radius"], s0["radius"])
+        L = sum(float(np.linalg.norm(np.diff(np.asarray(s1["pts"]), axis=0), axis=1).sum()) for _ in [0]) * 1000
+        self.assertTrue(33.0 < L < 35.5, L)                         # largo ~34 mm (spec fila 2)
+        z = {m.get("hud"): m for m in c1["mobilization"]}
+        self.assertEqual(z["anterior"]["min"], [0.03, 0.008, 0.0115]); self.assertEqual(z["posterior"]["max"], [0.06, 0.046, 0.0115])
+        self.assertEqual({m.get("hud"): m for m in c0["mobilization"]}["anterior"]["max"], [0.058, 0.036, 0.03])
+
+    def test_resto_igual(self):
+        c0, c1 = cfg_ctx(), cfg_ctx({"cistico_oblicuo": True})
+        n0 = {s["name"]: s for s in c0["structures"]}; n1 = {s["name"]: s for s in c1["structures"]}
+        self.assertEqual(set(n0), set(n1))
+        for k in n0:
+            if k != CIST:
+                self.assertEqual(n0[k], n1[k], k)
+        self.assertEqual(c0["vaso_zonas"], c1["vaso_zonas"])
+
+
+class Duodeno(unittest.TestCase):
+    def test_color_y_lamina(self):
+        c0, c1 = cfg_ctx(), cfg_ctx({"duodeno_grasa": True})
+        d = [o for o in c1["contexto"] if o["nombre"].startswith("Duodeno D1-D2")][0]
+        self.assertEqual(d["color"], [0.62, 0.46, 0.42]); self.assertNotIn("color", [o for o in c0["contexto"] if o["nombre"].startswith("Duodeno D1-D2")][0])
+        self.assertEqual(len(c1["contexto"]), len(c0["contexto"]) + 1)
+        pz = c1["contexto"][-1]; self.assertEqual(pz["clase"], "pieza"); self.assertEqual(pz["material"], "grasa")
+        self.assertEqual([s for s in c1["structures"]], [s for s in c0["structures"]])      # el no-go no se mueve
+
+
+class CorteCercaClip(unittest.TestCase):
+    VP = {"sellos": [{"vaso": "c", "como": "clip", "zona": "proximal1", "s_mm": 9.5, "a_mm": 8.5, "b_mm": 10.5, "biliar": True},
+                     {"vaso": "c", "como": "clip", "zona": "proximal2", "s_mm": 14.5, "a_mm": 13.5, "b_mm": 15.5, "biliar": True},
+                     {"vaso": "c", "como": "clip", "zona": "distal", "s_mm": 26.5, "a_mm": 25.5, "b_mm": 27.5, "biliar": True}],
+          "cortes": [{"vaso": "c", "limpio": True, "proximales_ok": True, "zona": "corte", "s_mm": 16.0, "biliar": True}]}
+
+    def test_peso_cero_no_cambia(self):
+        pz = {"corte_fuera_zona": 4}
+        pts, cols, tips = scoring.p1_penalizacion(self.VP, pz)
+        self.assertEqual(pts, 0.0); self.assertNotIn("p1_cortes_cerca_clip", cols)
+
+    def test_corte_pegado_al_clip(self):
+        pz = {"corte_cerca_clip": 5, "corte_cerca_clip_mm": 2.0}
+        pts, cols, tips = scoring.p1_penalizacion(self.VP, pz)
+        self.assertEqual(pts, 5.0); self.assertEqual(cols["p1_cortes_cerca_clip"], 1); self.assertTrue(any("clip" in t for t in tips))
+        self.assertEqual(list(cols)[-1], "p1_cortes_cerca_clip")                       # columna al final
+
+    def test_corte_a_3_mm_no_penaliza(self):
+        vp = copy.deepcopy(self.VP); vp["cortes"][0]["s_mm"] = 18.6
+        pts, cols, _ = scoring.p1_penalizacion(vp, {"corte_cerca_clip": 5, "corte_cerca_clip_mm": 2.0})
+        self.assertEqual(pts, 0.0); self.assertEqual(cols["p1_cortes_cerca_clip"], 0)
+
+
+@unittest.skipUnless(HAS_TI, "taichi")
+class Peritoneo(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        backend.init(["cpu"])
+
+    def _t(self, anat=None, tear=None):
+        from endotrainer.sim3d.tissue import Tissue3D
+        from tests.test_v1_3_60_f1 import _FX
+        cfg = cfg_ctx(anat)
+        if tear is not None:
+            cfg = dict(cfg); cfg["tear"] = {**cfg["tear"], **tear}
+        t = Tissue3D(cfg, "media"); t.fx = _FX(); return t
+
+    def _pull(self, t):
+        from tests.test_v1_3_60_f1 import run, top_vertex
+        run(t, None, None, 30); p0 = top_vertex(t)
+        run(t, p0 + np.array([0, 0, 0.03]), "ABIERTA", 2); run(t, p0, "CERRADA", 2)
+        for k in range(90):
+            run(t, p0 + np.array([0, 0, 0.0007 * k]), "CERRADA", 1)
+            if t.tears:
+                return 0.7 * k
+        return None
+
+    def test_off_sin_capa(self):
+        t = self._t(); self.assertEqual(int((t.scene.mat == 2).sum()), 0)
+
+    def test_on_capa_rigida_superficial(self):
+        t = self._t({"peritoneo": True}); m2 = t.scene.mat == 2
+        self.assertGreater(int(m2.sum()), 50); self.assertLess(m2.mean(), 0.3)
+        cz = t.scene.X[t.scene.T].mean(1)[:, 2]
+        self.assertGreater(float(cz[m2].mean()), float(cz[t.scene.mat == 0].mean()))        # la capa esta ARRIBA
+        mu = t.scene.mu
+        self.assertGreater(float(mu[m2].mean()), 8 * float(mu[t.scene.mat == 0].mean()))
+        self.assertTrue(t.fat[m2].all())                                                # retirable como la grasa
+
+    def test_lamina_se_desgarra_antes(self):
+        on = self._pull(self._t({"peritoneo": True}))
+        ctrl = self._pull(self._t({"peritoneo": True}, {"stretch_capa": None}))
+        self.assertIsNotNone(on); self.assertTrue(ctrl is None or on < ctrl, (on, ctrl))
+
+    def test_cvs_cuenta_la_capa(self):
+        t = self._t({"peritoneo": True})
+        z = [m for _, m, cv, _ in t.mob_zones if cv][0]
+        self.assertTrue((t.scene.mat[z] == 2).any())                                    # la capa cae dentro de la zona CVS
+        t._deactivate(np.nonzero(z)[0])
+        self.assertGreaterEqual(t.cvs_zone_pcts()[t.mob_zones[0][0]], 99.0)
+
+
+if __name__ == "__main__":
+    unittest.main()
