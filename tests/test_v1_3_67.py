@@ -254,5 +254,35 @@ class Render(unittest.TestCase):
                 s.renderer.release()
 
 
+class PuntuacionPerforacion(unittest.TestCase):
+    def rep(self, **d):
+        base = {"preset": "test", "invasiones_zona_critica": 0, "energia_cerca_critica": 0, "desgarros": 0, "desgarros_junto_a_critica": 0,
+                "sangrados": 0, "sangrados_coagulados": 0, "grasa_retirada_pct": 50.0, "ganglios_expuestos": {}, "eventos": []}
+        base.update(d)
+        return {"procedimiento": "colecistectomia", "duracion_s": 60.0, "diseccion_3d": base}
+
+    def test_sin_vesicula_igual(self):
+        from endotrainer.sim3d import scoring as SC
+        a = SC.summarize(self.rep()); b = SC.summarize(self.rep(vesicula={"perforaciones": 0}))
+        self.assertEqual(a["seguridad"], b["seguridad"]); self.assertEqual(a["puntuacion"], b["puntuacion"])
+
+    def test_perforacion_resta_5_por_perforacion(self):
+        from endotrainer.sim3d import scoring as SC
+        a = SC.summarize(self.rep())
+        b = SC.summarize(self.rep(vesicula={"perforaciones": 1}, eventos=[{"t": 3.0, "tipo": "vesicula_perforada", "bilis": True}]))
+        c = SC.summarize(self.rep(vesicula={"perforaciones": 2}, eventos=[{"t": 3.0, "tipo": "vesicula_perforada"}, {"t": 9.0, "tipo": "vesicula_perforada"}]))
+        self.assertEqual(a["seguridad"] - b["seguridad"], 5); self.assertEqual(a["seguridad"] - c["seguridad"], 10)
+        self.assertEqual(SC.COLUMNS[-1], "p1_fugas_biliares")                 # sin columnas nuevas
+
+    def test_sin_doble_conteo_con_fuga_biliar(self):
+        from endotrainer.sim3d import scoring as SC
+        d = {"vesicula": {"perforaciones": 1}, "eventos": [{"t": 3.0, "tipo": "vesicula_perforada", "fuga_biliar": True}]}
+        self.assertEqual(SC.vesicula_penalizacion(1, d), (0.0, 0))
+        d = {"contexto": {}, "vasos_proc": {}, "eventos": [{"t": 3.0, "tipo": "vesicula_perforada"}, {"t": 3.4, "tipo": "vaso_fuga_biliar"}]}
+        self.assertEqual(SC.vesicula_penalizacion(1, d), (0.0, 0))
+        d = {"contexto": {}, "vasos_proc": {}, "eventos": [{"t": 3.0, "tipo": "vesicula_perforada"}, {"t": 30.0, "tipo": "vaso_fuga_biliar"}]}
+        self.assertEqual(SC.vesicula_penalizacion(1, d), (5.0, 1))            # fuga independiente: cada una cuenta
+
+
 if __name__ == "__main__":
     unittest.main()

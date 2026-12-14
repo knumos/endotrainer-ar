@@ -144,6 +144,12 @@ def summarize(rep, history=None):
         sep = [p["separacion_mm"] for p in per if p["separacion_mm"]]
         if len(sep) >= 2 and np.std(sep) / np.mean(sep) > 0.3:
             tips.append("Separación entre puntos irregular: intenta 4-5 mm constantes.")
+    ves_ = d.get("vesicula") if isinstance(d, dict) else None
+    if ves_ and int(ves_.get("perforaciones") or 0) > 0:      # 1.3.67 (Oswaldo): perforacion de la vesicula = -5 en seguridad, como la fuga biliar P1
+        pv, nv = vesicula_penalizacion(int(ves_["perforaciones"]), d)
+        if nv:
+            pen += pv
+            tips.append(f"{nv} perforacion(es) de la vesicula con fuga de bilis: diseca el lecho con la energia lejos de la pared vesicular.")
     pc = (rep.get("puerto") or {}).get("choques")
     if pc is not None:
         s["choques_puerto"] = pc; pen += 2 * pc
@@ -236,6 +242,31 @@ def p1_penalizacion(vp, pz=None):
     cols = {"p1_puntos": round(pts, 1), "p1_sellos_prohibidos": prohib, "p1_clips_fuera_zona": fuera,
             "p1_clips_insuficientes": insuf, "p1_cortes_fuera_zona": cfuera, "p1_fugas_biliares": fugas}
     return pts, cols, tips
+
+
+def vesicula_penalizacion(n_perf, d, pz=None):
+    """1.3.67 (decision de Oswaldo): cada perforacion de la vesicula resta fuga_biliar puntos de seguridad (-5, el mismo peso que la
+    fuga biliar P1 de Anat). Sin doble conteo: una perforacion que ADEMAS disparo el evento de fuga biliar (evento
+    vesicula_perforada con fuga_biliar = true, o un evento vaso_fuga_biliar / fuga_biliar a <= 1 s de la perforacion, con P1 activo, que P1 ya
+    conto) se penaliza UNA sola vez. Devuelve (puntos, perforaciones penalizadas)."""
+    if pz is None:
+        from .contexto import datos
+        pz = (datos().get("contexto_cfg") or {}).get("penalizaciones_p1") or {}
+    evs = (d.get("eventos") or []) if isinstance(d, dict) else []
+    perf = [e for e in evs if e.get("tipo") == "vesicula_perforada"]
+    leaks = [e for e in evs if e.get("tipo") in ("vaso_fuga_biliar", "fuga_biliar")]
+    dup = sum(1 for e in perf if e.get("fuga_biliar"))
+    if leaks and d.get("contexto") is not None and d.get("vasos_proc") is not None:     # fuga biliar P1 ya contada: emparejar por cercania temporal
+        usados = set()
+        for e in perf:
+            if e.get("fuga_biliar"):
+                continue
+            for k, l in enumerate(leaks):
+                if k not in usados and abs(float(l.get("t", -1e9)) - float(e.get("t", 1e9))) <= 1.0:
+                    usados.add(k); dup += 1; break
+    dup = min(dup, int(n_perf))
+    n = max(0, int(n_perf) - dup)
+    return n * float(pz.get("fuga_biliar", 5.0)), n
 
 
 def _levels(s, proc, cfg, d, history):

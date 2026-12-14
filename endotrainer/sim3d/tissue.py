@@ -1071,4 +1071,6 @@ class Tissue3D:
                 **({"grapado_proc": self.grapado.report()} if getattr(self, "grapado", None) is not None else {}),
                 **({"vessel_loop": self.vloop.report()} if getattr(self, "vloop", None) is not None else {}),
                 **({"contratraccion": self.contra.report()} if getattr(self, "contra", None) is not None and self.contra.n_total else {}),
+                **({"vesicula": {"perforaciones": int(self.vesicula.perforaciones)}}
+                   if getattr(self, "vesicula", None) is not None else {}),                 # 1.3.67 F5 (solo con vesicula.on)
                 "eventos": self.events[-50:]}
