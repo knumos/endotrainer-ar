@@ -33,7 +33,7 @@ class Optica(unittest.TestCase):
 
     def test_avance_por_el_mismo_eje(self):
         c = on(); v = c["virtual_scope"]
-        self.assertEqual(v["trocar"], [0.05, 0.16, 0.15]); self.assertEqual(v["aim"], [0.05, 0.12, -0.02])
+        self.assertEqual(v["trocar"], [0.05, 0.16, 0.15]); self.assertEqual(v["aim"], [0.0538, 0.0888, 0.0259])   # 1.3.64 (Anat): encuadre; mismo trocar
         self.assertEqual((v["optic_deg"], v["phi_deg"], v["roll_deg"]), (30, 0, 0))
         vs = VirtualScope(c); self.assertAlmostEqual(vs.advance, 0.10)   # 1.3.63 (Anat): 0,03 -> 0,10
         R, t = vs.pose(); eye = -R.T @ t

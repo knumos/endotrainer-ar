@@ -229,7 +229,7 @@ class Oclusion(unittest.TestCase):
         W, H = c["field_m"]
         for p in [(W / 2, H / 2, 0.01), (0, 0, 0), (W, 0, 0), (0, H, 0), (W, H, 0)]:
             v = np.asarray(p) - eye; v /= np.linalg.norm(v)
-            self.assertLess(np.degrees(np.arccos(v @ R[2])), 25.0, p)
+            self.assertLess(np.degrees(np.arccos(v @ R[2])), 20.0 if p[2] else 35.0, p)   # 1.3.64 (Anat): eje al triangulo; esquinas caudales a ~33 grados desde el trocar
 
 
 if __name__ == "__main__":

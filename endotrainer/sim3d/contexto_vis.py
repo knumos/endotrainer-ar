@@ -45,11 +45,22 @@ void main(){
     if (detalle >= 2) { float l = noise(wp * 700.0); base *= 0.90 + 0.16 * smoothstep(0.25, 0.75, l); }
     float b = noise(wp * 90.0); base *= 0.92 + 0.12 * b;
     r1 = 0.16; k1 = 1.25; r2 = 0.55; k2 = 0.35; wrapk = 0.25;
-  } else if (vm == 2 || vm == 3) {                // serosa de duodeno/estomago, colon
-    float v = detalle >= 1 ? vas(wp, n, 9.0) : 0.0;
-    base = mix(base, vec3(0.55, 0.12, 0.20), v * 0.55);
-    if (vm == 3) { float t = smoothstep(0.82, 0.95, sin(atan(n.y, n.x) * 3.0 + wp.z * 40.0)); base = mix(base, base * 1.18 + 0.04, t * 0.6); }
-    r1 = 0.22; k1 = 1.0; wrapk = 0.35;
+  } else if (vm == 2 || vm == 3) {                // 1.3.64 (Anat): serosa rosa-gris / tostada, vasos serosos finos; colon con tenias y apendices
+    base = mix(base, vec3(0.68, 0.55, 0.47), 0.45);
+    base *= 0.94 + 0.09 * noise(wp * 240.0);       // moteado fino de la serosa (no plastico liso)
+    float v = detalle >= 1 ? vas(wp, n, 24.0) : 0.0;
+    base = mix(base, vec3(0.60, 0.22, 0.21), smoothstep(0.30, 0.95, v) * 0.32);
+    r1 = 0.12; k1 = 0.75; r2 = 0.45; k2 = 0.12; wrapk = 0.16;
+    if (vm == 3) {
+      float a = atan(n.y, n.x) * 3.0 + wp.z * 40.0;
+      float t = smoothstep(0.86, 0.97, sin(a));    // tenia: banda longitudinal blanquecina mas brillante
+      base = mix(base, vec3(0.80, 0.74, 0.64), t * 0.55); r1 = mix(r1, 0.09, t);
+      float s = smoothstep(0.55, 0.80, sin(a - 0.9)); // apendices epiploicos: grumos amarillos junto a la tenia
+      float g = noise(wp * vec3(140.0, 140.0, 60.0)); float ap = s * smoothstep(0.62, 0.78, g);
+      float lob = 0.86 + 0.18 * noise(wp * 520.0);
+      base = mix(base, vec3(0.86, 0.70, 0.34) * lob, ap * 0.85);
+      rim = vec3(1.0, 0.78, 0.40) * pow(1.0 - max(dot(n, V), 0.0), 3.0) * 0.10 * ap;
+    }
   } else if (vm == 4) {                           // epiplon: grasa lobulillar, translucidez falsa
     float l = noise(wp * (detalle >= 2 ? 520.0 : 260.0)); base *= 0.84 + 0.22 * l;
     float v = detalle >= 1 ? vas(wp, n, 14.0) : 0.0; base = mix(base, vec3(0.62, 0.16, 0.12), v * 0.45);
