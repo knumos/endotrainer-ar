@@ -66,6 +66,18 @@ class ManchaReposo:
         s = self.sucio
         self.sucio = (x0, y0, x1, y1) if s is None else (min(s[0], x0), min(s[1], y0), max(s[2], x1), max(s[3], y1))
 
+    def lavar(self, uv, sigma_px, frac):
+        """1.3.62 F3: la irrigacion arrastra la mancha (cantidad x (1 - frac g), g gaussiana)."""
+        n = self.n; cx, cy = float(uv[0]) * n - 0.5, float(uv[1]) * n - 0.5; r = int(np.ceil(3 * sigma_px)) + 1
+        x0, x1 = max(0, int(cx) - r), min(n, int(cx) + r + 2); y0, y1 = max(0, int(cy) - r), min(n, int(cy) + r + 2)
+        if x0 >= x1 or y0 >= y1 or frac <= 0:
+            return
+        X, Y = np.meshgrid(np.arange(x0, x1), np.arange(y0, y1))
+        g = np.exp(-((X - cx) ** 2 + (Y - cy) ** 2) / (2 * sigma_px ** 2)).astype(np.float32)
+        self.data[y0:y1, x0:x1, 0] *= (1.0 - np.float32(frac) * g)
+        s = self.sucio
+        self.sucio = (x0, y0, x1, y1) if s is None else (min(s[0], x0), min(s[1], y0), max(s[2], x1), max(s[3], y1))
+
     def tomar_sucio(self):
         """(x, y, w, h, bytes) del rectangulo cambiado desde la ultima subida, o None."""
         s = self.sucio; self.sucio = None
@@ -213,17 +225,19 @@ def tipo_visual(tissue, b):
 class SangradoVis:
     """Estado visual del sangrado de un tejido (Tissue3D). actualizar() una vez por frame tras subir posiciones."""
 
-    def __init__(self, tissue, n_tex=256, drops_max=256, cfg=SANGRADO_VIS):
-        self.t = tissue; self.cfg = cfg
+    def __init__(self, tissue, n_tex=256, drops_max=256, cfg=SANGRADO_VIS, proc=None):
+        self.t = tissue; self.cfg = cfg; self.proc = proc
         self.W, self.H = map(float, tissue.cfg["field_m"])
         self.mancha = ManchaReposo(n_tex); self.charco = CharcoMundo(72, (self.W, self.H), cfg); self.gotas = Gotas(drops_max, cfg)
+        if proc is not None:                         # 1.3.62 F3: charco y gotas del modelo fisico (FluidoProc)
+            self.charco = proc.charco; self.gotas = proc.gotas; self._pv = -1
         self.fuentes = []                            # por indice de t.bleeds: {vi, uv, tipo}
         self.t_ini = None; self.t_prev = None; self.fila = 0; self.charco_cambio = True; self.acc_mancha = 0.0
         X = np.asarray(tissue.scene.X, float)
         self.uv = np.clip(X[:, :2] / np.array([self.W, self.H]), 0.0, 1.0)
 
     def reset(self):
-        self.__init__(self.t, self.mancha.n, self.gotas.cap, self.cfg)
+        self.__init__(self.t, self.mancha.n, self.gotas.cap, self.cfg, self.proc)
 
     def _registrar(self, x):
         F = self.t.surface(); vs = np.unique(np.asarray(F).ravel()) if len(F) else np.arange(len(x))
@@ -260,8 +274,40 @@ class SangradoVis:
             ch.fijar_alturas((r0, r1, j0, j1), self.t.height_cells(II, JJ, 72))
             self.fila = (r1 + 1 - i0) % (i1 - i0 + 1)
 
+    def _actualizar_proc(self, x, now):
+        """1.3.62 F3: solo la mancha (fuentes que sangran de verdad, cantidad ~ caudal) y su lavado con la irrigacion;
+        el charco y las gotas son los de FluidoProc (fisica, masa conservada)."""
+        c = self.cfg; t = self.t; pr = self.proc
+        if self.t_ini is None or now < (self.t_prev or now):
+            self.t_ini = now; self.t_prev = now
+        dt = float(np.clip(now - self.t_prev, 0.0, 0.1)); self.t_prev = now
+        trel = now - self.t_ini
+        if len(t.bleeds) > len(self.fuentes):
+            self._registrar(x)
+        self.acc_mancha += dt
+        if self.acc_mancha >= c["mancha_cada_s"] - 1e-9:
+            bc = t.cfg["bleed"]
+            for b, f, fp in zip(t.bleeds, self.fuentes, pr.fuentes):
+                if fp["q"] <= 0 or fp["vi"] is None and fp["tipo"] == "bilis":
+                    continue
+                gr = min(1.0, max(0.0, now - b["t0"]) / bc["grow_s"])
+                sig_px = max(0.8, 0.45 * bc["radius_m"] * (0.3 + 0.7 * gr) / self.W * self.mancha.n)
+                k = min(1.5, 0.35 + fp["q"] / max(fp["Q"], 1e-9))
+                tipo = fp["tipo"] if fp["tipo"] in _ART else "venoso"
+                self.mancha.depositar(f["uv"], sig_px, c["mancha_s"][tipo] * k * self.acc_mancha, trel, _ART[tipo])
+            for p in pr.irrigando.values():
+                if self.charco.dentro(p):
+                    uv = np.clip(np.asarray(p[:2], float) / np.array([self.W, self.H]), 0, 1)
+                    self.mancha.lavar(uv, max(1.0, 0.008 / self.W * self.mancha.n), 1.0 - np.exp(-0.8 * self.acc_mancha))
+            self.acc_mancha = 0.0
+        if pr.charco.version != self._pv:
+            self._pv = pr.charco.version; self.charco_cambio = True
+        return trel
+
     def actualizar(self, x, now):
         """x: positions() del frame (float32), now: tiempo del render (s). Determinista dado (x, now, t.bleeds)."""
+        if self.proc is not None:
+            return self._actualizar_proc(x, now)
         c = self.cfg; t = self.t
         if self.t_ini is None or len(t.bleeds) < len(self.fuentes) or now < (self.t_prev or now):
             self.reset(); self.t_ini = now; self.t_prev = now
@@ -364,10 +410,58 @@ def inject_fs(fs, cfg=SANGRADO_VIS):
               .replace(A_FS_SPEC, A_FS_SPEC + " spec *= mix(1.0, 1.4, blw);"))
 
 
-def fs_gotas(fs_pts, cfg=SANGRADO_VIS):
-    """Programa APARTE para las gotas (FS_PTS del humo intacto): misma forma de punto, color de sangre."""
+def fs_gotas(fs_pts, cfg=SANGRADO_VIS, color=None, k=4.0, amax=1.0):
+    """Programa APARTE para las gotas (FS_PTS del humo intacto): misma forma de punto, color de sangre (o el dado)."""
     assert fs_pts.count(A_PTS_OUT) == 1
-    return fs_pts.replace(A_PTS_OUT, "o = vec4(%s, min(1.0, a * 4.0)); }" % _glsl_vec(cfg["c_arterial"]))
+    c = cfg["c_arterial"] if color is None else color
+    return fs_pts.replace(A_PTS_OUT, "o = vec4(%s, min(%.3f, a * %.3f)); }" % (_glsl_vec(c), amax, k))
+
+
+# 1.3.62 F3: charco fisico (FluidoProc) con dos canales. Sangre por Beer-Lambert: la hemoglobina absorbe mucho mas
+# verde/azul que rojo (Prahl, OMLC), asi una pelicula fina tine de rojo el tejido y 1 mm ya es casi opaco (rojo muy
+# oscuro). Coeficientes por mm APROXIMADOS (criterio visual, no espectros medidos). El agua no absorbe: moja (rugosidad
+# baja, especular alta) y oscurece un poco el tejido; diluye la sangre solo porque la extiende (misma cantidad).
+# gotas del modelo fisico: esfera pequena sombreada (difusa + brillo especular), tamano constante en pantalla
+VS_GOTA = """#version 330
+uniform mat4 mvp; uniform float scale; in vec3 pos; in float age; out float va;
+void main(){ vec4 c = mvp * vec4(pos, 1.0); gl_Position = c; va = age; gl_PointSize = max(1.5, scale / max(c.w, 0.01)); }"""
+FS_GOTA = """#version 330
+uniform float life; uniform vec3 dcol; uniform float dalpha; in float va; out vec4 o;
+void main(){ vec2 q = gl_PointCoord * 2.0 - 1.0; float r = dot(q, q); if (r > 1.0) discard;
+  vec3 n = vec3(q.x, -q.y, sqrt(1.0 - r)); vec3 L = normalize(vec3(-0.3, 0.4, 0.85));
+  float df = 0.30 + 0.70 * max(dot(n, L), 0.0); float sp = pow(max(dot(reflect(-L, n), vec3(0.0, 0.0, 1.0)), 0.0), 48.0);
+  float a = dalpha * (1.0 - 0.5 * clamp(va / life, 0.0, 1.0)) * (1.0 - smoothstep(0.85, 1.0, r));
+  o = vec4(dcol * df + vec3(0.9) * sp, max(a, sp * 0.85 * (1.0 - r))); }"""
+C_GOTA_SANGRE = (0.34, 0.015, 0.02)
+SIGMA_SANGRE_MM = (1.6, 22.0, 18.0)
+C_SANGRE_CUERPO = (0.085, 0.0055, 0.0075)
+GOTA_AGUA = (0.80, 0.84, 0.86)
+
+
+def inject_fs_proc(fs, cfg=SANGRADO_VIS):
+    """Como inject_fs (misma mancha) pero el charco lee bl_pool RGBA = (sangre m, nivel, agua m, 0)."""
+    for a in (A_FS_IN, A_FS_BASE, A_FS_ROUGH, A_FS_SPEC):
+        assert fs.count(a) == 1, a
+    head = (A_FS_IN + " in vec3 vr;\nuniform sampler2D bl_st; uniform sampler2D bl_pool; uniform float bl_on; uniform float bl_t;"
+            " uniform vec2 bl_field; uniform float bl_pool_on;")
+    body = (A_FS_BASE + "\n  float blw = 0.0;\n  if (bl_on > 0.5) {\n"
+            "    vec3 s = texture(bl_st, vr.xy).rgb; float m = (1.0 - exp(-%.3f * s.r)) * clamp(vr.z, 0.0, 1.0);\n"
+            "    float age = clamp((bl_t - s.g) / %.3f, 0.0, 1.0);\n"
+            "    vec3 cb = mix(mix(%s, %s, s.b), %s, age);\n"
+            "    base = mix(base, cb * 0.6, m); blw = m * (1.0 - age);\n"
+            "    vec4 pa = texture(bl_pool, wp.xy / bl_field); float dep = pa.r + pa.b;\n"
+            "    if (bl_pool_on > 0.5 && dep > %.6f && wp.z <= pa.g + 0.0003 && wp.z >= pa.g - dep - 0.001 && n.z > 0.35) {   // caras que miran arriba\n"
+            "      float pm = clamp((dep - %.6f) / %.6f, 0.0, 1.0);\n"
+            "      vec3 T = exp(-vec3(%.3f, %.3f, %.3f) * 2000.0 * pa.r);          // ida y vuelta por la capa de sangre\n"
+            "      vec3 wet = base * mix(1.0, 0.82, clamp(pa.b / 0.0004, 0.0, 1.0));   // tejido mojado (agua)\n"
+            "      base = mix(base, wet * T + %s * (1.0 - T), smoothstep(0.0, 1.0, pm * 3.0));\n"
+            "      n = normalize(mix(n, vec3(0.0, 0.0, 1.0), pm)); blw = max(blw, pm);\n"
+            "    }\n  }") % (cfg["kappa"], cfg["t_coagulo_s"], _glsl_vec(cfg["c_venosa"]), _glsl_vec(cfg["c_arterial"]),
+                          _glsl_vec(cfg["c_coagulo"]), cfg["charco_umbral_m"] * 0.2, cfg["charco_umbral_m"] * 0.2, cfg["charco_ref_m"],
+                          SIGMA_SANGRE_MM[0], SIGMA_SANGRE_MM[1], SIGMA_SANGRE_MM[2], _glsl_vec(C_SANGRE_CUERPO))
+    return (fs.replace(A_FS_IN, head).replace(A_FS_BASE, body)
+              .replace(A_FS_ROUGH, A_FS_ROUGH + " a *= mix(1.0, 0.22, blw);")
+              .replace(A_FS_SPEC, A_FS_SPEC + " spec *= mix(1.0, 2.6, blw);"))
 
 
 def ruv_reposo(X, F, field):

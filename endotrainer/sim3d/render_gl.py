@@ -315,6 +315,8 @@ class LapRenderer:
         self.smap = None; self._sm_res = []
         if self.rd_act.get("detalle") and not (float(getattr(tissue, "procedural", 1.0)) > 0.5 and hasattr(getattr(tissue, "scene", None), "X")):
             self.rd_act["detalle"] = False; self.rd_motivos["detalle"] = "sin grasa procedural en este procedimiento"
+        if getattr(tissue, "fluido", None) is not None and hasattr(tissue, "height_cells"):   # 1.3.62 F3
+            self.rd_act["sangrado"] = True; self.rd_motivos["sangrado"] = "sangrado_proc / succion (F3)"
         if self.rd_act.get("sangrado") and not (hasattr(tissue, "height_cells") and hasattr(tissue, "bleeds")):
             self.rd_act["sangrado"] = False; self.rd_motivos["sangrado"] = "sin heightmap/desgarros en este procedimiento"
         for e_, init_, rel_, que in (("detalle", self._init_detalle, self._release_detalle, "la textura 3D"),
@@ -568,7 +570,8 @@ class LapRenderer:
             vs = DN.inject_vs(vs); fs = DN.inject_fs(fs, self._det_gmax)
         if self.sangrado is not None:
             from . import sangre_vis as SV
-            vs = SV.inject_vs(vs); fs = SV.inject_fs(fs)
+            vs = SV.inject_vs(vs)
+            fs = SV.inject_fs_proc(fs) if self.sangrado.proc is not None else SV.inject_fs(fs)
         if self.ao is not None:
             from . import ao_vol as AV
             fs = AV.inject_fs(fs)
@@ -776,18 +779,32 @@ class LapRenderer:
         from . import sangre_vis as SV
         ctx, mgl = self.ctx, self.mgl
         n_tex, dmax = SV.resolucion(self.tier, self.preset)
-        self.sangrado = SV.SangradoVis(tissue, n_tex, dmax)
+        fl = getattr(tissue, "fluido", None)                  # 1.3.62 F3: charco/gotas fisicos (RGBA: sangre, nivel, agua)
+        self.sangrado = SV.SangradoVis(tissue, n_tex, dmax, proc=fl)
         self.bl_st = ctx.texture((n_tex, n_tex), 3, dtype="f4"); self.bl_st.filter = (mgl.LINEAR, mgl.LINEAR)
         self.bl_st.repeat_x = self.bl_st.repeat_y = False
         self.bl_st.write(np.zeros((n_tex, n_tex, 3), np.float32).tobytes())
-        self.bl_pool = ctx.texture((72, 72), 2, dtype="f4"); self.bl_pool.filter = (mgl.LINEAR, mgl.LINEAR)
+        nc = 4 if fl is not None else 2
+        self.bl_pool = ctx.texture((72, 72), nc, dtype="f4"); self.bl_pool.filter = (mgl.LINEAR, mgl.LINEAR)
         self.bl_pool.repeat_x = self.bl_pool.repeat_y = False
-        self.bl_pool.write(np.zeros((72, 72, 2), np.float32).tobytes())
+        self.bl_pool.write(np.zeros((72, 72, nc), np.float32).tobytes())
         self.b_ruv = ctx.buffer(reserve=n * 12)
         self.p_drops = ctx.program(vertex_shader=VS_PTS, fragment_shader=SV.fs_gotas(FS_PTS))
         self.b_drops = ctx.buffer(reserve=4 * 4 * dmax)
         self.vao_drops = ctx.vertex_array(self.p_drops, [(self.b_drops, "3f 1f", "pos", "age")])
         self._bl_res = [self.bl_st, self.bl_pool, self.b_ruv, self.vao_drops, self.b_drops, self.p_drops]
+        self.vao_agua = None
+        if fl is not None:                     # 1.3.62 F3: gotas esfericas sombreadas; agua clara y translucida
+            self.p_drops.release(); self.vao_drops.release()
+            self.p_drops = ctx.program(vertex_shader=SV.VS_GOTA, fragment_shader=SV.FS_GOTA)
+            self.p_drops["dcol"].value = SV.C_GOTA_SANGRE; self.p_drops["dalpha"].value = 0.95
+            self.vao_drops = ctx.vertex_array(self.p_drops, [(self.b_drops, "3f 1f", "pos", "age")])
+            self._bl_res[3] = self.vao_drops; self._bl_res[5] = self.p_drops
+            self.p_agua = ctx.program(vertex_shader=SV.VS_GOTA, fragment_shader=SV.FS_GOTA)
+            self.p_agua["dcol"].value = SV.GOTA_AGUA; self.p_agua["dalpha"].value = 0.22
+            self.b_agua = ctx.buffer(reserve=4 * 4 * fl.agua.cap)
+            self.vao_agua = ctx.vertex_array(self.p_agua, [(self.b_agua, "3f 1f", "pos", "age")])
+            self._bl_res += [self.vao_agua, self.b_agua, self.p_agua]
 
     def _release_sangrado(self):
         for r in getattr(self, "_bl_res", []):
@@ -806,7 +823,8 @@ class LapRenderer:
             x0, y0, w_, h_, data = d
             self.bl_st.write(data, viewport=(x0, y0, w_, h_))
         if sv.charco_cambio:
-            self.bl_pool.write(sv.charco.textura().tobytes()); sv.charco_cambio = False
+            tex = sv.charco.textura4() if sv.proc is not None else sv.charco.textura()
+            self.bl_pool.write(tex.tobytes()); sv.charco_cambio = False
         return trel
 
     def _vaso_vaos(self, i_):
@@ -956,6 +974,7 @@ class LapRenderer:
         if self.sangrado is not None:          # charco tambien sobre estructuras (huecos de diseccion); mancha solo tejido
             self.bl_st.use(2); self.bl_pool.use(3)
             _u(pm, "bl_st", 2); _u(pm, "bl_pool", 3); _u(pm, "bl_on", 1.0); _u(pm, "bl_field", tuple(map(float, t.cfg["field_m"])))
+            _u(pm, "bl_pool_on", 0.0)          # 1.3.62 F3: el charco fisico solo sobre el tejido (el heightmap no ve las estructuras)
         if self.ao is not None:                # F3a: volumen (unidad 6) + capsulas de los instrumentos de este frame
             with tm.cpu("cpu_ao"):
                 from .ao_vol import capsulas_instr, AO as _AO
@@ -1001,7 +1020,7 @@ class LapRenderer:
         else:                                  # F4: ya subido antes de la pasada de sombra
             x, F = pre[0], pre[1]
         if self.sangrado is not None:
-            _u(pm, "bl_t", float(self._bl_t))
+            _u(pm, "bl_t", float(self._bl_t)); _u(pm, "bl_pool_on", 1.0)
         _u(pm, "rough", self.rc["spec_rough"]); _u(pm, "wet", 1.0); _u(pm, "procedural", self.proc_tex); _u(pm, "alpha", opacity)
         if self.realista:                      # 1.3.54: grasa realista (la procedural de siempre solo si render_d.detalle)
             _u(pm, "mid", self._tmid); _u(pm, "self_id", -1.0); _u(pm, "use_rest", 1.0)
@@ -1081,9 +1100,19 @@ class LapRenderer:
                 ctx.enable(self.mgl.BLEND); ctx.blend_func = self.mgl.SRC_ALPHA, self.mgl.ONE_MINUS_SRC_ALPHA
                 ctx.enable(self.mgl.PROGRAM_POINT_SIZE); ctx.depth_mask = False
                 self.b_drops.write(np.ascontiguousarray(gd[:, [0, 1, 2, 6]], np.float32).tobytes())
-                _u(self.p_drops, "mvp", mvp); _u(self.p_drops, "scale", self.h * 0.012)
+                _u(self.p_drops, "mvp", mvp); _u(self.p_drops, "scale", self.h * (0.0016 if self.sangrado.proc is not None else 0.012))
                 _u(self.p_drops, "life", float(self.sangrado.cfg["gota_vida_s"]))
                 self.vao_drops.render(self.mgl.POINTS, vertices=len(gd))
+                ctx.depth_mask = True; ctx.disable(self.mgl.BLEND)
+        if self.sangrado is not None and getattr(self, "vao_agua", None) is not None and len(self.sangrado.proc.agua.d):
+            with tm.pase("gotas_agua"):        # 1.3.62 F3: irrigacion (agua clara)
+                gd = self.sangrado.proc.agua.d
+                ctx.enable(self.mgl.BLEND); ctx.blend_func = self.mgl.SRC_ALPHA, self.mgl.ONE_MINUS_SRC_ALPHA
+                ctx.enable(self.mgl.PROGRAM_POINT_SIZE); ctx.depth_mask = False
+                self.b_agua.write(np.ascontiguousarray(gd[:, [0, 1, 2, 6]], np.float32).tobytes())
+                _u(self.p_agua, "mvp", mvp); _u(self.p_agua, "scale", self.h * 0.0018)
+                _u(self.p_agua, "life", float(self.sangrado.cfg["gota_vida_s"]))
+                self.vao_agua.render(self.mgl.POINTS, vertices=len(gd))
                 ctx.depth_mask = True; ctx.disable(self.mgl.BLEND)
         return occ_on, near, far
 
