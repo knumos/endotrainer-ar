@@ -470,7 +470,7 @@ def aplicar(cfg, procedure, local_cfg=None):
     return c
 
 
-ANAT_P1_CLAVES = ("cistico_oblicuo", "peritoneo", "duodeno_grasa", "alerta_traccion", "modo_tarea")
+ANAT_P1_CLAVES = ("cistico_oblicuo", "peritoneo", "duodeno_grasa", "alerta_traccion", "modo_tarea", "lecho", "fondo_fijo")
 
 
 def anat_p1(cc, local_cfg=None):
@@ -487,6 +487,8 @@ def anat_p1(cc, local_cfg=None):
 
 def _aplicar_p1(c, p1, fl):
     """1.3.68: cambios del campo por bandera (copias: no muta cfg ni el JSON). Se aplican DESPUES del nucleo."""
+    if fl.get("fondo_fijo"):                      # P1 fila 14: el fondo queda fijo a craneal (sin pinza dibujada); solo actua con vesicula.on
+        c["vesicula"] = {**(c.get("vesicula") or {}), "fondo_fijo": True}
     co = p1.get("cistico_oblicuo")
     if fl.get("cistico_oblicuo") and co:
         rep = co.get("estructuras") or {}

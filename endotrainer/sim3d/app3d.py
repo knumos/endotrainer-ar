@@ -1620,6 +1620,9 @@ class Sim3D:
             if fl_ is not None:
                 ex.update(sangre_ml=round(fl_.emitido_ml, 2), sangrado_control_s=round(fl_.control_s(), 2),
                           succion_ml=round(fl_.succion_b_ml + fl_.succion_w_ml, 2))
+            p1_ = getattr(T, "p1", None)
+            if p1_ is not None:                         # 1.3.68: columnas P1 (solo con banderas; al final)
+                ex.update(p1_.csv())
             m.extra.update(ex)
 
     def fx_queue(self):

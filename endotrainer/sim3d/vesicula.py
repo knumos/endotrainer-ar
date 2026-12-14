@@ -25,7 +25,7 @@ VESICULA_DEFECTO = {
     "union_mm": 2.5, "union_u": [0.15, 0.9], "union_stretch": 1.5, "union_energia_s": 0.2, "union_energia_mm": 3.0,
     "cuello_u": 0.08, "cuello_alpha": 100.0, "iter_dist": 1, "agarre_radio_mm": 8.0, "agarre_max": 10, "agarre_max_paso_mm": 12.0,
     "perf_stretch": 1.8, "perf_stretch_s": 0.1, "perf_energia_s": 0.5, "perf_energia_mm": 2.5, "dormir": True,
-    "pretension": 1.0, "color": None, "fusion_gpu": True,
+    "pretension": 1.0, "color": None, "fusion_gpu": True, "fondo_fijo": False, "fondo_u": 0.93,
 }
 BD_GPU = 512         # hilos del UNICO bloque del kernel fusionado de GPU (1.3.68)
 NC_MAX = 14          # colores maximos de aristas / bisagras (el icosaedro subdividido usa 7-9)
@@ -505,6 +505,11 @@ class Vesicula:
         self.grabs = {}; self.dormida = False; self._quieto = 0; self._t_ant = None
         self.F_vis = self.F; self._vis_ver = 0
         self.max_stretch = 1.0; self.tgt = self.x.copy()
+        self.att_rot_t = np.full(n, -1.0, np.float32)                  # 1.3.68: instante de rotura de cada union (metrica del lecho)
+        self.fondo = None
+        if _on(p.get("fondo_fijo", False)):                            # 1.3.68 (OFF): el fondo fijo a craneal (el ayudante, sin pinza dibujada)
+            self.fondo = np.nonzero(self.u > float(p["fondo_u"]))[0]
+            self.kin[self.fondo] = 1; self.tgt[self.fondo] = self.x0[self.fondo]; self._subir_kin()
         self.ms = []; self._cull(); self.calentar(); self._asentar()
 
     # ------------------------------------------------------------ capsulas del solver
@@ -601,7 +606,16 @@ class Vesicula:
     def soltar(self, hand):
         g = self.grabs.pop(hand, None)
         if g is not None:
-            self.kin[g["idx"]] = 0; self._subir_kin(); self.dormida = False; self._quieto = 0
+            self.kin[g["idx"]] = 0
+            if self.fondo is not None:
+                self.kin[self.fondo] = 1; self.tgt[self.fondo] = self.x0[self.fondo]
+            self._subir_kin(); self.dormida = False; self._quieto = 0
+
+    def liberar_cuello(self, now):
+        """1.3.68 (spec s.4 anclas 4 y 5, lado de la pieza): tras cortar el cistico el cuello ya no esta sujeto por el conducto."""
+        if self.non.any():
+            self.non[:] = 0; self.g_non.from_numpy(self.non); self.dormida = False; self._quieto = 0
+            self.T._event("vesicula_cuello_liberado", now)
 
     def tiene_agarre(self, hand=None):
         return bool(self.grabs) if hand is None else hand in self.grabs
@@ -638,6 +652,7 @@ class Vesicula:
         idx = np.asarray(idx, np.int64); idx = idx[self.aon[idx] > 0]
         if not len(idx):
             return
+        self.att_rot_t[idx] = now
         self.aon[idx] = 0; self.att_t[idx] = 0.0; self.g_aon.from_numpy(self.aon); self.uniones_rotas += int(len(idx))
         self.dormida = False; self._quieto = 0
         if now - self._ev_t > 0.5:
@@ -705,6 +720,8 @@ class Vesicula:
         self._energia(tools, dt, now)
         if self.grabs:
             self.tgt = self.x.copy().astype(np.float32); self.kin[:] = 0
+            if self.fondo is not None:
+                self.kin[self.fondo] = 1; self.tgt[self.fondo] = self.x0[self.fondo]
             for hand, g in list(self.grabs.items()):
                 tl = tools.get(hand); pos = None if tl is None else tl.get("pos")
                 if pos is None:

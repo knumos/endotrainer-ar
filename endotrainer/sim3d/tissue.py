@@ -153,6 +153,11 @@ class Tissue3D:
                 print("[aviso] vesicula.on ignorado:", e)
         self.cvs_at = None; self.cvs_blocked = 0; self._last_cvs_block = {}          # G5
         self.keep_fat_hits = 0; self._last_keep = {}                                  # G7
+        self.p1 = None
+        from . import practica_p1 as P1                # 1.3.68 (Anat P1/P2): modo tarea, alerta de traccion, lecho (OFF: ningun objeto)
+        _fl1 = P1.activo(self.cfg)
+        if _fl1:
+            self.p1 = P1.PracticaP1(self, _fl1)
         if getattr(self, "ctx_contacto", None) is not None:
             self.ctx_contacto.reset()
         ex = self.cfg.get("excision")
@@ -635,6 +640,8 @@ class Tissue3D:
             self.vasos_proc.update(now, tools, dt)
         if self.vesicula is not None:                   # 1.3.67 F5: vesicula (lee sa/sb/sr despues de los vasos vivos)
             self.vesicula.update(now, tools, dt)
+        if self.p1 is not None:                         # 1.3.68: practica P1 (lee la vesicula y los vasos)
+            self.p1.update(now, tools, dt)
         paso_solver(self, dt, tips, tr, owners)          # sim_ms (con solape_gpu: al sincronizar)
         if self.grab:
             self._check_tear(now)
@@ -1079,4 +1086,5 @@ class Tissue3D:
                 **({"contratraccion": self.contra.report()} if getattr(self, "contra", None) is not None and self.contra.n_total else {}),
                 **({"vesicula": {"perforaciones": int(self.vesicula.perforaciones)}}
                    if getattr(self, "vesicula", None) is not None else {}),                 # 1.3.67 F5 (solo con vesicula.on)
+                **({"practica_p1": self.p1.report()} if getattr(self, "p1", None) is not None else {}),   # 1.3.68 (solo con banderas)
                 "eventos": self.events[-50:]}

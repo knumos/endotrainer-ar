@@ -150,5 +150,102 @@ class Peritoneo(unittest.TestCase):
         self.assertGreaterEqual(t.cvs_zone_pcts()[t.mob_zones[0][0]], 99.0)
 
 
+def _tissue(anat, extra=None, local=None, preset="test"):
+    from endotrainer.sim3d.tissue import Tissue3D
+    return Tissue3D(cfg_ctx(anat, extra, local), preset)
+
+
+@unittest.skipUnless(HAS_TI, "taichi")
+class Practica(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        backend.init(["cpu"])
+
+    def test_todo_off_no_hay_objeto(self):
+        t = _tissue(None, {"vesicula": {"on": True}})
+        self.assertIsNone(t.p1); self.assertNotIn("practica_p1", t.report()); self.assertIsNone(t.vesicula.fondo)
+
+    def test_modo_tarea_cvs_hecha(self):
+        from endotrainer.sim3d.tissue import Tissue3D
+        t0 = _tissue(None); t1 = _tissue({"modo_tarea": True})
+        self.assertLess(max(t0.cvs_zone_pcts().values()), 1.0)
+        self.assertGreaterEqual(min(t1.cvs_zone_pcts().values()), 99.0)
+        self.assertGreater(t1.p1.n_prelimpio, 10)
+        t1.step(1 / 60.0, {}, 1 / 60.0)
+        self.assertTrue(t1.cvs_ok()); self.assertIsNotNone(t1.cvs_at)
+        self.assertEqual(t1.report()["practica_p1"]["tarea"]["tets_retirados"], t1.p1.n_prelimpio)
+        self.assertTrue(any(e["tipo"] == "modo_tarea" for e in t1.events))
+        outside = ~np.any([m for _, m, cv, _ in t1.mob_zones if cv], axis=0)
+        self.assertTrue(t1.active[outside].all())                       # fuera de las zonas CVS no se toca nada
+        self.assertEqual(t1.cleared_fat, 0)                             # no cuenta como grasa retirada por el alumno
+
+    def _agarrar_y_llevar(self, t, disp, n_rampa=60, n_hold=100):
+        from endotrainer.sim3d.tissue import OPEN, CLOSED
+        v = t.vesicula; i = int(np.argmin(np.abs(v.u - 0.22) + 10 * v.cuello)); p0 = v.x[i].astype(float); now = 0.0
+        for k in range(10):
+            now += 1 / 60.0; t.step(1 / 60.0, {}, now)
+        for k in range(8):
+            now += 1 / 60.0; t.step(1 / 60.0, {"R": {"pos": p0, "jaw": OPEN, "cautery": False}}, now)
+        for k in range(n_rampa + n_hold):
+            now += 1 / 60.0; a = min(1.0, k / n_rampa)
+            t.step(1 / 60.0, {"R": {"pos": p0 + np.asarray(disp) * a, "jaw": CLOSED, "cautery": False}}, now)
+        self.assertTrue(v.tiene_agarre("R"))
+        return now
+
+    def test_traccion_que_cierra_alerta_sin_cartel(self):
+        t = _tissue({"alerta_traccion": True}, {"vesicula": {"on": True}})
+        self._agarrar_y_llevar(t, [-0.012, -0.012, 0.0])
+        ev = [e for e in t.events if e["tipo"] == "traccion_cierra_triangulo"]
+        self.assertGreaterEqual(len(ev), 1); self.assertLess(ev[0]["cos"], -0.2)
+        self.assertGreater(t.report()["practica_p1"]["traccion_infundibulo"]["cierra_s"], 1.0)
+        self.assertIsNone(t.banner)                                     # sin contexto_ayuda no hay cartel didactico
+        self.assertEqual(list(t.p1.csv()), ["p1_traccion_cierra_s", "p1_traccion_alertas"])
+
+    def test_traccion_que_abre_no_alerta(self):
+        t = _tissue({"alerta_traccion": True}, {"vesicula": {"on": True}})
+        self._agarrar_y_llevar(t, [0.012, 0.012, 0.0])
+        self.assertFalse([e for e in t.events if e["tipo"] == "traccion_cierra_triangulo"])
+        r = t.report()["practica_p1"]["traccion_infundibulo"]; self.assertEqual(r["alertas"], 0); self.assertGreater(r["abre_s"], 1.0)
+
+    def test_cartel_solo_con_ayuda(self):
+        t = _tissue({"alerta_traccion": True}, {"vesicula": {"on": True}}, {"contexto_ayuda": True})
+        self._agarrar_y_llevar(t, [-0.012, -0.012, 0.0], n_hold=70)
+        self.assertTrue(any(e["tipo"] == "traccion_cierra_triangulo" for e in t.events))
+
+    def test_lecho_orden_y_evento(self):
+        for orden, signo in ((1, 1), (-1, -1)):
+            t = _tissue({"lecho": True}, {"vesicula": {"on": True}}); v = t.vesicula
+            idx = np.nonzero(v.aon > 0)[0]; idx = idx[np.argsort(v.u[idx])][::orden]; now = 0.0
+            self.assertEqual(t.report()["practica_p1"]["lecho"]["disecado_pct"], 0.0)
+            for k, grupo in enumerate(np.array_split(idx, 10)):
+                now += 1.0; v._romper_uniones(grupo, now, "energia")
+            now += 0.1; t.step(1 / 60.0, {}, now)
+            r = t.report()["practica_p1"]["lecho"]
+            self.assertEqual(r["disecado_pct"], 100.0); self.assertGreater(signo * r["orden_retrogrado"], 0.9)
+            self.assertEqual(len([e for e in t.events if e["tipo"] == "lecho_disecado"]), 1)
+
+    def test_cuello_libre_tras_cortar_el_cistico(self):
+        t = _tissue({"lecho": True}, {"vesicula": {"on": True}}); v = t.vesicula
+        t.step(1 / 60.0, {}, 0.1); self.assertTrue(v.non.any())
+        t.vasos_ligados["Conducto cístico (ligar tras CVS)"] = 1.0
+        t.step(1 / 60.0, {}, 0.2)
+        self.assertFalse(v.non.any()); self.assertTrue(t.report()["practica_p1"]["lecho"]["cuello_liberado"])
+        self.assertTrue(any(e["tipo"] == "vesicula_cuello_liberado" for e in t.events))
+
+    def test_cuello_sigue_sin_bandera(self):
+        t = _tissue(None, {"vesicula": {"on": True}}); t.vasos_ligados["Conducto cístico (ligar tras CVS)"] = 1.0
+        t.step(1 / 60.0, {}, 0.1); self.assertTrue(t.vesicula.non.any())
+
+    def test_fondo_fijo(self):
+        d = {}
+        for fijo in (False, True):
+            t = _tissue({"fondo_fijo": True} if fijo else None, {"vesicula": {"on": True}}); v = t.vesicula
+            self._agarrar_y_llevar(t, [0.0, -0.02, 0.0])
+            f = np.nonzero(v.u > 0.93)[0]; d[fijo] = float(np.linalg.norm(v.x[f] - v.x0[f], axis=1).max())
+            if fijo:
+                self.assertIsNotNone(v.fondo); self.assertTrue((v.kin[v.fondo] == 1).all())
+        self.assertLess(d[True], 0.5 * d[False], d); self.assertLess(d[True], 1e-3)   # fijo = objetivo cinematico (como el agarre): las aristas lo mueven < 0,5 mm
+
+
 if __name__ == "__main__":
     unittest.main()
