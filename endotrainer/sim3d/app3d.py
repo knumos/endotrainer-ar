@@ -1296,6 +1296,10 @@ class Sim3D:
             if hand == m["hand"] and m["px"] is not None:
                 p = p + np.array([0, 0, m["lift"]])
             tools[hand] = {"pos": p, "jaw": jaws.get(hand), "cautery": bool(cautery.get(hand))}
+            if hand in self._real_hands and not scripted:
+                cz_ = self._cierre_continuo(hand)     # 1.3.58: cierre 0..1 (clip, tijera y pelota se ven cerrarse con la mordaza)
+                if cz_ is not None:
+                    tools[hand]["cierre"] = cz_
             _pr = self.__dict__.get("_occ_raw", {}).get(hand)
             if _pr is not None:                   # 1.3.56: rayo de camara de la punta REAL (transferencia bimanual por cercania en la imagen)
                 _dn = np.asarray(d, float); _dn = _dn / max(float(np.linalg.norm(_dn)), 1e-12)
@@ -1578,6 +1582,24 @@ class Sim3D:
                     t_["cautery"] = True
         self._last_tools = out
         return out
+
+    def _cierre_continuo(self, hand):
+        """1.3.58: cierre de la mordaza 0 (abierta calibrada) .. 1 (cerrada calibrada) desde la apertura medida este frame y los
+        umbrales EFECTIVOS de la mano (calibracion + AperturaAuto): se invierte umbral = C + frac * (O - C) con
+        calib_close_frac / calib_open_frac. None sin dato (una sola cinta, mano retenida): el drill usa ABIERTA/CERRADA."""
+        g = self.__dict__.get("grasp"); op = (self.__dict__.get("_openings") or {}).get(hand)
+        if g is None or op is None:
+            return None
+        try:
+            c_, o_ = g.thresholds_eff(hand)
+            cf = float(g.cfg.get("calib_close_frac", 0.35)); of = float(g.cfg.get("calib_open_frac", 0.65))
+            span = (float(o_) - float(c_)) / max(of - cf, 1e-6)
+            if span <= 1e-9:
+                return None
+            C = float(c_) - cf * span
+            return float(np.clip((C + span - float(op)) / span, 0.0, 1.0))
+        except (TypeError, ValueError, KeyError):
+            return None
 
     def _tool_axes_drill(self, tools):
         """1.3.52: los drills de sutura (usa_eje_pinza) orientan la aguja con el eje de cada pinza: el mismo que se usa
@@ -2619,16 +2641,23 @@ def _demo_drill(sim, run_multi):
                           tag="mitad" if (d.id == "drill_agarre" and i == 0 and k == 6) else None)
             run_multi({hd: (P(g), OPEN, False)}, 10)     # 1.3.56: soltar exige ABIERTA sostenida (soltar_s 0,12 s)
     elif d.id == "drill_clipaje":
+        ap = d.mano_clip if d.mano_clip in (L, Rh) else Rh      # 1.3.58: aplicador = pinza DERECHA por defecto
         for i, zf in enumerate(d.zones):
             c = d.a + zf * (d.b - d.a)
-            run_multi({L: (P(c), OPEN, False)}, 3)
-            run_multi({L: (P(c), CLOSED, False)}, int(60 * float(d.p.get("cierre_s", 0.4))) + 4, tag="mitad" if i == 0 else None)
-            run_multi({L: (P(c), OPEN, False)}, 3)
+            run_multi({ap: (P(c), OPEN, False)}, 3)
+            run_multi({ap: (P(c), CLOSED, False)}, int(60 * float(d.p.get("cierre_s", 0.4))) + 4, tag="mitad" if i == 0 else None)
+            run_multi({ap: (P(c), OPEN, False)}, 3)
     elif d.id == "drill_corte":
-        n = 4 * d.ns
-        for k in range(n + 4):
-            a = 2 * np.pi * k / n
-            run_multi({Rh: (P(d.c + d.R * np.array([np.cos(a), np.sin(a)])), CLOSED, False)}, 1, tag="mitad" if k == n // 2 else None)
+        if getattr(d, "modo", "barrido") == "tijera":   # 1.3.58: un tijeretazo (ABRIR -> CERRAR) por sector, hojas sobre la linea
+            for k in range(d.ns):
+                a = 2 * np.pi * (k + 0.5) / d.ns; q = P(d.c + d.R * np.array([np.cos(a), np.sin(a)]))
+                run_multi({Rh: (q, OPEN, False)}, 3)
+                run_multi({Rh: (q, CLOSED, False)}, 12, tag="mitad" if k == d.ns // 2 else None)
+        else:
+            n = 4 * d.ns
+            for k in range(n + 4):
+                a = 2 * np.pi * k / n
+                run_multi({Rh: (P(d.c + d.R * np.array([np.cos(a), np.sin(a)])), CLOSED, False)}, 1, tag="mitad" if k == n // 2 else None)
     elif d.id == "drill_energia":              # 1.3.51: dos sellos bipolares por vaso y corte con tijera entre ellos
         idle = P(d.xy(0.05, 0.05))
         for i, v in enumerate(d.vessels):

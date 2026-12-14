@@ -1,5 +1,5 @@
 {
- "version": "1.3.57",
+ "version": "1.3.58",
  "_nota": "Fuente UNICA de contenido compartido (Python + Web). Coordenadas normalizadas: origen centro, 1.0 = media altura (360 px a 1280x720), y hacia abajo. Contenido clinico APROXIMADO, pendiente de revision.",
  "reference": {
   "width": 1280,
@@ -6541,7 +6541,14 @@
     "comun": {
      "penal_error_s": 10,
      "radio_ficha_mm": 4.5,
-     "z_tol_mm": 12
+     "z_tol_mm": 12,
+     "bola": true,
+     "bola_radio_mm": 5.0,
+     "bola_rigidez": 0.22,
+     "bola_compresion": 0.4,
+     "bola_amortiguacion": 0.05,
+     "bola_altura_max_mm": 20,
+     "rampa_cierre_s": 0.15
     },
     "tiers": {
      "estudiante": {
@@ -6573,7 +6580,14 @@
      "radio_ficha_mm": 4.5,
      "z_tol_mm": 15,
      "soltar_s": 0.12,
-     "gracia_pase_s": 0.35
+     "gracia_pase_s": 0.35,
+     "bola": true,
+     "bola_radio_mm": 5.0,
+     "bola_rigidez": 0.22,
+     "bola_compresion": 0.4,
+     "bola_amortiguacion": 0.05,
+     "bola_altura_max_mm": 20,
+     "rampa_cierre_s": 0.15
     },
     "tiers": {
      "estudiante": {
@@ -6606,7 +6620,16 @@
     "comun": {
      "penal_error_s": 10,
      "radio_vaso_mm": 2.5,
-     "z_tol_mm": 12
+     "z_tol_mm": 12,
+     "vaso_blando": true,
+     "mano_clip": "derecha",
+     "clip_largo_mm": 9,
+     "vaso_nodos": 30,
+     "vaso_flexion": 0.0002,
+     "vaso_retorno": 0.05,
+     "vaso_altura_max_mm": 10,
+     "vaso_estiramiento_max": 1.35,
+     "rampa_cierre_s": 0.15
     },
     "tiers": {
      "estudiante": {
@@ -6656,7 +6679,16 @@
      "sectores": 36,
      "cobertura_pct": 95,
      "margen_desvio_mm": 8,
-     "z_tol_mm": 12
+     "z_tol_mm": 12,
+     "modo_mordaza": "tijera",
+     "mano_tijera": "derecha",
+     "largo_corte_mm": 5,
+     "tela": true,
+     "tela_paso_mm": 3.5, "tela_opacidad": 0.45,
+     "tela_altura_max_mm": 15,
+     "tela_estiramiento_max": 1.3,
+     "exige_traccion": false,
+     "rampa_cierre_s": 0.15
     },
     "tiers": {
      "estudiante": {

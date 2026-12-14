@@ -277,3 +277,14 @@ entrenamiento:
   puntuacion: {estrellas_2: 60, estrellas_3: 85}
   progresion: {bloqueo_obligatorio: true, instructor_desbloqueo: true, libres: []}
   corte: {acepta: [mordaza, energia]}
+  # 1.3.58: objetos blandos (valores por defecto; descomenta para ajustar)
+  # drills:
+  #   drill_transferencia:
+  #     comun: {bola: true, bola_radio_mm: 5.0, bola_rigidez: 0.22, bola_compresion: 0.4, bola_amortiguacion: 0.05,
+  #             bola_altura_max_mm: 20, rampa_cierre_s: 0.15}
+  #   drill_clipaje:
+  #     comun: {vaso_blando: true, mano_clip: derecha, clip_largo_mm: 9, vaso_retorno: 0.05, vaso_flexion: 0.0002,
+  #             vaso_altura_max_mm: 10, vaso_estiramiento_max: 1.35}
+  #   drill_corte:
+  #     comun: {modo_mordaza: tijera, mano_tijera: derecha, largo_corte_mm: 5, tela: true, tela_paso_mm: 3.5, tela_opacidad: 0.45,
+  #             tela_altura_max_mm: 15, tela_estiramiento_max: 1.3, exige_traccion: false}

@@ -167,6 +167,14 @@ class CorteAcepta(Base):
             c.step({R: tool(d.c + d.R * np.array([np.cos(a), np.sin(a)]), jaw, caut=caut)}, 1)
 
     def test_por_defecto_valen_mordaza_cerrada_y_energia(self):
+        # 1.3.58: por defecto la mordaza corta con tijeretazos (ABRIR -> CERRAR); el barrido cerrado de la 1.3.57 = modo barrido
+        d = ent.make_drill("drill_corte", "estudiante", FIELD, Z0); c = Clock(d)
+        self._vuelta(c, d, C, False)
+        self.assertEqual(d.done(), 0)
+        d = ent.make_drill("drill_corte", "estudiante", FIELD, Z0); c = Clock(d)
+        self._vuelta(c, d, O, True)
+        self.assertTrue(d.completed())
+        ent.set_local({"drills": {"drill_corte": {"comun": {"modo_mordaza": "barrido"}}}})
         for jaw, caut in ((C, False), (O, True)):
             d = ent.make_drill("drill_corte", "estudiante", FIELD, Z0); c = Clock(d)
             self._vuelta(c, d, jaw, caut)
@@ -181,7 +189,7 @@ class CorteAcepta(Base):
         self.assertTrue(d.completed()); self.assertIn("ENERGÍA", d.instruction())
 
     def test_solo_mordaza(self):
-        ent.set_local({"drills": {"drill_corte": {"comun": {"acepta": ["mordaza"]}}}})
+        ent.set_local({"drills": {"drill_corte": {"comun": {"acepta": ["mordaza"], "modo_mordaza": "barrido"}}}})
         d = ent.make_drill("drill_corte", "estudiante", FIELD, Z0); c = Clock(d)
         self._vuelta(c, d, O, True)
         self.assertEqual(d.done(), 0)
@@ -331,7 +339,7 @@ class Manuales(unittest.TestCase):
 
     def test_version_y_claves_documentadas(self):
         import endotrainer
-        self.assertEqual(endotrainer.__version__, "1.3.57")
+        self.assertEqual(endotrainer.__version__, "1.3.58")
         for rel in self.DOCS:
             t = self._read(rel)
             self.assertIn("1.3.47", t, rel)

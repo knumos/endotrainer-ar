@@ -4,7 +4,7 @@ Prototipo de realidad aumentada para entrenar cirugía laparoscópica y de míni
 
 An augmented-reality prototype for practicing laparoscopic and minimally invasive surgery in a box trainer, using real instruments and a USB camera.
 
-**Versión actual / Current version: 1.3.57.** Repositorio: [knumos/endotrainer-ar](https://github.com/knumos/endotrainer-ar).
+**Versión actual / Current version: 1.3.58.** Repositorio: [knumos/endotrainer-ar](https://github.com/knumos/endotrainer-ar).
 
 ---
 
@@ -131,6 +131,13 @@ La anatomía y las métricas son aproximadas. No se recogen datos de pacientes: 
 
 La carpeta [`web/`](web/) es un **simulador web anterior, congelado**. Ya no se actualiza a la par del motor 3D de escritorio.
 
+### Novedades de la 1.3.58
+**Objetos blandos en los drills** (pedido tras probar la 1.3.57):
+- **Transferencia (y agarre):** la ficha es una **pelota blanda**: se aplasta entre las mordazas según cuánto cierras, sigue a la punta y **rebota** al soltarla. La lógica de agarre/pase/caída no cambia (mismo banco).
+- **Clipaje:** el vaso es una **varilla blanda** empotrada en los extremos. La pinza **izquierda** lo sujeta y lo tracciona; una punta **cerrada** lo empuja (abierta lo rodea). Con la **derecha** (aplicador) ves el clip abierto junto al vaso y **se va cerrando** con la mordaza, pellizcando el vaso; queda puesto tras `cierre_s` y **solo donde están las mordazas**.
+- **Corte:** el círculo está dibujado en una **gasa** clavada en las esquinas. La izquierda la sujeta y la **tensa**; la tijera (derecha) **solo corta con un tijeretazo real**: abrir con las hojas sobre la línea y cerrar. La incisión crece con el cierre y la gasa se abre. Cerrada y arrastrada **no corta**. La energía (espacio) sigue igual.
+- Claves nuevas en `config.yaml` → `entrenamiento: drills: <id>: comun:` (ver `config.yaml.example`): `bola*`, `vaso_blando`, `mano_clip`, `clip_largo_mm`, `vaso_*`, `modo_mordaza` (`tijera` | `barrido` = 1.3.57), `mano_tijera`, `largo_corte_mm`, `tela*`, `exige_traccion`, `rampa_cierre_s`.
+
 ### Novedades de la 1.3.57
 - Banco de regresión aplicado a `jaw_robust` y `jaw_scale_norm`: siguen **apagados** (empeoran en las grabaciones reales; scale_norm exige recalibrar).
 - `tracking.jaw_tip_curva: true` (opcional): punta de la Maryland/tijera curva desde el tramo distal de la funda.
@@ -216,7 +223,7 @@ La carpeta [`web/`](web/) es un **simulador web anterior, congelado**. Ya no se 
 
 ### Versionado
 
-La versión actual del código es **1.3.57** (`endotrainer.__version__`). El historial local tiene cientos de commits acumulados (el detalle de cada entrega está en el historial de git). La idea de este repositorio es mantener esa evolución ordenada, con etiquetas de versión al publicar.
+La versión actual del código es **1.3.58** (`endotrainer.__version__`). El historial local tiene cientos de commits acumulados (el detalle de cada entrega está en el historial de git). La idea de este repositorio es mantener esa evolución ordenada, con etiquetas de versión al publicar.
 
 ### Autor
 
@@ -351,6 +358,9 @@ Anatomy and scores are approximate. The project does not collect patient data: p
 
 The [`web/`](web/) folder is a **frozen earlier web simulator**. It is no longer kept in step with the desktop 3D engine.
 
+### What's new in 1.3.58
+**Soft objects in the drills:** transfer/grasp tokens are soft balls (squash with jaw closure, follow the tip, rebound; same pass/drop logic), the clipping vessel is a soft rod (left grasps/retracts, closed tips push, the clip closes progressively with the right jaw and lands only where the jaws are), and the cutting circle sits on a pinned gauze (left grasps and tensions it; the scissors only cut on a real open→close snip, closed dragging does not cut). New keys under `entrenamiento.drills.<id>.comun` (see `config.yaml.example`).
+
 ### What's new in 1.3.57
 - Regression bench applied to `jaw_robust` / `jaw_scale_norm`: both stay **off** (worse on real recordings; scale_norm needs recalibration).
 - Optional `tracking.jaw_tip_curva` (curved Maryland/scissors tip), `tracking.jaw_ref_semilla` (seed jaw_ref from the calibration file).
@@ -433,7 +443,7 @@ The [`web/`](web/) folder is a **frozen earlier web simulator**. It is no longer
 
 ### Versioning
 
-The current code version is **1.3.57** (`endotrainer.__version__`). Local history contains hundreds of commits; the detail of each release lives in git history. This repository is meant to keep that evolution organized, with version tags when it is published.
+The current code version is **1.3.58** (`endotrainer.__version__`). Local history contains hundreds of commits; the detail of each release lives in git history. This repository is meant to keep that evolution organized, with version tags when it is published.
 
 ### Author
 

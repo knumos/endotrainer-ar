@@ -23,6 +23,7 @@ class DrillTissue(Tissue3D):
         self.z0 = float(top)                       # superficie de la almohadilla (z de la cara superior)
         self.drill = ent.make_drill(drill_id, tier or ent.TIERS[0], (fx, fy), self.z0)
         self.contexto_drill = {}                   # récord, reto, etc. (lo rellena app3d al conocer al alumno)
+        self.fis_ms = []                           # 1.3.58: cuerpos blandos (pelota, vaso, gasa), medidos APARTE de la logica
 
     # -- ciclo
     def reset(self):
@@ -46,6 +47,16 @@ class DrillTissue(Tissue3D):
         self.sim_ms.append((time.perf_counter() - t0) * 1000.0)
         if len(self.sim_ms) > 1200:
             del self.sim_ms[:600]
+        if self.drill is not None and hasattr(self.drill, "fisica"):
+            t1 = time.perf_counter()
+            try:
+                if self.drill.fisica(self.t):
+                    self.fis_ms.append((time.perf_counter() - t1) * 1000.0)
+            except Exception as e:  # noqa  (la fisica visual nunca debe tumbar la sesion)
+                if not getattr(self, "_fis_err", False):
+                    print("[aviso] fisica del drill:", repr(e)); self._fis_err = True
+            if len(self.fis_ms) > 1200:
+                del self.fis_ms[:600]
 
     # -- HUD / informe
     def hud_lines(self):
@@ -65,4 +76,11 @@ class DrillTissue(Tissue3D):
         ms = np.array(self.sim_ms[-600:]) if self.sim_ms else np.zeros(1)
         return {**self.drill.report(), "preset": self.scene.preset, "tets": int(self.scene.n_tets),
                 "logica_ms_medio": round(float(ms.mean()), 3), "logica_ms_p95": round(float(np.percentile(ms, 95)), 3),
-                "subpasos": 0, "sim_ms_medio": round(float(ms.mean()), 3), "sim_ms_p95": round(float(np.percentile(ms, 95)), 3)}
+                "subpasos": 0, "sim_ms_medio": round(float(ms.mean()), 3), "sim_ms_p95": round(float(np.percentile(ms, 95)), 3),
+                **self._fis_report()}
+
+    def _fis_report(self):
+        """1.3.58: coste de los cuerpos blandos (solo frames en que se movieron; dormidos = 0)."""
+        f = np.array(self.fis_ms[-600:]) if self.fis_ms else np.zeros(1)
+        return {"fisica_blanda_ms_medio": round(float(f.mean()), 3), "fisica_blanda_ms_p95": round(float(np.percentile(f, 95)), 3),
+                "fisica_blanda_frames": int(len(self.fis_ms))}

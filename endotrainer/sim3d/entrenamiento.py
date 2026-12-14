@@ -268,6 +268,7 @@ class Drill:
         self.msg, self.msg_until, self.msg_err = None, -1.0, False
         self.tools = {}
         self.version = 0          # sube con cada cambio visible (clave de la capa GL)
+        self._cierre = {}; self._t_cierre = None; self._t_fis = None     # 1.3.58: cierre mostrado por mano + reloj de la fisica
         self._setup()
 
     def _setup(self):
@@ -316,6 +317,7 @@ class Drill:
     def update(self, now, tools):
         tools = {h: tl for h, tl in (tools or {}).items() if tl and tl.get("pos") is not None}
         self.tools = tools
+        self._tick_cierre(now, tools)
         if self.t0 is None:
             if not tools:
                 return
@@ -331,6 +333,55 @@ class Drill:
 
     def _update(self, now, tools):
         raise NotImplementedError
+
+    # -- 1.3.58: cierre CONTINUO de la mordaza (0 abierta .. 1 cerrada) y fisica de los objetos blandos
+    def _tick_cierre(self, now, tools):
+        """Cierre mostrado por mano. Objetivo: tools[h]['cierre'] (app3d: apertura medida entre los umbrales calibrados) o, sin
+        el (raton, guion, grabaciones antiguas), 1/0 segun CERRADA/ABIERTA; coherente con el estado (CERRADA >= 0,65; ABIERTA
+        <= 0,65). Se limita a recorrer 0->1 en rampa_cierre_s (0,15 s): el clip, la tijera y la pelota se ven CERRARSE."""
+        dt = 0.0 if self._t_cierre is None else min(0.1, max(0.0, now - self._t_cierre))
+        self._t_cierre = now
+        ramp = max(1e-3, float(self.p.get("rampa_cierre_s", 0.15)))
+        self._cierre_obj = {}
+        for h in list(self._cierre):
+            if h not in tools:
+                self._cierre.pop(h)
+        for h, tl in tools.items():
+            jaw = tl.get("jaw"); c = tl.get("cierre")
+            if c is None:
+                tgt = 1.0 if jaw == CLOSED else (0.0 if jaw == OPEN else self._cierre.get(h, 0.0))
+            else:
+                tgt = float(np.clip(c, 0.0, 1.0))
+                if jaw == CLOSED:
+                    tgt = max(tgt, 0.65)
+                elif jaw == OPEN:
+                    tgt = min(tgt, 0.65)
+            self._cierre_obj[h] = tgt
+            cur = self._cierre.get(h)
+            if cur is None:
+                self._cierre[h] = tgt
+            else:
+                stp = dt / ramp
+                self._cierre[h] = cur + float(np.clip(tgt - cur, -stp, stp))
+
+    def cierre(self, h):
+        return float(self._cierre.get(h, 0.0))
+
+    def cierre_medido(self, h):
+        """Objetivo SIN rampa (lo que mide el seguimiento este frame): para decidir 'abierta de verdad' sin el retraso visual."""
+        return float((getattr(self, "_cierre_obj", None) or {}).get(h, self.cierre(h)))
+
+    def fisica(self, now):
+        """1.3.58: avanza los cuerpos blandos (DrillTissue.step la llama DESPUES de la logica y la mide aparte). Pasos fijos de
+        DT = 1/60 s (constante protegida): 1 por llamada, 2-3 si el frame real tardo mas (camara a 30 fps), nunca mas de 3."""
+        n = 1 if self._t_fis is None else int(np.clip(round((now - self._t_fis) * 60.0), 1, 3))
+        if self._t_fis is not None and now <= self._t_fis:
+            n = 1
+        self._t_fis = now
+        return self._fisica(now, self.tools or {}, n)
+
+    def _fisica(self, now, tools, n):
+        return False
 
     # -- resultado
     def elapsed(self):
@@ -547,7 +598,10 @@ def _grid(n, rng, u0, u1, v0=0.15, v1=0.85):
 
 class _Carry(Drill):
     grab_from_other = True
-    """Base de agarre: CERRAR la mordaza (ABIERTA -> CERRADA) cerca de una ficha la toma; ABRIR la suelta."""
+    usa_eje_pinza = True               # 1.3.58: app3d anade tools[h]['axis'] -> direccion en que las mordazas aplastan la pelota
+    """Base de agarre: CERRAR la mordaza (ABIERTA -> CERRADA) cerca de una ficha la toma; ABRIR la suelta.
+    1.3.58: la ficha se dibuja como una PELOTA BLANDA (blandos_drill.BolaBlanda; drills.<id>.comun.bola: false = ficha plana
+    de la 1.3.57). La pelota es solo respuesta visual/fisica: agarre, pase, caidas y dianas siguen la MISMA logica (banco)."""
 
     def _setup_carry(self, starts, goals):
         self.rg = float(self.p.get("radio_agarre_mm", 8)) / 1000.0
@@ -560,12 +614,42 @@ class _Carry(Drill):
         # 1.3.56: soltar exige ABIERTA sostenida soltar_s (un parpadeo ABIERTA de 1-5 frames del seguimiento ya no tira la ficha;
         # caso real 13 dic 2026, transferencia: ABIERTA de 0,08 s en plena toma -> "caida")
         self.soltar_s = float(self.p.get("soltar_s", 0.12)); self._open_since = {}
+        p = self.p
+        self.bola_on = _truthy(p.get("bola", True))
+        self.r_bola = float(np.clip(_f(p.get("bola_radio_mm"), 5.0), 2.0, 12.0)) / 1000.0
+        self.bola_alt = float(np.clip(_f(p.get("bola_altura_max_mm"), 20.0), 0.0, 60.0)) / 1000.0
+        self.bolas = []
+        if self.bola_on:
+            from .blandos_drill import BolaBlanda
+            self.bolas = [BolaBlanda(o["xy"], self.z0, self.r_bola, rigidez=_f(p.get("bola_rigidez"), 0.22),
+                                     amortiguacion=_f(p.get("bola_amortiguacion"), 0.05), compresion=_f(p.get("bola_compresion"), 0.4))
+                          for o in self.obj]
 
     def _needs_tools(self):
         return any(o["state"] == "llevada" for o in self.obj)
 
     def _dyn_key(self):
-        return tuple(o["state"] for o in self.obj)
+        st = tuple(o["state"] for o in self.obj)
+        return st if not self.bolas else (st, tuple(b.key() for b in self.bolas))
+
+    def _fisica(self, now, tools, n):
+        """1.3.58: pelota llevada = centro en el RAYO de la punta (se proyecta sobre la pinza real) a la altura estimada
+        (limitada a bola_altura_max_mm), aplastada entre las mordazas segun el cierre; libre = cae y se apoya en su xy."""
+        if not self.bolas:
+            return False
+        from .blandos_drill import eje_cierre, punto_rayo
+        moved = False
+        for o, b in zip(self.obj, self.bolas):
+            held = None
+            if o["state"] == "llevada" and o["by"] in tools:
+                tl = tools[o["by"]]
+                hz = float(np.clip(float(tl["pos"][2]) - self.z0, 0.0, self.bola_alt))
+                c = punto_rayo(tl, self.z0 + self.r_bola + hz)
+                held = (c, eje_cierre(tl), self.cierre(o["by"]))
+            elif float(np.hypot(*(b.centro()[:2] - o["xy"]))) > 0.02:
+                b.reset(o["xy"], drop=0.006)                     # vuelve a su sitio (error) o recolocada: cae desde 6 mm
+            moved |= b.step(o["xy"], held, n)
+        return moved
 
     def tools_rayo(self):
         return any(tl.get("rayo") is not None for tl in (self.tools or {}).values())
@@ -640,6 +724,13 @@ class _Carry(Drill):
     def draw(self, img, proj, rgba=False):
         for j, g in enumerate(self.goals):
             self._disk(img, proj, g, self.rd, COL["ok"] if self.goal_used[j] else COL["diana"], rgba, fill=False, thick=2)
+        if self.bolas:                                       # 1.3.58: pelotas blandas (lejanas primero, la llevada encima)
+            order = sorted(range(len(self.obj)), key=lambda i: (self.obj[i]["state"] == "llevada", self.bolas[i].centro()[2]))
+            for i in order:
+                o = self.obj[i]
+                self.bolas[i].draw(img, proj, rgba, COL["ficha"], COL["ficha_borde"],
+                                   sel=COL["diana"] if o["state"] == "llevada" else (COL["ok"] if o["state"] == "en_diana" else None))
+            return
         for o in self.obj:
             if o["state"] != "llevada":
                 self._ficha(img, proj, o["xy"], self.rf, rgba)
@@ -786,7 +877,15 @@ class Transferencia(_Carry):
 class Clipaje(Drill):
     """Aplicación de clips: cerrar la pinza (aplicador) sobre el vaso dentro de cada zona amarilla y mantenerla
     cerrada 'cierre_s'. Clip fuera de zona o sobre una zona ya clipada = error. Hay que abrir antes del siguiente.
-    APROXIMADO: el clip se coloca donde está la punta (no hay detección del ángulo del aplicador)."""
+    APROXIMADO: el clip se coloca donde está la punta (no hay detección del ángulo del aplicador).
+    1.3.58 (vaso_blando, por defecto): el vaso es una varilla XPBD (blandos_drill.VasoBlando) empotrada en los extremos:
+      * la pinza que NO aplica (mano_clip: derecha por defecto; papeles fijos, una pinza sola no cambia de papel) lo SUJETA al
+        cerrarse sobre él y lo levanta/tracciona; cualquier punta CERRADA lo empuja; abierta lo rodea sin moverlo;
+      * el aplicador abierto junto al vaso muestra el clip abierto en la punta; al cerrar, el clip se cierra con el cierre
+        de la mordaza, atrapa el vaso (lo arrastra) y lo pellizca; queda PUESTO tras cierre_s y solo donde están las
+        mordazas (punto del vaso deformado bajo la punta); el clip sigue al vaso después."""
+    usa_eje_pinza = True
+    tension_a_metricas = True          # vaso estirado de más -> métricas uniformes (tension_excesiva)
 
     def _setup(self):
         p = self.p
@@ -798,6 +897,19 @@ class Clipaje(Drill):
         self.zone_ok = [False] * len(self.zones)
         self.clips = []                     # (s, ok)
         self._closed_at = {}; self._armed = {}
+        self.mano_clip = str(p.get("mano_clip", "derecha")).strip().lower()
+        self.clip_largo = float(np.clip(_f(p.get("clip_largo_mm"), 9.0), 4.0, 20.0)) / 1000.0
+        self.vaso_alt = float(np.clip(_f(p.get("vaso_altura_max_mm"), 10.0), 0.0, 30.0)) / 1000.0
+        self.est_max = float(np.clip(_f(p.get("vaso_estiramiento_max"), 1.35), 1.05, 3.0))
+        self.vaso = None
+        if _truthy(p.get("vaso_blando", True)):
+            from .blandos_drill import VasoBlando
+            self.vaso = VasoBlando(self.a, self.b, self.z0, self.r_v, n=int(np.clip(_f(p.get("vaso_nodos"), 30), 16, 60)),
+                                   flexion=_f(p.get("vaso_flexion"), 2e-4), retorno=_f(p.get("vaso_retorno"), 0.05))
+        self._seen = set(); self._jaw_prev = {}
+        self._forma = {}                    # mano aplicadora -> nodo del vaso entre sus mordazas (clip abierto / cerrándose)
+        self._agarre = {}                   # mano que sujeta el vaso -> {"k": nodo, "z": altura suavizada}
+        self.tension_excesiva = False; self._t_tension = -1e9; self.estiramiento = 1.0
 
     def total(self):
         return len(self.zones)
@@ -805,10 +917,25 @@ class Clipaje(Drill):
     def done(self):
         return sum(self.zone_ok)
 
+    def aplicador(self, h):
+        """Mano que aplica clips: mano_clip (derecha por defecto, como el rol 'maryland' de la mano dominante; 'cualquiera' =
+        las dos aplican y ninguna sujeta el vaso, como en la 1.3.57). Fija: una pinza sola nunca cambia de papel (si la
+        izquierda aparece antes que la derecha no pone clips al intentar sujetar el vaso)."""
+        m = self.mano_clip
+        if m in ("cualquiera", "ambas", "any"):
+            return True
+        return h == (m if m in HANDS else "derecha")
+
     def instruction(self):
         if any(self._closed_at.values()):
-            return "mantén la pinza CERRADA sobre el vaso…"
-        return f"cierra la pinza sobre el vaso dentro de una zona amarilla · {self.done()}/{self.total()} clips · abre entre clips"
+            return "mantén el aplicador CERRADO: el clip se está cerrando sobre el vaso…"
+        if self._agarre:
+            return "vaso sujeto: traccióna con suavidad y aplica el clip en la zona amarilla con el aplicador"
+        txt = f"cierra la pinza sobre el vaso dentro de una zona amarilla · {self.done()}/{self.total()} clips · abre entre clips"
+        if self.vaso is not None and self.mano_clip in HANDS:
+            otra = "izquierda" if self.mano_clip == "derecha" else "derecha"
+            txt = f"clips con la pinza {HAND_TXT[self.mano_clip]} (la {HAND_TXT[otra]} sujeta o aparta el vaso) · " + txt
+        return txt
 
     def _proj_s(self, pos):
         ab = self.b - self.a; L = float(np.linalg.norm(ab))
@@ -816,22 +943,59 @@ class Clipaje(Drill):
         d = float(np.linalg.norm(self.a + max(0, min(1, s)) * ab - pos[:2]))
         return s, d, L
 
+    def _locate(self, pos):
+        """(s, distancia, longitud, nodo): sobre el vaso DEFORMADO (1.3.58) o sobre la recta a-b (vaso_blando: false)."""
+        if self.vaso is None:
+            s, d, L = self._proj_s(pos)
+            return s, d, L, None
+        s, d, k = self.vaso.cercano(pos[:2])
+        return s, d, self.vaso.L, k
+
     def _update(self, now, tools):
         hold = float(self.p.get("cierre_s", 0.4))
+        ztol = float(self.p.get("z_tol_mm", 12)) / 1000.0
+        self._seen |= set(tools)
+        for dct in (self._forma, self._agarre):
+            for h in [h for h in dct if h not in tools]:
+                dct.pop(h)
         for h, tl in tools.items():
             pos, jaw = tl["pos"], tl.get("jaw")
-            if jaw == OPEN:
-                self._armed[h] = True; self._closed_at.pop(h, None); continue
-            if jaw != CLOSED or not self._armed.get(h, True):
+            prev = self._jaw_prev.get(h)
+            if jaw is not None:
+                self._jaw_prev[h] = jaw
+            s, d, L, k = self._locate(pos)
+            low = (pos[2] - self.z0) <= ztol
+            if not self.aplicador(h):            # 1.3.58: pinza de agarre (sujeta/tracciona el vaso)
+                self._forma.pop(h, None); self._closed_at.pop(h, None)
+                if self.vaso is not None:
+                    if jaw == CLOSED and prev == OPEN and low and d <= self.tol + self.r_v and h not in self._agarre:
+                        self._agarre[h] = {"k": k, "z": 0.0}; self.version += 1
+                    elif jaw == OPEN and h in self._agarre:
+                        self._agarre.pop(h); self.version += 1
                 continue
-            s, d, L = self._proj_s(pos)
-            ztol = float(self.p.get("z_tol_mm", 12)) / 1000.0
-            if not (0 <= s <= 1 and d <= self.tol and (pos[2] - self.z0) <= ztol):
-                self._closed_at.pop(h, None); continue
+            self._agarre.pop(h, None)
+            if jaw == OPEN:
+                self._armed[h] = True; self._closed_at.pop(h, None)
+                if k is not None and low and d <= 1.6 * self.tol:
+                    self._forma[h] = k            # mordazas abiertas a los lados del vaso: el clip abierto se ve en la punta
+                else:
+                    self._forma.pop(h, None)
+                continue
+            if jaw != CLOSED or not self._armed.get(h, True):
+                if jaw == CLOSED:
+                    self._forma.pop(h, None)
+                continue
+            if not ((self.vaso is not None or 0 <= s <= 1) and d <= self.tol and low):
+                self._closed_at.pop(h, None); self._forma.pop(h, None); continue
+            kf = self._forma.get(h, k)
+            if kf is not None:
+                self._forma[h] = kf
             t_in = self._closed_at.setdefault(h, now)
             if now - t_in < hold:
                 continue
-            self._armed[h] = False; self._closed_at.pop(h, None)
+            self._armed[h] = False; self._closed_at.pop(h, None); self._forma.pop(h, None)
+            if kf is not None:                    # el clip queda donde están las mordazas (nodo atrapado, vaso deformado)
+                s = float(self.vaso.s[kf])
             zi = next((i for i, z in enumerate(self.zones) if abs(s - z) * L <= self.zw / 2), None)
             if zi is not None and not self.zone_ok[zi]:
                 self.zone_ok[zi] = True; self.clips.append((s, True)); self.prec.append(abs(s - self.zones[zi]) * L)
@@ -843,10 +1007,48 @@ class Clipaje(Drill):
                             "Error: clip fuera de la zona marcada" if zi is None else "Error: esa zona ya tenía clip")
             self.version += 1
 
-    def _dyn_key(self):
-        return tuple(sorted(self._closed_at))
+    def _fisica(self, now, tools, n):
+        """1.3.58: anclas (agarre / clip cerrándose), empujes (puntas CERRADAS) y pellizco bajo los clips."""
+        if self.vaso is None:
+            return False
+        from .blandos_drill import punto_rayo
+        V = self.vaso; ztol = float(self.p.get("z_tol_mm", 12)) / 1000.0
+        anclas = {}; empujes = []
+        for h, tl in tools.items():
+            pos = tl["pos"]; low = (float(pos[2]) - self.z0) <= ztol
+            hz = float(np.clip(float(pos[2]) - self.z0, 0.0, self.vaso_alt))
+            if h in self._agarre:
+                g = self._agarre[h]; g["z"] += 0.35 * (hz - g["z"])        # altura monocular suavizada (ruidosa)
+                anclas[h] = (g["k"], punto_rayo(tl, V.zc + g["z"]))
+            elif h in self._forma and self.cierre(h) > 0.25 and low:
+                anclas[h] = (self._forma[h], punto_rayo(tl, V.zc))
+            elif tl.get("jaw") == CLOSED and low:
+                empujes.append((punto_rayo(tl, V.zc)[:2], 0.0015))
+        pin = np.zeros(V.n)
+        ks = np.arange(V.n)
+        for s, _ok in self.clips:
+            pin = np.maximum(pin, 0.8 * np.clip(1.0 - np.abs(ks - s * (V.n - 1)) / 1.2, 0.0, 1.0))
+        for h, k in self._forma.items():
+            cz = float(np.clip((self.cierre(h) - 0.3) / 0.7, 0.0, 1.0)) * 0.8
+            pin = np.maximum(pin, cz * np.clip(1.0 - np.abs(ks - k) / 1.2, 0.0, 1.0))
+        V.pinch = pin
+        moved = V.step(anclas, empujes, n)
+        st = V.estiramiento()
+        st = np.convolve(st, np.ones(3) / 3.0, mode="same") if len(st) > 3 else st
+        self.estiramiento = float(np.max(st[1:-1])) if len(st) > 2 else 1.0
+        tens = self.estiramiento > self.est_max
+        if tens and not self.tension_excesiva and now - self._t_tension >= 2.0:
+            self._t_tension = now; self._say("Cuidado: tensión excesiva sobre el vaso", now, True)
+        self.tension_excesiva = tens
+        return moved
 
-    def draw(self, img, proj, rgba=False):
+    def _dyn_key(self):
+        if self.vaso is None:
+            return tuple(sorted(self._closed_at))
+        return (tuple(sorted(self._closed_at)), self.vaso.key(),
+                tuple((h, k, int(round(self.cierre(h) * 20))) for h, k in sorted(self._forma.items())), tuple(sorted(self._agarre)))
+
+    def _zonas(self, img, proj, rgba):
         import cv2
         ab = self.b - self.a; L = float(np.linalg.norm(ab)); u = ab / L; nrm = np.array([-u[1], u[0]])
         for i, z in enumerate(self.zones):                      # zonas
@@ -857,6 +1059,24 @@ class Clipaje(Drill):
             if px is not None:
                 cv2.polylines(img, [np.round(px).astype(np.int32).reshape(-1, 1, 2)], True,
                               self._c(COL["ok"] if self.zone_ok[i] else COL["zona"], rgba), 2, cv2.LINE_AA)
+        return ab, nrm
+
+    def draw(self, img, proj, rgba=False):
+        if self.vaso is not None:                               # 1.3.58: vaso blando + clips que se cierran con la mordaza
+            from .blandos_drill import dibujar_clip
+            self._zonas(img, proj, rgba)
+            V = self.vaso
+            if V.draw(img, proj, rgba, COL["vaso"], COL["vaso_borde"]) is None:
+                return
+            for s, ok in self.clips:
+                c = V.punto(s) + np.array([0.0, 0.0, 0.9 * V.r])
+                dibujar_clip(img, proj, rgba, c, V.tangente_s(s), self.clip_largo, 1.0, COL["clip"] if ok else COL["error"])
+            for h, k in self._forma.items():
+                c = V.cur.x[k] + np.array([0.0, 0.0, 0.9 * V.r])
+                dibujar_clip(img, proj, rgba, c, V.tangente(k), self.clip_largo, self.cierre(h), (235, 235, 240))
+            return
+        import cv2
+        ab, nrm = self._zonas(img, proj, rgba)
         n = 24                                                 # vaso (tubo): contorno y relleno
         s = np.linspace(0, 1, n)
         top = np.array([self.p3(self.a + t * ab + nrm * self.r_v, 0.001) for t in s])
@@ -879,7 +1099,15 @@ class Clipaje(Drill):
 class Corte(Drill):
     """Corte de forma (adaptación del pattern cutting FLS): recorrer el círculo marcado con la pinza CERRADA
     (tijera) o con energía (pedal/espacio). Cada sector recorrido dentro de la banda cuenta; cortar fuera de la
-    banda (desviación) = error. Termina al cubrir 'cobertura_pct' del círculo."""
+    banda (desviación) = error. Termina al cubrir 'cobertura_pct' del círculo.
+    1.3.58 (modo_mordaza: tijera, por defecto): el círculo está dibujado sobre una GASA blanda (blandos_drill.TelaCorte)
+    clavada en las esquinas. La TIJERA (mano_tijera: derecha; con una sola pinza a la vista, esa) solo corta con un
+    tijeretazo real: ABRIR (cierre <= 0,35) con las hojas sobre la gasa y CERRAR; la incisión crece con el cierre de la
+    mordaza (largo_corte_mm por tijeretazo, centrada donde estaban las hojas) y abre la gasa. Cerrada y arrastrada NO corta.
+    La otra pinza sujeta y tensa la gasa al cerrarse sobre ella. modo_mordaza: barrido = comportamiento 1.3.57.
+    La energía (espacio/pedal) sigue cortando de forma continua al recorrer la línea."""
+    usa_eje_pinza = True
+    tension_a_metricas = True
 
     def _setup(self):
         p = self.p
@@ -890,6 +1118,24 @@ class Corte(Drill):
         self.cut = [False] * self.ns
         self._out = {}; self._last_dev = {}
         self.dev = []                        # puntos de desviación (xy)
+        self.modo = str(p.get("modo_mordaza", "tijera")).strip().lower()
+        if self.modo not in ("tijera", "barrido"):
+            self.modo = "tijera"
+        self.mano_tijera = str(p.get("mano_tijera", "derecha")).strip().lower()
+        self.largo = float(np.clip(_f(p.get("largo_corte_mm"), 5.0), 1.0, 20.0)) / 1000.0
+        self.tela_alt = float(np.clip(_f(p.get("tela_altura_max_mm"), 15.0), 0.0, 40.0)) / 1000.0
+        self.tela_est_max = float(np.clip(_f(p.get("tela_estiramiento_max"), 1.3), 1.05, 3.0))
+        self.exige_traccion = _truthy(p.get("exige_traccion", False))
+        self.tela = None
+        if _truthy(p.get("tela", True)):
+            from .blandos_drill import TelaCorte
+            side = 2 * self.R + 0.02
+            self.tela = TelaCorte(self.c, self.R, min(side, 0.86 * self.fx), min(side, 0.92 * self.fy), self.z0, self.ns,
+                                  paso=float(np.clip(_f(p.get("tela_paso_mm"), 3.5), 2.0, 8.0)) / 1000.0)
+            self.tela.opacidad = float(np.clip(_f(p.get("tela_opacidad"), 0.45), 0.1, 1.0))   # translucida: se ve la pinza real
+        self._snip = {}; self.snips = 0; self.inc = {}; self._prev = {}
+        self._agarre = {}; self._jaw_prev = {}; self._seen = set(); self._t_hint = -1e9
+        self.tension_excesiva = False
 
     def total(self):
         return 100
@@ -905,34 +1151,204 @@ class Corte(Drill):
 
     def instruction(self):
         ac = self.p.get("acepta") or ("mordaza", "energia")
+        if self.modo == "tijera" and "mordaza" in ac:
+            mt = self.mano_tijera if self.mano_tijera in HANDS else None
+            how = (f"tijera = pinza {HAND_TXT[mt]}: " if mt else "") + "ÁBRELA con las hojas sobre la línea y CIÉRRALA (cada cierre corta)"
+            if "energia" in ac:
+                how += " o recórrela con energía (espacio)"
+            if self.tela is not None and mt:
+                how += " · la otra pinza sujeta y tensa la gasa"
+            return f"{how} · {self.done()} % cortado"
         how = ("la pinza CERRADA (o energía: espacio)" if len(ac) > 1 else
                ("la pinza CERRADA" if "mordaza" in ac else "ENERGÍA (espacio/pedal)"))
         return f"recorre el círculo con {how} dentro de la banda · {self.done()} % cortado"
 
+    def es_tijera(self, h):
+        roles = {k: (tl or {}).get("role") for k, tl in (self.tools or {}).items()}
+        if roles.get(h) == "tijera":
+            return True
+        if any(r == "tijera" for k, r in roles.items() if k != h):
+            return False
+        m = self.mano_tijera
+        if m in ("cualquiera", "ambas", "any"):
+            return True
+        return h == (m if m in HANDS else "derecha")
+
+    def _barrido(self, h, pos, now, low):
+        """Corte continuo por la banda (energía; o mordaza CERRADA en modo_mordaza: barrido, como la 1.3.57)."""
+        if not low:
+            self._out.pop(h, None); return
+        d = self.dist_xy(pos, self.c)
+        off = abs(d - self.R)
+        if off <= self.band:
+            ang = math.atan2(pos[1] - self.c[1], pos[0] - self.c[0]) % (2 * math.pi)
+            k = int(ang / (2 * math.pi) * self.ns) % self.ns
+            if not self.cut[k]:
+                self.cut[k] = True; self.version += 1; self.prec.append(off)
+                if self.tela is not None:
+                    self.tela.cortar([k])
+            self._out.pop(h, None)
+        elif off <= self.band + float(self.p.get("margen_desvio_mm", 8)) / 1000.0:
+            if not self._out.get(h) and now - self._last_dev.get(h, -1e9) >= 1.0:   # 1 s de gracia (temblor en el borde)
+                self._out[h] = True; self._last_dev[h] = now; self.dev.append(np.array([pos[0], pos[1]]))
+                self._error("desviacion", now, "Error: corte fuera de la línea")
+        else:
+            self._out.pop(h, None)
+
     def _update(self, now, tools):
+        ac = self.p.get("acepta") or ("mordaza", "energia")
+        ztol = float(self.p.get("z_tol_mm", 12)) / 1000.0
+        self._seen |= set(tools)
+        for dct in (self._agarre, self._snip, self.inc, self._prev):
+            for h in [h for h in dct if h not in tools]:
+                dct.pop(h)
         for h, tl in tools.items():
-            pos = tl["pos"]
-            ac = self.p.get("acepta") or ("mordaza", "energia")
-            cutting = (tl.get("jaw") == CLOSED and "mordaza" in ac) or (bool(tl.get("cautery")) and "energia" in ac)
-            ztol = float(self.p.get("z_tol_mm", 12)) / 1000.0
-            if not cutting or (pos[2] - self.z0) > ztol:
-                self._out.pop(h, None); continue
-            d = self.dist_xy(pos, self.c)
-            off = abs(d - self.R)
-            if off <= self.band:
-                ang = math.atan2(pos[1] - self.c[1], pos[0] - self.c[0]) % (2 * math.pi)
-                k = int(ang / (2 * math.pi) * self.ns) % self.ns
-                if not self.cut[k]:
-                    self.cut[k] = True; self.version += 1; self.prec.append(off)
-                self._out.pop(h, None)
-            elif off <= self.band + float(self.p.get("margen_desvio_mm", 8)) / 1000.0:
-                if not self._out.get(h) and now - self._last_dev.get(h, -1e9) >= 1.0:   # 1 s de gracia (temblor en el borde)
-                    self._out[h] = True; self._last_dev[h] = now; self.dev.append(np.array([pos[0], pos[1]]))
+            pos = tl["pos"]; jaw = tl.get("jaw"); prev = self._jaw_prev.get(h)
+            if jaw is not None:
+                self._jaw_prev[h] = jaw
+            low = (pos[2] - self.z0) <= ztol
+            energia = bool(tl.get("cautery")) and "energia" in ac
+            if energia or (self.modo == "barrido" and jaw == CLOSED and "mordaza" in ac):
+                self._prev.pop(h, None)
+                self._barrido(h, pos, now, low)
+                continue
+            self._out.pop(h, None)
+            if self.modo == "barrido" or "mordaza" not in ac:
+                continue
+            if not self.es_tijera(h):            # 1.3.58: pinza de agarre: sujeta y tensa la gasa
+                self._prev.pop(h, None)
+                if self.tela is not None:
+                    if jaw == CLOSED and prev == OPEN and low and self.tela.dentro(pos[:2]) and h not in self._agarre:
+                        k, _ = self.tela.nodo_cercano(pos[:2]); ring = self.tela.anillo(k)
+                        if len(ring):
+                            self._agarre[h] = {"nodes": ring, "offs": self.tela.x[ring] - self.tela.x[k], "z": 0.0}; self.version += 1
+                    elif jaw == OPEN and h in self._agarre:
+                        self._agarre.pop(h); self.version += 1
+                continue
+            self._tijera(h, pos, jaw, now, low)
+
+    def _sectores_en(self, a, half):
+        cen = (np.arange(self.ns) + 0.5) * 2 * np.pi / self.ns
+        dd = np.abs((cen - a + np.pi) % (2 * np.pi) - np.pi)
+        return [int(k) for k in np.nonzero(dd <= half + 1e-9)[0]]
+
+    def _tijera(self, h, pos, jaw, now, low):
+        st = self._snip.setdefault(h, {"armed": False, "prog": 0.0, "a": None, "dev": False})
+        cz = self.cierre(h)
+        d = self.dist_xy(pos, self.c); off = abs(d - self.R)
+        ang = math.atan2(pos[1] - self.c[1], pos[0] - self.c[0]) % (2 * math.pi)
+        marg = float(self.p.get("margen_desvio_mm", 8)) / 1000.0
+        on_mat = low and (self.tela is None or self.tela.dentro(pos[:2]))
+        if jaw == OPEN and self.cierre_medido(h) <= 0.35:   # hojas ABIERTAS (medido, sin rampa): arma el siguiente tijeretazo
+            if st["prog"] > 0:
+                self.inc.pop(h, None)
+            st.update(armed=True, prog=0.0, a=None, dev=False)
+            if on_mat and off <= self.band + marg:
+                k_ = int(round(ang * self.R / 0.0005))
+                if self._prev.get(h) != k_:
+                    self.version += 1
+                self._prev[h] = k_
+            elif self._prev.pop(h, None) is not None:
+                self.version += 1
+            return
+        if self._prev.pop(h, None) is not None:
+            self.version += 1
+        if not st["armed"]:
+            if jaw == CLOSED and on_mat and off <= self.band + marg and now - self._t_hint >= 3.0 and not self.completed():
+                self._t_hint = now
+                self._say("La tijera CERRADA no corta: ábrela sobre la línea y ciérrala", now)
+            return
+        pr = float(np.clip((cz - 0.3) / 0.65, 0.0, 1.0))
+        if st["a"] is None:
+            if pr <= 0.0:
+                return
+            if not on_mat or off > self.band + marg:  # se cerró sin material entre las hojas: tijeretazo en vacío
+                st["armed"] = False; return
+            if self.exige_traccion and not self._agarre:
+                st["armed"] = False
+                self._say("Sujeta y tensa la gasa con la otra pinza antes de cortar", now); return
+            st["a"] = ang; st["dev"] = off > self.band
+            if st["dev"]:
+                self.dev.append(np.array([pos[0], pos[1]]))
+                if now - self._last_dev.get(h, -1e9) >= 1.0:
+                    self._last_dev[h] = now
                     self._error("desviacion", now, "Error: corte fuera de la línea")
-            else:
-                self._out.pop(h, None)
+        if pr > st["prog"] + 1e-9:
+            st["prog"] = pr
+            if not st["dev"]:
+                new = [k for k in self._sectores_en(st["a"], (self.largo / 2.0) / self.R * pr) if not self.cut[k]]
+                for k in new:
+                    self.cut[k] = True; self.prec.append(off)
+                if new and self.tela is not None:
+                    self.tela.cortar(new)
+            self.inc[h] = (st["a"], pr, st["dev"])
+            self.version += 1
+        if jaw == CLOSED and st["prog"] >= 1.0 - 1e-9:
+            self.snips += 1; st["armed"] = False; st["prog"] = 0.0; self.inc.pop(h, None); self.version += 1
+
+    def _fisica(self, now, tools, n):
+        if self.tela is None:
+            return False
+        from .blandos_drill import punto_rayo
+        anclas = {}
+        for h, g in self._agarre.items():
+            tl = tools.get(h)
+            if not tl:
+                continue
+            hz = float(np.clip(float(tl["pos"][2]) - self.z0, 0.0, self.tela_alt))
+            g["z"] += 0.35 * (hz - g["z"])
+            anclas[h] = (g["nodes"], g["offs"], punto_rayo(tl, self.tela.zc + g["z"]))
+        moved = self.tela.step(anclas, n)
+        self.tension_excesiva = bool(anclas) and float(self.tela.estiramiento_nodos().max()) > self.tela_est_max
+        return moved
+
+    def _dyn_key(self):
+        if self.tela is None and self.modo == "barrido":
+            return None
+        return (None if self.tela is None else self.tela.key(),
+                tuple(sorted((h, int(round(a * 200)), int(round(p * 20)), dv) for h, (a, p, dv) in self.inc.items())),
+                tuple(sorted(self._prev.items())))
+
+    def report(self):
+        r = super().report()
+        r["modo_mordaza"] = self.modo; r["cortes_tijera"] = int(self.snips)
+        return r
+
+    def _arco(self, img, proj, rgba, a0, a1, col, th, rr=None):
+        import cv2
+        rr = self.R if rr is None else rr
+        m = max(2, int(abs(a1 - a0) / (2 * np.pi) * 144) + 2)
+        a = np.linspace(a0, a1, m)
+        xy = np.stack([self.c[0] + rr * np.cos(a), self.c[1] + rr * np.sin(a)], 1)
+        P = self.tela.mapa(xy) if self.tela is not None else np.c_[xy, np.full(m, self.z0)]
+        P = P + np.array([0.0, 0.0, 0.0003])
+        px, ppm = proj(P)
+        if px is None:
+            return None
+        cv2.polylines(img, [np.round(px).astype(np.int32).reshape(-1, 1, 2)], False, self._c(col, rgba), th, cv2.LINE_AA)
+        return ppm
 
     def draw(self, img, proj, rgba=False):
+        if self.tela is not None:                               # 1.3.58: gasa blanda con la línea deformándose con ella
+            if not self.tela.draw(img, proj, rgba):
+                return
+            for rr in (self.R - self.band, self.R + self.band):
+                self._arco(img, proj, rgba, 0.0, 2 * np.pi, COL["linea"], 1, rr)
+            ppm = self._arco(img, proj, rgba, 0.0, 2 * np.pi, COL["neutro"], 1)
+            th = 2 if ppm is None else max(2, int(round(0.0011 * float(np.mean(ppm)))))
+            w = 2 * np.pi / self.ns
+            for k in range(self.ns):
+                if self.cut[k]:
+                    self._arco(img, proj, rgba, k * w, (k + 1) * w, (40, 30, 90), th)
+            for h, (a, pr, dv) in self.inc.items():           # incisión en curso: crece con el cierre de la tijera
+                half = (self.largo / 2.0) / self.R * pr
+                self._arco(img, proj, rgba, a - half, a + half, COL["error"] if dv else (0, 120, 255), th + 1)
+            for h, kq in self._prev.items():                  # tijera ABIERTA sobre la línea: dónde cortarán las hojas
+                a = kq * 0.0005 / self.R; half = (self.largo / 2.0) / self.R
+                self._arco(img, proj, rgba, a - half, a + half, (0, 230, 255), 1)
+            for q in self.dev[-30:]:
+                self._disk(img, proj, q, 0.0012, COL["error"], rgba, dz=0.0006)
+            return
         import cv2
         n = 96
         a = np.linspace(0, 2 * np.pi, n + 1)

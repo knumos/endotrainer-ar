@@ -162,21 +162,25 @@ class Drills(unittest.TestCase):
         self.assertEqual(o["state"], "en_diana"); self.assertEqual(d.errors, 2)
 
     def test_clipaje_zona_cierre_mantenido_y_abrir_entre_clips(self):
+        # 1.3.58: el aplicador es la pinza DERECHA (mano_clip); la izquierda sujeta el vaso (tests/test_v1_3_58.py)
         d = ent.make_drill("drill_clipaje", "estudiante", FIELD, Z0); c = Clock(d)
         z0 = d.a + d.zones[0] * (d.b - d.a); z1 = d.a + d.zones[1] * (d.b - d.a)
-        c.step({L: tool(z0, O)}, 1); c.step({L: tool(z0, C)}, 10)                    # 0,17 s: aún no hay clip
+        c.step({R: tool(z0, O)}, 1); c.step({R: tool(z0, C)}, 10)                    # 0,17 s: aún no hay clip
         self.assertEqual(d.clips, [])
-        c.step({L: tool(z0, C)}, 30)
+        c.step({R: tool(z0, C)}, 30)
         self.assertEqual(d.done(), 1)
-        c.step({L: tool(z1, C)}, 60)                                                  # sin abrir: no hay 2º clip
+        c.step({R: tool(z1, C)}, 60)                                                  # sin abrir: no hay 2º clip
         self.assertEqual(len(d.clips), 1)
         mid = d.a + 0.5 * (d.b - d.a)
-        c.step({L: tool(mid, O)}, 1); c.step({L: tool(mid, C)}, 40)                  # fuera de zona: error
+        c.step({R: tool(mid, O)}, 1); c.step({R: tool(mid, C)}, 40)                  # fuera de zona: error
         self.assertEqual(d.err_kind, {"clip_fuera_de_zona": 1})
-        c.step({L: tool(z1, O)}, 1); c.step({L: tool(z1, C)}, 40)
+        c.step({R: tool(z1, O)}, 1); c.step({R: tool(z1, C)}, 40)
         self.assertTrue(d.completed())
 
     def test_corte_cobertura_y_desviacion_con_gracia(self):
+        # 1.3.58: el barrido con la pinza CERRADA es ahora modo_mordaza: barrido (por defecto: tijeretazos, test_v1_3_58)
+        ent.set_local({"drills": {"drill_corte": {"comun": {"modo_mordaza": "barrido"}}}})
+        self.addCleanup(ent.set_local, None)
         d = ent.make_drill("drill_corte", "estudiante", FIELD, Z0); c = Clock(d)
         out = d.c + np.array([d.R + d.band + 0.003, 0.0])
         for _ in range(20):                                         # temblor en el borde: 1 error por segundo como mucho
