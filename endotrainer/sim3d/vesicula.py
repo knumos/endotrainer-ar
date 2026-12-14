@@ -1,0 +1,583 @@
+"""1.3.67 Bloque D F5 (Phys, SPEC_BLOQUE_D.md §F5, experimental): VESICULA DEFORMABLE. APAGADA por defecto (vesicula.on false:
+ningun objeto, ningun kernel; OFF = 1.3.66 bit a bit).
+
+Cascaron XPBD (Macklin 2016 'small steps': 4 subpasos x 1 iteracion, lambda reiniciada por subpaso) sobre una icosfera de
+642 vertices (subdivisiones 3; 1280 caras, 1920 aristas) con forma de pera tomada de la cadena de estructuras 'vesicula' (cuello ->
+Hartmann -> cuerpo) y de la pieza 'fondo' del contexto. Restricciones:
+  * distancia por arista (rigidez 1 / (1 + alpha_dist): compliance RELATIVA a la masa efectiva, independiente de la escala),
+  * flexion isometrica: distancia cruzada entre los dos vertices opuestos de cada bisagra (Muller et al. 2007), reposo = la pera,
+  * volumen global V = V0 (gradiente de volumen firmado; se APAGA al perforar: el cascaron deja de estar cerrado),
+  * uniones al lecho (peritoneo, tejido areolar): cada vertice posterior de la region corporal lleva una union a un ancla fija
+    a union_mm detras de la pared; se ROMPE con energia (cauterio <= 3 mm del ancla >= 0,2 s) o con stretch > 1,5,
+  * cuello fijo (el conducto cistico lo sujeta), agarre cinematico del fondo / Hartmann con la pinza real (rol grasper),
+  * colision UNIDIRECCIONAL contra las capsulas sa/sb/sr de las estructuras (el cascaron se aparta; ellas no se mueven);
+    los pares ya solapados en reposo quedan exentos.
+Perforacion (cauterio <= 2,5 mm de la pared >= 0,5 s, o stretch de arista > 1,6): evento de bilis, la arista se rompe (las caras
+adyacentes dejan de dibujarse) y suma a la columna vesicula_perforaciones. Sin instrumento virtual: el unico feedback es el tejido.
+Valores marcados APROXIMADO (criterio visual y docente, no calibrados con tejido real). Unidades: metros, segundos, kg."""
+import math
+
+import numpy as np
+
+VESICULA_DEFECTO = {
+    "on": False, "subdivisiones": 3, "substeps": 4, "masa_kg": 0.05, "gravedad_m_s2": 0.3, "amortiguamiento_1_s": 30.0,
+    "alpha_dist": 0.01, "alpha_flex": 0.8, "alpha_vol": 0.002, "alpha_union": 4.0, "margen_mm": 0.4,
+    "union_mm": 2.5, "union_u": [0.15, 0.9], "union_stretch": 1.5, "union_energia_s": 0.2, "union_energia_mm": 3.0,
+    "cuello_u": 0.08, "cuello_alpha": 100.0, "iter_dist": 1, "agarre_radio_mm": 8.0, "agarre_max": 10, "agarre_max_paso_mm": 12.0,
+    "perf_stretch": 1.8, "perf_stretch_s": 0.1, "perf_energia_s": 0.5, "perf_energia_mm": 2.5, "dormir": True,
+    "pretension": 1.0, "color": None,
+}
+NC_MAX = 14          # colores maximos de aristas / bisagras (el icosaedro subdividido usa 7-9)
+
+
+def _on(v):
+    if isinstance(v, str):
+        return v.strip().lower() in ("1", "true", "on", "yes", "si", "sí")
+    return bool(v)
+
+
+def vesicula_on(cfg):
+    return _on(((cfg or {}).get("vesicula") or {}).get("on", False))
+
+
+def parametros(cfg):
+    p = {**VESICULA_DEFECTO, **((cfg or {}).get("vesicula") or {})}
+    p["on"] = _on(p["on"]); p["dormir"] = _on(p["dormir"])
+    p["subdivisiones"] = int(min(4, max(1, int(p["subdivisiones"])))); p["substeps"] = int(min(8, max(1, int(p["substeps"]))))
+    return p
+
+
+# ---------------------------------------------------------------- geometria
+def icosfera(sub=3):
+    """(V (n,3) unitarios, F (m,3) con orientacion hacia afuera). sub=3 -> 642 vertices."""
+    t = (1.0 + 5 ** 0.5) / 2.0
+    V = [(-1, t, 0), (1, t, 0), (-1, -t, 0), (1, -t, 0), (0, -1, t), (0, 1, t), (0, -1, -t), (0, 1, -t), (t, 0, -1), (t, 0, 1), (-t, 0, -1), (-t, 0, 1)]
+    F = [(0, 11, 5), (0, 5, 1), (0, 1, 7), (0, 7, 10), (0, 10, 11), (1, 5, 9), (5, 11, 4), (11, 10, 2), (10, 7, 6), (7, 1, 8),
+         (3, 9, 4), (3, 4, 2), (3, 2, 6), (3, 6, 8), (3, 8, 9), (4, 9, 5), (2, 4, 11), (6, 2, 10), (8, 6, 7), (9, 8, 1)]
+    V = [np.asarray(v, float) / np.linalg.norm(v) for v in V]
+    for _ in range(int(sub)):
+        cache = {}; nf = []
+
+        def mid(a, b):
+            k = (min(a, b), max(a, b))
+            if k not in cache:
+                m = V[a] + V[b]; V.append(m / np.linalg.norm(m)); cache[k] = len(V) - 1
+            return cache[k]
+        for a, b, c in F:
+            ab, bc, ca = mid(a, b), mid(b, c), mid(c, a)
+            nf += [(a, ab, ca), (b, bc, ab), (c, ca, bc), (ab, bc, ca)]
+        F = nf
+    return np.asarray(V, float), np.asarray(F, np.int32)
+
+
+def cadena_vesicula(cfg):
+    """Cadena (pts (k,3), radios (k,)) de la vesicula: estructuras kind 'vesicula' del campo (cuello, Hartmann, cuerpo) + la
+    pieza de contexto con material vesicula (fondo), sin duplicados. Hartmann (2 puntos coincidentes) no aporta."""
+    P, R = [], []
+
+    def add(p, r):
+        p = np.asarray(p, float)
+        if P and np.linalg.norm(p - P[-1]) < 0.0015:
+            R[-1] = max(R[-1], float(r)); return
+        P.append(p); R.append(float(r))
+    for s in cfg.get("structures", []):
+        if s.get("kind") != "vesicula":
+            continue
+        pts = np.asarray(s["pts"], float); rad = s.get("radii")
+        rad = np.full(len(pts), float(s["radius"])) if rad is None else np.asarray(rad, float)
+        if len(pts) >= 2 and np.linalg.norm(pts[-1] - pts[0]) < 0.0015:
+            continue
+        for p, r in zip(pts, rad):
+            add(p, r)
+    for o in cfg.get("contexto") or []:
+        if o.get("material") != "vesicula":
+            continue
+        for pr in o.get("primitivas", []):
+            if pr.get("tipo") == "capsulas":
+                for p, r in zip(pr["pts"], pr["r"]):
+                    add(p, r)
+    return np.asarray(P, float).reshape(-1, 3), np.asarray(R, float)
+
+
+def forma_pera(pts, radios, V, expo=0.6):
+    """Icosfera unitaria -> pera: eje z de la esfera = longitud de arco de la cadena (area uniforme por Arquimedes), radio
+    r(u) interpolado x sin(theta)^expo (extremos redondeados). Devuelve (X (n,3), u (n,) en [0,1], eje (k,3) en la cadena)."""
+    seg = np.linalg.norm(np.diff(pts, axis=0), axis=1); arc = np.concatenate([[0.0], np.cumsum(seg)]); L = float(arc[-1])
+    u = 0.5 * (1.0 - V[:, 2])                       # 0 = cuello, 1 = fondo
+    s = u * L
+    C = np.stack([np.interp(s, arc, pts[:, k]) for k in range(3)], 1)
+    r = np.interp(s, arc, radios)
+    # marco de Frenet por transporte paralelo
+    T = np.diff(pts, axis=0) / np.maximum(seg[:, None], 1e-12)
+    Tn = np.vstack([T[0], T, T[-1]]); mids = np.concatenate([[0.0], 0.5 * (arc[:-1] + arc[1:]), [L]])
+    Ts = np.stack([np.interp(s, mids, Tn[:, k]) for k in range(3)], 1); Ts /= np.maximum(np.linalg.norm(Ts, axis=1, keepdims=True), 1e-12)
+    ref = np.array([0.0, 0.0, 1.0]) if abs(Ts[:, 2].mean()) < 0.9 else np.array([1.0, 0.0, 0.0])
+    e1 = np.cross(Ts, ref); e1 /= np.maximum(np.linalg.norm(e1, axis=1, keepdims=True), 1e-12); e2 = np.cross(Ts, e1)
+    rho = np.hypot(V[:, 0], V[:, 1]); ph = np.arctan2(V[:, 1], V[:, 0])
+    rad = r * np.clip(rho, 0.0, 1.0) ** float(expo)
+    X = C + rad[:, None] * (np.cos(ph)[:, None] * e1 + np.sin(ph)[:, None] * e2)
+    return X, u, L
+
+
+def volumen(X, F):
+    c = X.mean(0); a, b, d = (X[F[:, k]] - c for k in range(3))
+    return float(np.einsum("ij,ij->i", a, np.cross(b, d)).sum() / 6.0)
+
+
+def normales(X, F):
+    N = np.zeros_like(X); a, b, c = X[F[:, 0]], X[F[:, 1]], X[F[:, 2]]; fn = np.cross(b - a, c - a)
+    for k in range(3):
+        np.add.at(N, F[:, k], fn)
+    return N / np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-12)
+
+
+def aristas_y_bisagras(F):
+    """(E (m,2), H (m_int,2) vertices opuestos, ef (m,2) caras por arista [-1 si borde], opuestos (m_int,2))."""
+    ed = {}
+    for fi, f in enumerate(F):
+        for k in range(3):
+            a, b = int(f[k]), int(f[(k + 1) % 3]); key = (min(a, b), max(a, b))
+            ed.setdefault(key, []).append((fi, int(f[(k + 2) % 3])))
+    E = np.array(sorted(ed), np.int32); ef = -np.ones((len(E), 2), np.int32); H = []; Hi = []
+    for i, k in enumerate(map(tuple, E)):
+        fl = ed[k]
+        for j, (fi, _) in enumerate(fl[:2]):
+            ef[i, j] = fi
+        if len(fl) == 2:
+            H.append((fl[0][1], fl[1][1])); Hi.append(i)
+    return E, np.asarray(H, np.int32).reshape(-1, 2), ef, np.asarray(Hi, np.int32)
+
+
+def colorear(pares, n, nc_max=NC_MAX):
+    """Coloreado voraz: pares (m,2) de vertices que no comparten color si comparten vertice. -> (color (m,), n colores)."""
+    uso = [set() for _ in range(n)]; col = np.zeros(len(pares), np.int32)
+    for i, (a, b) in enumerate(pares):
+        c = 0
+        while c in uso[a] or c in uso[b]:
+            c += 1
+        col[i] = c; uso[a].add(c); uso[b].add(c)
+    nc = int(col.max()) + 1 if len(col) else 0
+    if nc > nc_max:
+        raise ValueError(f"demasiados colores ({nc} > {nc_max})")
+    return col, nc
+
+
+def tabla_colores(col, nc, nc_max=NC_MAX):
+    cnt = np.bincount(col, minlength=nc_max)[:nc_max]; M = max(int(cnt.max()), 1)
+    T = -np.ones((nc_max, M), np.int32)
+    for c in range(nc):
+        idx = np.nonzero(col == c)[0]; T[c, :len(idx)] = idx
+    return T
+
+
+# ---------------------------------------------------------------- kernels Taichi (ndarrays: se compilan UNA vez por proceso)
+_K = {}
+
+
+def _kernels():
+    if _K:
+        return _K
+    import taichi as ti
+    from taichi.lang import impl
+    V3 = ti.types.ndarray(dtype=ti.math.vec3, ndim=1); F1 = ti.types.ndarray(dtype=ti.f32, ndim=1)
+    I1 = ti.types.ndarray(dtype=ti.i32, ndim=1); I2 = ti.types.ndarray(dtype=ti.i32, ndim=2)
+
+    @ti.func
+    def _dist(x: ti.template(), w: ti.template(), a: ti.i32, b: ti.i32, rest: ti.f32, ar: ti.f32):
+        d = x[a] - x[b]; ln = d.norm()
+        if ln > 1e-9:
+            wa = w[a]; wb = w[b]; ws = wa + wb
+            if ws > 0.0:
+                dl = -(ln - rest) / (ws * (1.0 + ar)); n = d / ln
+                x[a] += wa * dl * n; x[b] -= wb * dl * n
+
+    # ---- etapas (cada una es un bucle de nivel superior: en GPU = un kernel paralelo; en CPU se encadenan en UN kernel serial)
+    @ti.func
+    def f_pred(x: ti.template(), xp: ti.template(), v: ti.template(), w: ti.template(), kin: ti.template(), tgt: ti.template(), h: ti.f32, g: ti.f32, damp: ti.f32):
+        for i in range(x.shape[0]):
+            xp[i] = x[i]
+            if kin[i] != 0:
+                x[i] = tgt[i]; v[i] = ti.Vector([0.0, 0.0, 0.0])
+            elif w[i] > 0.0:
+                v[i] = (v[i] + ti.Vector([0.0, 0.0, -g]) * h) * ti.exp(-damp * h)
+                x[i] += v[i] * h
+
+    @ti.func
+    def f_union(x: ti.template(), w: ti.template(), aon: ti.template(), apos: ti.template(), alen: ti.template(), ar: ti.f32):
+        for i in range(x.shape[0]):
+            if aon[i] != 0 and w[i] > 0.0:
+                d = x[i] - apos[i]; ln = d.norm()
+                if ln > 1e-9:
+                    x[i] += -(ln - alen[i]) / (1.0 + ar) * d / ln
+
+    @ti.func
+    def f_edges(x: ti.template(), w: ti.template(), ea: ti.template(), eb: ti.template(), erest: ti.template(), eon: ti.template(), eidx: ti.template(), ar: ti.f32):
+        for c in ti.static(range(NC_MAX)):
+            for k in range(eidx.shape[1]):
+                e = eidx[c, k]
+                if e >= 0 and eon[e] != 0:
+                    _dist(x, w, ea[e], eb[e], erest[e], ar)
+
+    @ti.func
+    def f_vol(x: ti.template(), w: ti.template(), F: ti.template(), grad: ti.template(), par: ti.template()):
+        for _ in range(1):
+            c = ti.Vector([0.0, 0.0, 0.0])
+            for i in range(x.shape[0]):
+                c += x[i]
+                grad[i] = ti.Vector([0.0, 0.0, 0.0])
+            c /= x.shape[0]
+            vol = 0.0
+            for f in range(F.shape[0]):
+                a = x[F[f, 0]] - c; b = x[F[f, 1]] - c; d = x[F[f, 2]] - c
+                vol += a.dot(b.cross(d)) / 6.0
+                grad[F[f, 0]] += b.cross(d) / 6.0; grad[F[f, 1]] += d.cross(a) / 6.0; grad[F[f, 2]] += a.cross(b) / 6.0
+            par[3] = vol
+            if par[2] > 0.5:
+                sw = 0.0
+                for i in range(x.shape[0]):
+                    sw += w[i] * grad[i].dot(grad[i])
+                if sw > 1e-30:
+                    lam = -(vol - par[0]) / (sw * (1.0 + par[1]))
+                    for i in range(x.shape[0]):
+                        x[i] += w[i] * lam * grad[i]
+
+    @ti.func
+    def f_colision(x: ti.template(), w: ti.template(), ca: ti.template(), cb: ti.template(), cr: ti.template(), cm: ti.template(), ex: ti.template(), margen: ti.f32):
+        for i in range(x.shape[0]):
+            if w[i] > 0.0:
+                p = x[i]
+                for s in range(ca.shape[0]):
+                    if cm[s] != 0 and ex[i, s] == 0:
+                        a = ca[s]; ab = cb[s] - a; t = ab.dot(p - a) / ti.max(ab.dot(ab), 1e-12)
+                        t = ti.min(1.0, ti.max(0.0, t)); q = a + t * ab; d = p - q; ln = d.norm(); r = cr[s] + margen
+                        if ln < r and ln > 1e-9:
+                            p += d / ln * (r - ln)
+                x[i] = p
+
+    @ti.func
+    def f_vel(x: ti.template(), xp: ti.template(), v: ti.template(), w: ti.template(), kin: ti.template(), h: ti.f32):
+        for i in range(x.shape[0]):
+            if kin[i] == 0 and w[i] > 0.0:
+                v[i] = (x[i] - xp[i]) / h
+
+    @ti.kernel
+    def k_pred(x: V3, xp: V3, v: V3, w: F1, kin: I1, tgt: V3, h: ti.f32, g: ti.f32, damp: ti.f32):
+        f_pred(x, xp, v, w, kin, tgt, h, g, damp)
+
+    @ti.kernel
+    def k_union(x: V3, w: F1, aon: I1, apos: V3, alen: F1, ar: ti.f32):
+        f_union(x, w, aon, apos, alen, ar)
+
+    @ti.kernel
+    def k_edges(x: V3, w: F1, ea: I1, eb: I1, erest: F1, eon: I1, eidx: I2, ar: ti.f32):
+        f_edges(x, w, ea, eb, erest, eon, eidx, ar)
+
+    @ti.kernel
+    def k_vol(x: V3, w: F1, F: I2, grad: V3, par: F1):
+        f_vol(x, w, F, grad, par)
+
+    @ti.kernel
+    def k_col(x: V3, w: F1, ca: V3, cb: V3, cr: F1, cm: I1, ex: I2, margen: ti.f32):
+        f_colision(x, w, ca, cb, cr, cm, ex, margen)
+
+    @ti.kernel
+    def k_vel(x: V3, xp: V3, v: V3, w: F1, kin: I1, h: ti.f32):
+        f_vel(x, xp, v, w, kin, h)
+
+    @ti.kernel
+    def k_frame(x: V3, xp: V3, v: V3, w: F1, kin: I1, tgt: V3, aon: I1, apos: V3, alen: F1, ea: I1, eb: I1, erest: F1, eon: I1, eidx: I2,
+                ha: I1, hb: I1, hrest: F1, hon: I1, hidx: I2, F: I2, grad: V3, par: F1, ca: V3, cb: V3, cr: F1, cm: I1, ex: I2,
+                non: I1, npos: V3, nlen: F1,
+                nsub: ti.i32, nit: ti.i32, h: ti.f32, g: ti.f32, damp: ti.f32, a_d: ti.f32, a_b: ti.f32, a_u: ti.f32, a_n: ti.f32, margen: ti.f32):
+        """CPU: todo el cuadro (nsub subpasos) en UN kernel serial: sin lanzamientos ni sincronizacion de hilos por color."""
+        for _ in range(1):
+            for s in range(nsub):
+                f_pred(x, xp, v, w, kin, tgt, h, g, damp)
+                f_union(x, w, aon, apos, alen, a_u)
+                f_union(x, w, non, npos, nlen, a_n)
+                for it in range(nit):
+                    f_edges(x, w, ea, eb, erest, eon, eidx, a_d)
+                    f_edges(x, w, ha, hb, hrest, hon, hidx, a_b)
+                f_vol(x, w, F, grad, par)
+                f_colision(x, w, ca, cb, cr, cm, ex, margen)
+                f_vel(x, xp, v, w, kin, h)
+
+    cpu = impl.current_cfg().arch in (ti.x64, ti.arm64)
+    _K.update(cpu=cpu, pred=k_pred, union=k_union, edges=k_edges, vol=k_vol, col=k_col, vel=k_vel, frame=k_frame)
+    return _K
+
+
+# ---------------------------------------------------------------- objeto
+class Vesicula:
+    """Cascaron XPBD de la vesicula. update(now, tools, dt) lo llama Tissue3D.step (antes del solver); try_grasp / soltar
+    para el agarre del fondo / Hartmann. Estado publico para render y metricas: x (n,3) float32, F_vis (m,3), perforaciones,
+    uniones_rotas, volumen, v0, dormida."""
+
+    def __init__(self, tissue, cfg):
+        import taichi as ti
+        self.ti = ti; self.T = tissue; self.p = p = parametros(cfg)
+        pts, rad = cadena_vesicula(cfg)
+        if len(pts) < 2:
+            raise ValueError("vesicula: la cadena de estructuras 'vesicula' tiene < 2 puntos")
+        self.pts, self.rad = pts, rad
+        Vu, F = icosfera(p["subdivisiones"])
+        X, u, L = forma_pera(pts, rad, Vu)
+        if volumen(X, F) < 0:                     # orientacion hacia afuera (el volumen firmado debe ser > 0)
+            F = F[:, ::-1].copy()
+        self.n = n = len(X); self.F = F.astype(np.int32); self.u = u; self.L = L
+        self.x0 = X.astype(np.float32); self.x = self.x0.copy(); self.xprev = self.x0.copy()
+        self.E, self.H, self.ef, self.Hi = aristas_y_bisagras(F)
+        ce, nce = colorear(self.E, n); ch, nch = colorear(self.H, n)
+        self.nce, self.nch = nce, nch
+        self.erest = (np.linalg.norm(X[self.E[:, 0]] - X[self.E[:, 1]], axis=1) * float(p["pretension"])).astype(np.float32)
+        self.hrest = np.linalg.norm(X[self.H[:, 0]] - X[self.H[:, 1]], axis=1).astype(np.float32)
+        self.eval_ = self.erest >= 0.5 * float(np.median(self.erest))      # sin las aristas degeneradas de los polos (stretch relativo mal condicionado)
+        self.eon = np.ones(len(self.E), np.int32); self.hon = np.ones(len(self.H), np.int32)
+        self.hinge_de_arista = -np.ones(len(self.E), np.int32); self.hinge_de_arista[self.Hi] = np.arange(len(self.Hi))
+        self.fon = np.ones(len(self.F), bool)
+        self.v0 = volumen(X, F); self.volumen = self.v0
+        m_i = float(p["masa_kg"]) / n
+        w = np.full(n, 1.0 / m_i, np.float32); self.cuello = u < float(p["cuello_u"]); self.w = w
+        # uniones al lecho: vertices posteriores (cara al higado, -z) de la region corporal
+        N = normales(X, F); gap = float(p["union_mm"]) * 1e-3
+        u0, u1 = p["union_u"]
+        post = (N[:, 2] < -0.35) & (u > u0) & (u < u1) & ~self.cuello
+        self.aon = post.astype(np.int32); self.apos = (X - N * gap).astype(np.float32)
+        self.alen = np.full(n, gap, np.float32); self.att_t = np.zeros(n, np.float32); self.n_uniones0 = int(post.sum())
+        self.non = self.cuello.astype(np.int32); self.npos = self.x0.copy(); self.nlen = np.zeros(n, np.float32)
+        self.uniones_rotas = 0; self.perforaciones = 0; self._perf_t = -9.0; self._perf_p = None; self.perforada = False
+        self._over_t = 0.0; self._t_st = None; self._tear_t = -9.0; self._ev_t = -9.0; self._perf_en_t = 0.0
+        # colisiones: capsulas del solver sin las de la propia vesicula ni el segmento 0 (ficticio)
+        sv = tissue.solver; self.ns = int(sv.ns)
+        self.cm = np.ones(self.ns, np.int32); self.cm[0] = 0
+        for si, (n0, k) in getattr(sv, "seg_ini", {}).items():
+            if tissue.scene.structures[si].get("kind") == "vesicula":
+                self.cm[n0:n0 + k] = 0
+        self.cm0 = self.cm.astype(bool); self._caps_sync(forzar=True)
+        marg = float(p["margen_mm"]) * 1e-3
+        ex = np.zeros((n, self.ns), np.int32)
+        for s in range(self.ns):
+            if self.cm[s]:
+                a, b = self.ca[s], self.cb[s]; ab = b - a; t = np.clip(((X - a) @ ab) / max(float(ab @ ab), 1e-12), 0, 1)
+                ex[:, s] = (np.linalg.norm(X - (a + t[:, None] * ab), axis=1) < self.cr[s] + marg + 1e-4)
+        self.exentos = ex; self.n_exentos = int(ex.sum())
+        # ndarrays Taichi
+        f32, i32 = ti.f32, ti.i32
+        def vec(a):
+            q = ti.Vector.ndarray(3, f32, len(a)); q.from_numpy(np.asarray(a, np.float32)); return q
+        def sca(a, dt):
+            q = ti.ndarray(dt, shape=len(a)); q.from_numpy(np.asarray(a)); return q
+        def mat(a):
+            q = ti.ndarray(i32, shape=a.shape); q.from_numpy(np.asarray(a, np.int32)); return q
+        self.g_x, self.g_xp, self.g_v = vec(self.x), vec(self.x), vec(np.zeros((n, 3))); self.g_tgt = vec(self.x); self.g_grad = vec(np.zeros((n, 3)))
+        self.g_w = sca(w, f32); self.kin = np.zeros(n, np.int32); self.g_kin = sca(self.kin, i32)
+        self.g_ea, self.g_eb = sca(self.E[:, 0], i32), sca(self.E[:, 1], i32); self.g_erest = sca(self.erest, f32); self.g_eon = sca(self.eon, i32)
+        self.g_eidx = mat(tabla_colores(ce, nce))
+        self.g_ha, self.g_hb = sca(self.H[:, 0], i32), sca(self.H[:, 1], i32); self.g_hrest = sca(self.hrest, f32); self.g_hon = sca(self.hon, i32)
+        self.g_hidx = mat(tabla_colores(ch, nch))
+        self.g_aon = sca(self.aon, i32); self.g_apos = vec(self.apos); self.g_alen = sca(self.alen, f32)
+        self.g_non = sca(self.non, i32); self.g_npos = vec(self.npos); self.g_nlen = sca(self.nlen, f32)
+        self.g_F = mat(self.F); self.g_ex = mat(ex); self.g_cm = sca(self.cm, i32)
+        self.g_ca, self.g_cb = vec(self.ca), vec(self.cb); self.g_cr = sca(self.cr, f32)
+        self.par = np.array([self.v0, p["alpha_vol"], 1.0, self.v0], np.float32); self.g_par = sca(self.par, f32)
+        self.K = _kernels()
+        self.grabs = {}; self.dormida = False; self._quieto = 0; self._t_ant = None
+        self.F_vis = self.F; self._vis_ver = 0
+        self.ms = []; self._cull(); self.calentar()
+
+    # ------------------------------------------------------------ capsulas del solver
+    def _caps_sync(self, forzar=False):
+        sv = self.T.solver; ca, cb, cr = sv.sa.to_numpy(), sv.sb.to_numpy(), sv.sr.to_numpy()
+        cambio = forzar or not (np.array_equal(ca, self.ca) and np.array_equal(cb, self.cb) and np.array_equal(cr, self.cr))
+        if cambio:
+            self.ca, self.cb, self.cr = ca.copy(), cb.copy(), cr.copy()
+            if hasattr(self, "g_ca"):
+                self.g_ca.from_numpy(self.ca); self.g_cb.from_numpy(self.cb); self.g_cr.from_numpy(self.cr)
+        return cambio
+
+    def calentar(self):
+        """Compila los kernels (una vez por proceso, con cache en disco) y deja el estado intacto."""
+        x0 = self.g_x.to_numpy().copy()
+        self._subpasos(1.0 / 60.0, 1)
+        self.g_x.from_numpy(x0); self.g_v.from_numpy(np.zeros((self.n, 3), np.float32))
+
+    # ------------------------------------------------------------ fisica
+    def _subpasos(self, dt, ns):
+        p, K = self.p, self.K; h = dt / ns; mg = float(p["margen_mm"]) * 1e-3
+        if K["cpu"]:
+            K["frame"](self.g_x, self.g_xp, self.g_v, self.g_w, self.g_kin, self.g_tgt, self.g_aon, self.g_apos, self.g_alen, self.g_ea, self.g_eb,
+                       self.g_erest, self.g_eon, self.g_eidx, self.g_ha, self.g_hb, self.g_hrest, self.g_hon, self.g_hidx, self.g_F, self.g_grad,
+                       self.g_par, self.g_ca, self.g_cb, self.g_cr, self.g_cm, self.g_ex, self.g_non, self.g_npos, self.g_nlen, ns, int(p["iter_dist"]), h,
+                       float(p["gravedad_m_s2"]), float(p["amortiguamiento_1_s"]), float(p["alpha_dist"]), float(p["alpha_flex"]),
+                       float(p["alpha_union"]), float(p["cuello_alpha"]), mg)
+            return
+        for _ in range(ns):
+            K["pred"](self.g_x, self.g_xp, self.g_v, self.g_w, self.g_kin, self.g_tgt, h, float(p["gravedad_m_s2"]), float(p["amortiguamiento_1_s"]))
+            K["union"](self.g_x, self.g_w, self.g_aon, self.g_apos, self.g_alen, float(p["alpha_union"]))
+            K["union"](self.g_x, self.g_w, self.g_non, self.g_npos, self.g_nlen, float(p["cuello_alpha"]))
+            for _it in range(int(p["iter_dist"])):
+                K["edges"](self.g_x, self.g_w, self.g_ea, self.g_eb, self.g_erest, self.g_eon, self.g_eidx, float(p["alpha_dist"]))
+                K["edges"](self.g_x, self.g_w, self.g_ha, self.g_hb, self.g_hrest, self.g_hon, self.g_hidx, float(p["alpha_flex"]))
+            K["vol"](self.g_x, self.g_w, self.g_F, self.g_grad, self.g_par)
+            K["col"](self.g_x, self.g_w, self.g_ca, self.g_cb, self.g_cr, self.g_cm, self.g_ex, mg)
+            K["vel"](self.g_x, self.g_xp, self.g_v, self.g_w, self.g_kin, h)
+
+    def _cull(self):
+        """Capsulas a < 15 mm de la caja de la vesicula (el resto no entra al bucle de colision). Sube cm solo si cambia."""
+        lo, hi = self.x.min(0) - 0.015, self.x.max(0) + 0.015
+        a, b, r = self.ca, self.cb, self.cr[:, None]
+        l2, h2 = np.minimum(a, b) - r, np.maximum(a, b) + r
+        cerca = np.all((l2 <= hi) & (h2 >= lo), axis=1)
+        cm = (self.cm0 & cerca).astype(np.int32)
+        if not np.array_equal(cm, self.cm):
+            self.cm = cm; self.g_cm.from_numpy(cm)
+
+    def _subir_kin(self):
+        self.g_kin.from_numpy(self.kin); self.g_tgt.from_numpy(self.tgt.astype(np.float32))
+
+    # ------------------------------------------------------------ agarre (fondo o Hartmann)
+    def try_grasp(self, hand, p, now):
+        """Cierra la pinza en p: agarra los vertices a < agarre_radio_mm (como mucho agarre_max) si p esta a <= radio de la pared.
+        Solo en la region fondo (u > 0,6) o Hartmann (0,08 < u < 0,35); el cuerpo entre medias no se agarra aqui (agarre de tejido)."""
+        pr = self.p; d = np.linalg.norm(self.x - np.asarray(p, float), axis=1)
+        ok = ((self.u > 0.6) | ((self.u > float(pr["cuello_u"])) & (self.u < 0.35))) & ~self.cuello & (d < float(pr["agarre_radio_mm"]) * 1e-3)
+        idx = np.nonzero(ok)[0]
+        if len(idx) == 0:
+            return False
+        idx = idx[np.argsort(d[idx])[:int(pr["agarre_max"])]]
+        self.grabs[hand] = {"idx": idx, "off": (self.x[idx] - np.asarray(p, float)).astype(np.float32), "t0": now}
+        self.dormida = False; self._quieto = 0
+        return True
+
+    def soltar(self, hand):
+        g = self.grabs.pop(hand, None)
+        if g is not None:
+            self.kin[g["idx"]] = 0; self._subir_kin(); self.dormida = False; self._quieto = 0
+
+    def tiene_agarre(self, hand=None):
+        return bool(self.grabs) if hand is None else hand in self.grabs
+
+    # ------------------------------------------------------------ energia / rotura / perforacion
+    def _energia(self, tools, dt, now):
+        pr = self.p
+        for hand, tl in tools.items():
+            pos = tl.get("pos")
+            if pos is None or not tl.get("cautery"):
+                continue
+            q = np.asarray(pos, float); dw = np.linalg.norm(self.x - q, axis=1); iw = int(np.argmin(dw)); dwall = float(dw[iw])
+            act = self.aon > 0
+            da = np.full(self.n, 1e9)
+            if act.any():
+                da[act] = np.linalg.norm(self.apos[act] - q, axis=1)
+            dmin_a = float(da.min()); self.dormida = False; self._quieto = 0
+            r_u = float(pr["union_energia_mm"]) * 1e-3
+            if dmin_a <= r_u:
+                cerca = da <= r_u; self.att_t[cerca] += dt
+                rotas = np.nonzero(cerca & (self.att_t >= float(pr["union_energia_s"])))[0]
+                if len(rotas):
+                    self._romper_uniones(rotas, now, "energia")
+            elif self.att_t.any():
+                self.att_t = np.maximum(self.att_t - 0.5 * dt, 0.0)
+            if dwall <= float(pr["perf_energia_mm"]) * 1e-3 and dwall < dmin_a and not self.perforada:
+                self._perf_en_t += dt
+                if self._perf_en_t >= float(pr["perf_energia_s"]):
+                    self._perforar(self.x[iw].copy(), now, "energia", None)
+            elif dwall > float(pr["perf_energia_mm"]) * 1e-3 * 1.5:
+                self._perf_en_t = max(0.0, self._perf_en_t - dt)
+
+    def _romper_uniones(self, idx, now, causa):
+        idx = np.asarray(idx, np.int64); idx = idx[self.aon[idx] > 0]
+        if not len(idx):
+            return
+        self.aon[idx] = 0; self.att_t[idx] = 0.0; self.g_aon.from_numpy(self.aon); self.uniones_rotas += int(len(idx))
+        self.dormida = False; self._quieto = 0
+        if now - self._ev_t > 0.5:
+            self._ev_t = now
+            self.T._event("vesicula_union_rota", now, causa=causa, rotas=int(self.uniones_rotas), quedan=int((self.aon > 0).sum()))
+
+    def _perforar(self, punto, now, causa, arista):
+        nueva = (now - self._perf_t > 1.0) or (self._perf_p is None) or float(np.linalg.norm(punto - self._perf_p)) > 0.015
+        self._perf_t = now; self._perf_p = np.asarray(punto, float).copy()
+        if nueva:
+            self.perforaciones += 1
+            self.T._event("vesicula_perforada", now, causa=causa, bilis=True, n=int(self.perforaciones), punto_mm=[round(float(c) * 1000, 1) for c in punto])
+            self.T._banner("PERFORACIÓN DE LA VESÍCULA: FUGA DE BILIS", now)
+        if not self.perforada:
+            self.perforada = True; self.par[2] = 0.0; self.g_par.from_numpy(self.par)    # el cascaron deja de estar cerrado
+        if arista is not None:
+            self._abrir_arista(arista)
+        else:                                      # energia: abre la arista mas cercana al punto
+            mid = 0.5 * (self.x[self.E[:, 0]] + self.x[self.E[:, 1]]); self._abrir_arista(int(np.argmin(np.linalg.norm(mid - punto, axis=1))))
+        self.dormida = False; self._quieto = 0
+
+    def _abrir_arista(self, e):
+        if not self.eon[e]:
+            return
+        self.eon[e] = 0; self.g_eon.from_numpy(self.eon)
+        h = self.hinge_de_arista[e]
+        if h >= 0:
+            self.hon[h] = 0; self.g_hon.from_numpy(self.hon)
+        for f in self.ef[e]:
+            if f >= 0:
+                self.fon[f] = False
+        self.F_vis = self.F[self.fon]; self._vis_ver += 1
+
+    def _stretch(self, now):
+        a, b = self.x[self.E[:, 0]], self.x[self.E[:, 1]]
+        st = np.linalg.norm(a - b, axis=1) / np.maximum(self.erest, 1e-9); st[(self.eon == 0) | ~self.eval_] = 0.0
+        e = int(np.argmax(st))
+        self.max_stretch = float(st[e])
+        if st[e] > float(self.p["perf_stretch"]):          # sostenido perf_stretch_s (los picos de un cuadro no perforan)
+            self._over_t += max(now - self._t_st, 0.0) if self._t_st is not None else 0.0
+            if self._over_t >= float(self.p["perf_stretch_s"]):
+                for e in np.nonzero(st > float(self.p["perf_stretch"]))[0][:8]:
+                    self._perforar(0.5 * (self.x[self.E[e, 0]] + self.x[self.E[e, 1]]).astype(float), now, "traccion", int(e))
+        else:
+            self._over_t = 0.0
+        self._t_st = now
+        # union: stretch > union_stretch rompe
+        act = self.aon > 0
+        if act.any():
+            ln = np.linalg.norm(self.x - self.apos, axis=1) / self.alen
+            rotas = np.nonzero(act & (ln > float(self.p["union_stretch"])))[0]
+            if len(rotas):
+                self._romper_uniones(rotas, now, "stretch")
+
+    # ------------------------------------------------------------ paso
+    def update(self, now, tools, dt):
+        import time as _t
+        t0 = _t.perf_counter(); pr = self.p
+        dt = float(min(max(dt, 0.0), 1.0 / 30.0))
+        if dt <= 0.0:
+            return
+        capcambio = self._caps_sync() if (getattr(self.T, "vasos_proc", None) is not None or getattr(self.T, "vloop", None) is not None) else False
+        if capcambio:
+            self.dormida = False; self._quieto = 0
+        self._energia(tools, dt, now)
+        if self.grabs:
+            self.tgt = self.x.copy().astype(np.float32); self.kin[:] = 0
+            for hand, g in list(self.grabs.items()):
+                tl = tools.get(hand); pos = None if tl is None else tl.get("pos")
+                if pos is None:
+                    self.soltar(hand); continue
+                q = np.asarray(pos, np.float32)
+                self.tgt[g["idx"]] = q + g["off"]; self.kin[g["idx"]] = 1
+            if self.grabs:
+                self._subir_kin()
+        if self.dormida and pr["dormir"] and not self.grabs:
+            self.ms.append((_t.perf_counter() - t0) * 1000.0); return
+        self._cull()
+        self._subpasos(dt, int(pr["substeps"]))
+        self.x = self.g_x.to_numpy()
+        mov = float(np.abs(self.x - self.xprev).max()); self.xprev = self.x
+        self._quieto = self._quieto + 1 if (mov < 2e-6 and not self.grabs) else 0
+        if self._quieto >= 20 and pr["dormir"]:
+            self.dormida = True
+        self.par = self.par; self.volumen = float(self.g_par.to_numpy()[3])
+        self._stretch(now)
+        self.ms.append((_t.perf_counter() - t0) * 1000.0)
+
+    def estado(self):
+        return {"perforaciones": int(self.perforaciones), "uniones_rotas": int(self.uniones_rotas), "uniones_quedan": int((self.aon > 0).sum()),
+                "volumen_ml": round(self.volumen * 1e6, 2), "v0_ml": round(self.v0 * 1e6, 2), "dormida": bool(self.dormida)}
+
