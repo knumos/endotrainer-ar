@@ -1,0 +1,123 @@
+# Editado por el asistente de primer uso (copia anterior: config.yaml.bak)
+config_version: 4
+camera:
+  index: 0
+  width: 1280
+  height: 720
+  fps: 30
+  backend: auto
+  max_failures: 15
+  fourcc: MJPG
+  threaded: true
+  buffersize: 1
+  reopen_interval_s: 2.0
+display:
+  backend: opencv
+start_mode: 0
+overlay:
+  alpha: 0.25
+ui:
+  show_help: true
+  use_pil_text: true
+  status_suffix: Cámara USB 30°
+optic:
+  bevel_deg: 0
+  horizon_lock: false
+tracking:
+  enabled: true
+  vision_worker: false
+  min_area: 80
+  smoothing: 0.5
+  hold_frames: 5
+  jaw_scale_norm: false
+  roll_proxy: false
+  trail_len: 40
+  jaw_morph_open: 3
+  jaw_morph_close: 3
+  jaw_second_min_area: 20
+  jaw_max_area_frac: 0.05
+  jaw_max_jump_frac: 0.25
+  jaw_merge_ratio: 1.25
+  jaw_hold_s: 0.4
+  jaw_robust: false
+  depth:
+    enabled: true
+    marker_mm: 10
+    snap_mm: 4
+  collar:
+    enabled: false
+    ids:
+      izquierda:
+      - 4
+      - 5
+      - 6
+      - 7
+      derecha:
+      - 8
+      - 9
+      - 10
+      - 11
+    marker_mm: 3
+    diameter_mm: 5
+  shaft:
+    enabled: true
+    polarity: auto
+  markers:
+    izquierda:
+      lower:
+      - 94
+      - 92
+      - 85
+      upper:
+      - 110
+      - 255
+      - 255
+      label: Izq.
+      color: mano_izq
+    derecha:
+      lower:
+      - 32
+      - 75
+      - 85
+      upper:
+      - 48
+      - 255
+      - 255
+      label: Der.
+      color: mano_der
+oclusion_pinza:
+  enabled: true
+aruco:
+  min_markers: 3
+render:
+  pinza_virtual_ar: false
+calibracion_mordazas:
+  hold_s: 1.5
+  auto: true
+  archivo: calibracion_pinzas.json
+  alineacion:
+    activar: true
+    aplicar: true
+mouse:
+  hand: izquierda
+screenshots_dir: screenshots
+sessions_dir: sessions
+session:
+  save_image_on_exit: false
+  record_video: false
+  record_overlay: false
+entrenamiento:
+  puntuacion:
+    estrellas_2: 60
+    estrellas_3: 85
+  progresion:
+    bloqueo_obligatorio: true
+    instructor_desbloqueo: true
+    libres: []
+  corte:
+    acepta:
+    - mordaza
+    - energia
+primer_uso:
+  fecha: 2026-12-12 19:29
+  aruco_4de4: true
