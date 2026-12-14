@@ -92,6 +92,50 @@ def filas_grapas(a, b, brecha, filas, sep, paso):
     return np.asarray(P, float).reshape(-1, 3), np.asarray(lado), np.asarray(fila), u, w
 
 
+ANCLA_K = 8          # 1.3.66: cada grapa se ancla a la media ponderada de K vertices de la cara comprimida
+
+
+def anclar_grapas(P, x, vs, Tact, spacing):
+    """1.3.66: ancla cada grapa (centro P sobre la recta de su fila) a la superficie comprimida que sigue VIVA tras la
+    brecha: media ponderada (1/d en planta) de los K vertices de superficie mas cercanos con tets activos y en la capa
+    superior local. Antes se anclaba al vertice mas alto a <= 0,75 espaciado, que podia ser un vertice suelto de la brecha
+    o de otra estructura: las grapas se dispersaban hasta ~10 mm. Devuelve (idx (m,K), pesos (m,K), offset (m,3))."""
+    live = np.zeros(len(x), bool); live[np.asarray(Tact).ravel()] = True
+    cand = np.asarray(vs)[live[np.asarray(vs)]]
+    if not len(cand):
+        cand = np.asarray(vs)
+    xc = x[cand].astype(float); m = len(P); K = min(ANCLA_K, len(cand))
+    idx = np.zeros((m, ANCLA_K), np.int64); wk = np.zeros((m, ANCLA_K)); off = np.zeros((m, 3))
+    for i, p in enumerate(np.asarray(P, float)):
+        d = np.linalg.norm(xc[:, :2] - p[None, :2], axis=1)
+        o = np.argsort(d)[:max(4 * K, 16)]
+        ztop = xc[o, 2].max(); o = o[xc[o, 2] >= ztop - 0.6 * spacing][:K]      # capa superior (no la cara de abajo)
+        ww = 1.0 / np.maximum(d[o], 0.25 * spacing); ww /= ww.sum()
+        n = len(o); idx[i, :n] = cand[o]; idx[i, n:] = cand[o[0]]; wk[i, :n] = ww
+        c = ww @ xc[o]
+        off[i, :2] = p[:2] - c[:2]; off[i, 2] = 0.0003
+    return idx, wk, off
+
+
+def _apoyo_mordaza(C, u):
+    """1.3.66: la cara comprimida entre las mordazas es plana: z de las grapas de un disparo = superficie cuadratica en el
+    eje de la mordaza (s) y lineal en el lateral (l), ajustada por minimos cuadrados recortados sobre las anclas (descarta
+    las que cayeron a la capa de abajo en la malla gruesa). Mantiene las filas rectas (desviacion <= 1 mm) y apoyadas."""
+    u = np.asarray(u, float); w = _unit(np.cross([0.0, 0.0, 1.0], u), fb=(0.0, 1.0, 0.0))
+    z = C[:, 2]
+    if len(C) < 6:
+        return z
+    s = C @ u; l = C @ w; s = s - s.mean(); l = l - l.mean()
+    A = np.stack([np.ones_like(s), s, l, s * s], 1); ok = np.ones(len(z), bool); coef = None
+    for _ in range(4):
+        coef = np.linalg.lstsq(A[ok], z[ok], rcond=None)[0]; r = np.abs(A @ coef - z)
+        nuevo = r <= max(0.0008, 2.0 * float(np.median(r[ok])))
+        if nuevo.sum() < 6 or (nuevo == ok).all():
+            break
+        ok = nuevo
+    return A @ coef
+
+
 class GrapadoProc:
     """Compresion, disparo y linea de grapas sobre un Tissue3D (solo con grapado.on)."""
 
@@ -103,7 +147,9 @@ class GrapadoProc:
         n = len(self.t.scene.X)
         self.banda = None; self.idx = None; self.g0 = 0.0; self.g = 0.0; self.t0 = None; self.tipo = None
         self.blanqueo = np.zeros(n, np.float32); self.vis_version = 0; self._push_sucio = False
-        self.disparos = []; self.grapas_v = np.zeros(0, np.int64); self.grapas_off = np.zeros((0, 3)); self.grapas_u = np.zeros((0, 3))
+        self.disparos = []; self.grapas_v = np.zeros((0, ANCLA_K), np.int64); self.grapas_wk = np.zeros((0, ANCLA_K))
+        self.grapas_off = np.zeros((0, 3)); self.grapas_u = np.zeros((0, 3)); self.grapas_fila = np.zeros(0, np.int64)
+        self.grapas_disp = np.zeros(0, np.int64)
         self.tets_brecha = 0
 
     @property
@@ -178,12 +224,12 @@ class GrapadoProc:
                                              float(p["sep_filas_mm"]) / 1000.0, float(p["paso_mm"]) / 1000.0)
         x = T.positions(); vs = T._surface_verts()
         if len(P) and len(vs):
-            dd = np.linalg.norm(x[vs][None, :, :2] - P[:, None, :2], axis=2)
-            cerca = dd <= np.maximum(dd.min(axis=1, keepdims=True) + 1e-6, 0.75 * float(T.scene.spacing))
-            k = vs[np.argmax(np.where(cerca, x[vs, 2][None, :], -1e9), axis=1)]      # cara superior (no la de abajo)
-            off = np.zeros((len(P), 3)); off[:, :2] = P[:, :2] - x[k, :2]; off[:, 2] = 0.0003
-            self.grapas_v = np.concatenate([self.grapas_v, k]); self.grapas_off = np.concatenate([self.grapas_off, off])
+            k, wk, off = anclar_grapas(P, x, vs, np.asarray(T.scene.T)[T.active], float(T.scene.spacing))
+            self.grapas_v = np.concatenate([self.grapas_v, k]); self.grapas_wk = np.concatenate([self.grapas_wk, wk])
+            self.grapas_off = np.concatenate([self.grapas_off, off])
             self.grapas_u = np.concatenate([self.grapas_u, np.repeat(u_[None], len(P), 0)])
+            self.grapas_fila = np.concatenate([self.grapas_fila, ((lado > 0) * 10 + fila).astype(np.int64)])
+            self.grapas_disp = np.concatenate([self.grapas_disp, np.full(len(P), len(self.disparos), np.int64)])
         limpio = prog >= 1.0
         mid = 0.5 * (a + b); mid = x[vs[int(np.argmin(np.linalg.norm(x[vs, :2] - mid[None, :2], axis=1)))]].astype(float) if len(vs) else mid
         dis = {"t": round(float(now), 2), "tipo": self.tipo, "espera_s": round(espera, 2), "progreso": round(prog, 3),
@@ -222,8 +268,12 @@ class GrapadoProc:
         """(centros (m,3), direccion (m,3)) de las grapas con las posiciones actuales del tejido."""
         if not len(self.grapas_v):
             return np.zeros((0, 3)), np.zeros((0, 3))
-        x = self.t.positions()
-        return x[self.grapas_v].astype(float) + self.grapas_off, self.grapas_u
+        x = self.t.positions().astype(float)
+        C = np.einsum("mk,mkd->md", self.grapas_wk, x[self.grapas_v]) + self.grapas_off
+        for dsp in np.unique(self.grapas_disp):
+            sel = np.nonzero(self.grapas_disp == dsp)[0]
+            C[sel, 2] = _apoyo_mordaza(C[sel], self.grapas_u[sel[0]])
+        return C, self.grapas_u
 
     def draw_key(self):
         return (len(self.grapas_v), self.vis_version, int(getattr(self.t, "topo", 0)))
