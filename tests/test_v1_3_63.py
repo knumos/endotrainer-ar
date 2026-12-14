@@ -49,7 +49,7 @@ class Datos(unittest.TestCase):
         from endotrainer.sim3d.contexto_vis import FS_CTX
         c = json.load(open(os.path.join(ROOT, "shared", "sim3d_contexto.json"), encoding="utf-8"))
         s = json.dumps(c, ensure_ascii=False)
-        self.assertIn('"avance_m": 0.07', s)            # 1.3.64: provisional (0,10 tapaba la vista)
+        self.assertIn('"avance_m": 0.10', s.replace('"avance_m": 0.1,', '"avance_m": 0.10,'))
         self.assertIn('"rampa_m": 0.020', s.replace('"rampa_m": 0.02,', '"rampa_m": 0.020,'))
         self.assertEqual(CX.MATERIALES["grasa"], 8); self.assertIn("vm == 8", FS_CTX)
         orgs = {o["nombre"]: o for o in c["procedimientos"]["colecistectomia"]["contexto"]} if "procedimientos" in c else None

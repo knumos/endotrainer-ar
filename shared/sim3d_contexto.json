@@ -88,8 +88,8 @@
                  "arteria_rim": 0.2, "conducto": [0.70, 0.66, 0.50], "grasa_cuello": [0.84, 0.50, 0.26], "cuello_c": [0.058, 0.033, 0.014], "cuello_r_m": 0.010},
     "_realista": "Colores de Anat §2 para el shader realista (uniforms; col_ctx = 0 sin contexto: formulas de 1.3.54). lecho = higado (0.58, 0.26, 0.20) + 20 % de blanco (placa fibrosa)."
    },
-   "virtual_scope_contexto": {"trocar": [0.05, 0.16, 0.15], "aim": [0.05, 0.12, -0.02], "optic_deg": 30, "phi_deg": 0, "roll_deg": 0, "avance_m": 0.07,
-    "_avance_1363": "1.3.63 (Anat, hallazgos_v1361 §4.1): 0,03 -> 0,10 m: el campo de 0,10 m ocupa ~91 % del ancho de la imagen (0,03 daba 51 %). 1.3.64: PROVISIONAL 0,07 (68 % del ancho): con 0,10 el duodeno/intestino en primer plano tapaba la vista; Anat puede pedir otro valor.",
+   "virtual_scope_contexto": {"trocar": [0.05, 0.16, 0.15], "aim": [0.05, 0.12, -0.02], "optic_deg": 30, "phi_deg": 0, "roll_deg": 0, "avance_m": 0.10,
+    "_avance_1363": "1.3.63 (Anat, hallazgos_v1361 §4.1): 0,03 -> 0,10 m: el campo de 0,10 m ocupa ~91 % del ancho de la imagen (0,03 daba 51 %).",
     "_avance": "1.3.61 (Anat P0-7): la optica avanza 30 mm por el MISMO eje de entrada (trocar umbilical y orientacion de los tests 1.3.45 sin cambiar); +/- siguen ajustando desde aqui (-30/+50 mm).",
     "_nota": "Optica umbilical (caudal, dentro de la huella de la caja) mirando a craneal; los trocares de trabajo siguen craneales (epigastrio / subcostal) como en quirofano. El campo queda a <= 20 grados del eje, igual que con la optica global. Solo con el contexto encendido."},
    "contexts_intended": [

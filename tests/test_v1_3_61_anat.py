@@ -35,10 +35,10 @@ class Optica(unittest.TestCase):
         c = on(); v = c["virtual_scope"]
         self.assertEqual(v["trocar"], [0.05, 0.16, 0.15]); self.assertEqual(v["aim"], [0.05, 0.12, -0.02])
         self.assertEqual((v["optic_deg"], v["phi_deg"], v["roll_deg"]), (30, 0, 0))
-        vs = VirtualScope(c); self.assertAlmostEqual(vs.advance, 0.07)   # 1.3.64: provisional 0,07 (con 0,10 el duodeno/intestino en primer plano tapa la vista)
+        vs = VirtualScope(c); self.assertAlmostEqual(vs.advance, 0.10)   # 1.3.63 (Anat): 0,03 -> 0,10
         R, t = vs.pose(); eye = -R.T @ t
         d0 = np.asarray(v["aim"], float) - np.asarray(v["trocar"], float); d0 /= np.linalg.norm(d0)
-        self.assertTrue(np.allclose(eye, np.asarray(v["trocar"]) + 0.07 * d0))
+        self.assertTrue(np.allclose(eye, np.asarray(v["trocar"]) + 0.10 * d0))
         vs0 = VirtualScope({"virtual_scope": {**v, "avance_m": 0.0}}); R0, _ = vs0.pose()
         self.assertTrue(np.allclose(R, R0))                      # misma orientacion (tests 1.3.45)
 
@@ -52,7 +52,7 @@ class Optica(unittest.TestCase):
             return (u.max() - u.min()) / 1280
         a0 = ancho(VirtualScope({"virtual_scope": {**c["virtual_scope"], "avance_m": 0.0}})); a1 = ancho(VirtualScope(c))
         self.assertGreater(a1, a0 * 1.12)
-        self.assertGreaterEqual(a1, 0.68)               # 1.3.64: con 0,07 el campo ocupa 0,684 del ancho (Anat pedia >= 0,90 con 0,10; provisional)
+        self.assertGreaterEqual(a1, 0.90)               # 1.3.63 (Anat): el campo ocupa >= 90 % del ancho
 
 
 class Higado(unittest.TestCase):
