@@ -349,7 +349,7 @@ class VirtualScope:
         v = cfg["virtual_scope"]
         self.trocar = np.asarray(v["trocar"], float); self.aim = np.asarray(v["aim"], float)
         self.optic = math.radians(v["optic_deg"]); self.phi = math.radians(v["phi_deg"]); self.roll = math.radians(v["roll_deg"])
-        self.advance = 0.0
+        self.advance = self.advance0 = float(v.get("avance_m", 0.0))   # 1.3.61 (Anat): avance por el eje del trocar
 
     def pose(self):
         d0 = self.aim - self.trocar; d0 /= np.linalg.norm(d0)

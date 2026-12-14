@@ -3440,8 +3440,8 @@ def _handle_key(sim, kc, clock, m, get_out, private_png):
     elif kc == ord('['): sim.scope.phi -= math.radians(10)
     elif kc == ord('.'): sim.scope.roll += math.radians(5)
     elif kc == ord(','): sim.scope.roll -= math.radians(5)
-    elif kc in (ord('+'), ord('=')): sim.scope.advance = min(0.05, sim.scope.advance + 0.004)
-    elif kc == ord('-'): sim.scope.advance = max(-0.03, sim.scope.advance - 0.004)
+    elif kc in (ord('+'), ord('=')): sim.scope.advance = min(getattr(sim.scope, "advance0", 0.0) + 0.05, sim.scope.advance + 0.004)
+    elif kc == ord('-'): sim.scope.advance = max(getattr(sim.scope, "advance0", 0.0) - 0.03, sim.scope.advance - 0.004)
     elif kc == ord('o'): sim.opacity = 0.75 if sim.opacity > 0.9 else 0.97
     elif kc == ord('m'): sim.mirror = not sim.mirror
     elif kc == ord('x'): sim.toggle_occlusion()

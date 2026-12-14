@@ -12,6 +12,7 @@ Precedencia: si en ese instante la mano esta en invasion critica (nivel 2) o con
 de contexto se registra como suprimido y NO puntua (nunca doble penalizacion). Zona de exclusion: la huella del campo
 hasta la superficie de la losa + margen (ahi mandan las reglas de siempre). Umbrales/pesos: PROPUESTA aprobada por
 Oswaldo el 22 nov 2026; APROXIMADOS (docentes, no validados)."""
+import math
 import time
 
 import numpy as np
@@ -35,7 +36,7 @@ def contacto_cfg(cfg):
 class _Grupos:
     """Primitivas agrupadas por tipo para evaluar todas a la vez."""
     def __init__(self, organos):
-        caps, ells, plas, lams = [], [], [], []
+        caps, ells, plas, lams, rampas = [], [], [], [], []
         for k, o in enumerate(organos):
             for pr in o["primitivas"]:
                 if pr["tipo"] == "capsulas":
@@ -48,6 +49,8 @@ class _Grupos:
                     ells.append((k, np.asarray(pr["c"], float), np.asarray(pr["r"], float), n, float(ct["d"]) if ct else np.inf))
                 elif pr["tipo"] == "lamina":
                     lams.append((k, lamina_base(pr)))
+                elif pr["tipo"] == "rampa_grasa":     # 1.3.61: solo dibujo (SDF constante 1 m, como contexto.sdf_primitiva)
+                    rampas.append(k)
                 else:
                     plas.append((k, pr))
         self.n = len(organos)
@@ -64,6 +67,12 @@ class _Grupos:
         self.pk = np.array([k for k, _ in plas], int)
         self.pr = np.array([[pr["x0"], pr["x1"], pr["y0"], pr["y1"], pr.get("z0", 0.0), pr.get("amp", 0.0)] for _, pr in plas]).reshape(-1, 6)
         self.lams = lams                         # 1.3.45: laminas (falciforme), pocas -> bucle corto
+        self.rampas = rampas
+        jb = [j for j, (_, pr) in enumerate(plas) if pr.get("borde")]        # 1.3.61: placas con borde irregular
+        self.bj = np.array(jb, int)
+        self.bp = np.array([[plas[j][1]["x0"], plas[j][1]["x1"], plas[j][1]["y0"], plas[j][1]["y1"],
+                             float(plas[j][1]["borde"].get("ruido", 0.005)), float(plas[j][1]["borde"].get("ancho", 0.008)),
+                             float(plas[j][1]["borde"].get("caida", 0.006))] for j in jb]).reshape(-1, 7)
 
     def sdf(self, P):
         """(T,3) -> (T, n_organos). Igual a Contexto.sdf (test), vectorizado por tipo de primitiva."""
@@ -82,11 +91,26 @@ class _Grupos:
         if len(self.pk):
             x, y, z = P[:, 0:1], P[:, 1:2], P[:, 2:3]; r = self.pr
             zs = r[:, 4] + r[:, 5] * (0.6 * np.sin(x * 61.0 + 1.3) * np.sin(y * 47.0 + 0.4) + 0.4 * np.sin(x * 23.0 - y * 31.0))
+            if len(self.bj) and len(P) == 1:          # 1.3.61: una punta -> escalares (coste por llamada, §2.5)
+                xf, yf = float(P[0, 0]), float(P[0, 1])
+                for jj, (bx0, bx1, by0, by1, rz_, an_, ca_) in zip(self.bj.tolist(), self.bp.tolist()):
+                    e = min(xf - bx0, bx1 - xf, yf - by0, by1 - yf)
+                    rz = rz_ * (0.55 * math.sin(xf * 157.0 + yf * 31.0 + 0.7) + 0.45 * math.sin(yf * 211.0 - xf * 53.0 + 2.1))
+                    sb = min(max((e - rz) / an_, 0.0), 1.0)
+                    zs[0, jj] -= ca_ * (1.0 - sb * sb * (3.0 - 2.0 * sb))
+            elif len(self.bj):                        # 1.3.61: borde irregular (misma formula que contexto.placa_z)
+                b = self.bp; xb, yb = x, y
+                e = np.minimum(np.minimum(xb - b[:, 0], b[:, 1] - xb), np.minimum(yb - b[:, 2], b[:, 3] - yb))
+                rz = b[:, 4] * (0.55 * np.sin(xb * 157.0 + yb * 31.0 + 0.7) + 0.45 * np.sin(yb * 211.0 - xb * 53.0 + 2.1))
+                sb = np.clip((e - rz) / b[:, 5], 0.0, 1.0)
+                zs[:, self.bj] = zs[:, self.bj] - b[:, 6] * (1.0 - sb * sb * (3.0 - 2.0 * sb))
             dz = z - zs
             edge = np.maximum(np.maximum(r[:, 0] - x, x - r[:, 1]), np.maximum(r[:, 2] - y, y - r[:, 3]))
             d = np.where((edge > 0) & (dz > 0), np.hypot(np.maximum(edge, 0), dz), np.maximum(dz, edge))
             for j, k in enumerate(self.pk):
                 out[:, k] = np.minimum(out[:, k], d[:, j])
+        for k in self.rampas:
+            out[:, k] = 1.0
         for k, (o, uh, vh, nh, Lu, Lv, e) in self.lams:
             Q = P - o; a = Q @ uh; b = Q @ vh; c = Q @ nh
             qa = np.maximum(np.maximum(-a, a - Lu), 0.0); qb = np.maximum(np.maximum(-b, b - Lv), 0.0)
@@ -100,6 +124,9 @@ class ContactoContexto:
         self.organos = contexto.organos
         self.clases = [o.get("clase", "pieza") if o.get("clase", "pieza") in CLASES else "pieza" for o in self.organos]
         self.g = _Grupos(self.organos)
+        # 1.3.61: para puntuar solo hacen falta los organos que contactan (las piezas visuales no se evaluan: mismo
+        # resultado, menos coste por punta)
+        self.gc = _Grupos([o if cl != "pieza" else {**o, "primitivas": []} for o, cl in zip(self.organos, self.clases)])
         W, H = cfg["field_m"]
         self.excl = (0.0, float(W), 0.0, float(H), float(cfg.get("fat_thickness_m", 0.02)) + float(self.c["exclusion_margen_m"]))
         self._event = event or (lambda kind, now, **kw: None); self._banner = banner or (lambda text, now, dur=2.0: None)
@@ -132,7 +159,7 @@ class ContactoContexto:
         p = np.asarray(p, float)
         if not len(self.organos) or self.excluida(p):
             self.salir(hand); self.ms.append((time.perf_counter() - t0) * 1000); return ev
-        d = self.g.sdf(p[None])[0] - float(self.c["radio_punta_m"])
+        d = self.gc.sdf(p[None])[0] - float(self.c["radio_punta_m"])
         pen = -d
         dwell = float(self.c["permanencia_s"])
         for k, cl in enumerate(self.clases):

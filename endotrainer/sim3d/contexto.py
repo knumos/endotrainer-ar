@@ -49,7 +49,15 @@ def sdf_capsulas(P, pts, r):
 
 def placa_z(x, y, pr):
     z0, amp = float(pr.get("z0", 0.0)), float(pr.get("amp", 0.0))
-    return z0 + amp * (0.6 * np.sin(x * 61.0 + 1.3) * np.sin(y * 47.0 + 0.4) + 0.4 * np.sin(x * 23.0 - y * 31.0))
+    z = z0 + amp * (0.6 * np.sin(x * 61.0 + 1.3) * np.sin(y * 47.0 + 0.4) + 0.4 * np.sin(x * 23.0 - y * 31.0))
+    bd = pr.get("borde")
+    if bd:                                     # 1.3.61 (Anat): borde irregular que cae bajo el suelo (sin aristas rectas)
+        x = np.asarray(x, float); y = np.asarray(y, float)
+        e = np.minimum(np.minimum(x - pr["x0"], pr["x1"] - x), np.minimum(y - pr["y0"], pr["y1"] - y))
+        rz = float(bd.get("ruido", 0.005)) * (0.55 * np.sin(x * 157.0 + y * 31.0 + 0.7) + 0.45 * np.sin(y * 211.0 - x * 53.0 + 2.1))
+        w = float(bd.get("ancho", 0.008)); s = np.clip((e - rz) / w, 0.0, 1.0)
+        z = z - float(bd.get("caida", 0.006)) * (1.0 - s * s * (3.0 - 2.0 * s))
+    return z
 
 
 def sdf_placa(P, pr):
@@ -87,6 +95,8 @@ def sdf_primitiva(P, pr):
         return sdf_placa(P, pr)
     if t == "lamina":
         return sdf_lamina(P, pr)
+    if t == "rampa_grasa":                     # 1.3.61: solo dibujo (pieza visual): nunca contacta
+        return np.full(len(P), 1.0)              # "lejos" (1 m)
     raise ValueError(f"primitiva desconocida: {t}")
 
 
@@ -222,6 +232,42 @@ def malla_lamina(pr, lod=1.0):
     return V, F[ar > 1e-14]
 
 
+def malla_rampa_grasa(pr, cfg, lod=1.0):
+    """1.3.61 (Anat P0-2 rev.): borde FINO de la grasa del triangulo, solo dibujo (campo de alturas, sin caras laterales).
+    - Dentro del campo: donde la grasa real es fina (<= t_max_m; el filtro de volumen quita los tets planos) sigue
+      grosor_huella (dz_m por debajo de la grasa real) y fuera del poligono baja de t_borde a 0 en ext_m.
+    - Fuera del campo (los tets acaban en el borde del campo: el cubrimiento del coledoco dejaba una pared de ~1 cm
+      mirando a la optica): continua la altura del borde y la baja a 0 en ext_campo_m."""
+    from .scene import _dist_poligono, grosor_huella
+    hu = cfg.get("fat_huella")
+    if not hu:
+        return np.zeros((0, 3)), np.zeros((0, 3), np.int64)
+    W, H = cfg["field_m"]
+    ext = float(pr.get("ext_m", 0.004)); ext2 = float(pr.get("ext_campo_m", 0.012)); tmax = float(pr.get("t_max_m", 0.0035))
+    paso = float(pr.get("paso_m", 0.0012)) / max(lod, 0.5); dz = float(pr.get("dz_m", -0.0003))
+    x = np.arange(-ext2, W + ext2 + 0.5 * paso, paso); y = np.arange(-ext2, H + ext2 + 0.5 * paso, paso)
+    X, Y = np.meshgrid(x, y, indexing="ij")
+    Xc = np.clip(X, 0.0, W); Yc = np.clip(Y, 0.0, H); o = np.hypot(X - Xc, Y - Yc)
+    sm = lambda u: u * u * (3.0 - 2.0 * u)
+    d = _dist_poligono(Xc, Yc, hu["poligono"]); g = grosor_huella(Xc, Yc, cfg)
+    tb = float(hu.get("t_borde_m", 0.0015)); t0 = float(hu.get("t_suelo_m", 0.0004))
+    G = np.maximum(g, tb * (1.0 - sm(np.clip(-d / ext, 0.0, 1.0))))
+    e2 = ext2 * (0.75 + 0.25 * np.sin(X * 173.0 + 0.3) * np.sin(Y * 131.0 + 1.1))     # caida irregular (sin aristas rectas)
+    Z = G * (1.0 - sm(np.clip(o / e2, 0.0, 1.0))) + dz
+    dentro = o <= 1e-12
+    band = np.where(dentro, (Z <= tmax) & (G > 0.5 * tb), (G > 0.002) & (Z > 0.0002))
+    nx, ny = X.shape; V = np.stack([X, Y, Z], -1).reshape(-1, 3); F = []
+    for i in range(nx - 1):
+        for j in range(ny - 1):
+            if band[i, j] or band[i + 1, j] or band[i, j + 1] or band[i + 1, j + 1]:
+                if (dentro[i, j] and dentro[i + 1, j + 1]) and not (band[i, j] and band[i + 1, j] and band[i, j + 1] and band[i + 1, j + 1]):
+                    continue
+                a = i * ny + j; b = a + ny; F += [[a, b, a + 1], [b, b + 1, a + 1]]
+    F = np.array(F, np.int64).reshape(-1, 3)
+    used = np.unique(F); remap = -np.ones(len(V), np.int64); remap[used] = np.arange(len(used))
+    return V[used], remap[F]
+
+
 def malla_primitiva(pr, lod):
     return {"elipsoide": malla_elipsoide, "capsulas": malla_capsulas, "placa": malla_placa,
             "lamina": malla_lamina}[pr["tipo"]](pr, lod)
@@ -253,8 +299,12 @@ class Contexto:
                 continue
             mat = org.get("material", "peritoneo"); mid = MATERIALES.get(mat, 5)
             base = np.asarray(org.get("color") or mat_cols.get(mat, {}).get("color") or (0.8, 0.6, 0.55), np.float32)
+            if org.get("dibujar", True) is False:   # 1.3.61 (Anat): solo contacto/colision (sin malla)
+                continue
             for pr in org["primitivas"]:
-                V, F = malla_primitiva(pr, lod)
+                V, F = malla_rampa_grasa(pr, cfg, lod) if pr["tipo"] == "rampa_grasa" else malla_primitiva(pr, lod)
+                if not len(F):
+                    continue
                 var = _ruido_baja(V, k + 1)[:, None] * 0.07
                 Vs.append(V); Fs.append(F + off); Cs.append(np.clip(base[None] * (1.0 + var), 0, 1))
                 Ms.append(np.full(len(V), mid, np.float32)); Ss.append(np.full(len(V), 1.0 if org.get("semirrigido") else 0.0, np.float32))   # hundimiento solo semirrigidos
@@ -332,6 +382,8 @@ def max_error_malla(ctx, org_i=None):
         k = names.index(nombre)
         if org_i is not None and k != org_i:
             continue
+        if all(pr["tipo"] == "rampa_grasa" for pr in ctx.organos[k]["primitivas"]):
+            continue                           # 1.3.61: solo dibujo (sin SDF)
         d = sdf_organo(ctx.V[off:off + n], ctx.organos[k])
         err = max(err, float(np.max(np.abs(d))))
     return err
