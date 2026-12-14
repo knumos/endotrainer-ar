@@ -287,3 +287,25 @@ class ContextoPorDefecto1364(unittest.TestCase):
         src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "main3d.py"), encoding="utf-8").read()
         self.assertIn('ap.add_argument("--contexto", choices=["on", "off"], default=None', src)
         self.assertIn('cfg["contexto"] = a.contexto', src)
+
+
+class ColorYAnatomiaSoloContexto1364(unittest.TestCase):
+    """1.3.64: color de la vesicula aprobado (sin marca provisional) y anatomia nueva solo con el contexto encendido."""
+
+    def test_color_vesicula_aprobado_sin_provisional(self):
+        import os
+        raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        for f in ("shared/sim3d_contexto.json", "config.yaml.example"):
+            txt = open(os.path.join(raiz, f), encoding="utf-8").read()
+            self.assertNotIn("PENDIENTE de la aprobacion", txt, f); self.assertNotIn("PENDIENTE de tu visto bueno", txt, f)
+        v = CX.datos()["contexto_cfg"]["vesicula_color"]
+        self.assertEqual((v["a"], v["b"], v["rosa_frac"]), ([0.60, 0.64, 0.58], [0.72, 0.70, 0.66], 0.30))   # valores sin cambio
+
+    def test_contexto_apagado_no_trae_anatomia_nueva(self):
+        from endotrainer.sim3d import app3d
+        c = app3d.proc_cfg("colecistectomia")
+        for k in ("contexto", "contexto_cfg", "contexto_activo", "virtual_scope_contexto", "vaso_zonas"):
+            self.assertNotIn(k, c, k)
+        on = CX.aplicar(c, "colecistectomia")
+        self.assertTrue(on["contexto_activo"]); self.assertIn("contexto", on)
+        self.assertNotIn("contexto_activo", c)

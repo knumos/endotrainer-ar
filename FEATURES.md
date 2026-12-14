@@ -50,6 +50,8 @@ Sin cambios de puntuación. `grapado.on` y `vessel_loop.on` van APAGADOS (con el
 
 **Contexto anatómico encendido por defecto (aprobado por Oswaldo, 14 dic 2026, 05:46):** `contexto_cfg.activo` (shared/sim3d_contexto.json) pasa de `off` a `on`: la colecistectomía arranca con hígado, duodeno, estómago, colon, epiplón y peritoneo, el contacto que puntúa (progreso_contexto.csv) y el aspecto realista. Un config.yaml sin la clave `contexto` lo enciende; `contexto: off` o `--contexto off` lo apagan, y apagado la imagen y el puntaje siguen idénticos al golden (no cambia). Los demás procedimientos no tienen contexto (sin aviso si no se pidió a mano). Las pruebas del golden/bit a bit pasan `contexto: off` explícito.
 
+**Color de la vesícula aprobado (Oswaldo, 14 dic 2026):** gris perla con 30 % de tinte rosado y pared fina verde-azulada; se quita la marca de provisional de la documentación (los valores no cambian; `contexto_vesicula_color` sigue siendo configurable). La anatomía nueva de Anat (D2/colon/serosa, encuadre) vive solo en `shared/sim3d_contexto.json` y solo con el contexto encendido: con `contexto: off` la imagen y el puntaje son el golden de siempre.
+
 **Anat (solo con el contexto encendido):** el duodeno D2 baja y va a caudal, fuera del cono central de la óptica; la óptica (mismo trocar umbilical y avance 0,10) apunta al triángulo, con el infundíbulo y el cuerpo vesicular en el tercio superior; serosa rosa-gris con vasos finos y colon con tenias y apéndices epiploicos.
 
 
