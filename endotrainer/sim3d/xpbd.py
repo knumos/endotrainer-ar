@@ -20,6 +20,19 @@ def home_k(tau, h):
     return k.astype(np.float32)
 
 
+def _propagar(lab, Ta, n):
+    """Etiqueta minima por componente conexa de los tets Ta (propagacion + salto de punteros)."""
+    if len(Ta):
+        for _ in range(n):
+            m = lab[Ta].min(1); new = lab.copy(); np.minimum.at(new, Ta.ravel(), np.repeat(m, 4))
+            new = new[new]
+            if np.array_equal(new, lab):
+                break
+            lab = new
+    return lab
+
+_XH_CACHE = {}                                   # 1.3.63 (Phys): asentar_home -> xh (por hash de la entrada)
+
 @ti.data_oriented
 class XPBDSolver:
     def __init__(self, scene, cfg, csr=None):
@@ -417,33 +430,56 @@ class XPBDSolver:
         """Asienta el tejido sin home (gravedad + elasticidad) y usa ese reposo como ancla de home (xh). Solo con soporte."""
         if self._home_tau is None:
             return
-        hk = self.home.to_numpy(); self.home.fill(0.0)
+        import hashlib
+        hk = self.home.to_numpy()
+        # 1.3.63 (Phys): cache del reposo asentado por estado de entrada (~1,9 s por reset): mismo resultado bit a bit
+        import json as _json
+        h_ = hashlib.sha1(repr((int(substeps), int(frames), float(dt))).encode())
+        h_.update(_json.dumps(self.cfg, sort_keys=True, default=str).encode())     # amort, materiales, etc.
+        for f_ in (self.x, self.v, self.w, self.tet, self.mu, self.lam, self.active, self.sa, self.sb, self.sr):
+            h_.update(np.ascontiguousarray(f_.to_numpy()).tobytes())
+        key = h_.hexdigest(); hit = _XH_CACHE.get(key)
+        if hit is not None:
+            self.x.from_numpy(hit); self.xh.from_numpy(hit); self.xp.from_numpy(hit); self.v.fill(0)
+            self._home_h = None
+            return
+        self.home.fill(0.0)
         for _ in range(int(frames)):
             self.step(dt, substeps)
         self.xh.copy_from(self.x); self.xp.copy_from(self.x); self.v.fill(0)
         self.home.from_numpy(hk); self._home_h = None   # se recalcula con el h real del primer paso (como sin asentar)
+        if len(_XH_CACHE) > 8:
+            _XH_CACHE.pop(next(iter(_XH_CACHE)))
+        _XH_CACHE[key] = self.x.to_numpy().copy()
 
     def home_desconectar(self, T, active):
         """Tras _deactivate: home_k = 0 en los vertices sin tets activos o en componentes sin ningun vertice fijo."""
         if self._home_tau is None:
             return 0
-        n = self.n; Ta = np.asarray(T)[np.asarray(active, bool)]
+        n = self.n; act = np.asarray(active, bool); T = np.asarray(T); Ta = T[act]
+        prev = getattr(self, "_hd_prev", None)
+        if prev is not None and len(prev[0]) == len(act) and np.array_equal(prev[0], act):
+            return prev[1]                             # 1.3.63 (Phys): sin cambios desde la ultima llamada
         live = np.zeros(n, bool); live[Ta.ravel()] = True
-        lab = np.arange(n)
-        if len(Ta):
-            for _ in range(n):                         # propagacion de etiquetas (minimo) por los tets activos
-                m = lab[Ta].min(1); new = lab.copy(); np.minimum.at(new, Ta.ravel(), np.repeat(m, 4))
-                new = new[new]
-                if np.array_equal(new, lab):
-                    break
-                lab = new
+        if prev is not None and len(prev[0]) == len(act) and not (act & ~prev[0]).any():
+            # 1.3.63 (Phys): INCREMENTAL. Solo se desactivaron tets: solo pueden partirse las componentes que tocan;
+            # se re-etiquetan esas (subgrafo) y el resto conserva su etiqueta.
+            lab = prev[2].copy(); D = T[prev[0] & ~act]
+            afect = np.isin(lab, np.unique(lab[D.ravel()]))
+            sub = Ta[afect[Ta].any(1)]
+            lab[afect] = np.nonzero(afect)[0]
+            lab = _propagar(lab, sub, n)
+        else:
+            lab = _propagar(np.arange(n), Ta, n)
         fijo = (self.w0.to_numpy() == 0) & live
         ok = live & np.isin(lab, np.unique(lab[fijo]))
         mask = ok.astype(np.float32)
         if not np.array_equal(mask, self.home_mask):
             self.home_mask = mask; self._home_h = None   # se recalcula home en el proximo paso
             self.home.from_numpy(self.home.to_numpy() * mask)
-        return int((~ok & live).sum())
+        res = int((~ok & live).sum())
+        self._hd_prev = (act.copy(), res, lab)
+        return res
 
     # ------------------------------------------- 1.3.60 F1b: retorno guiado tras soltar
     def soltar_ramp(self, idx, target):
@@ -453,13 +489,20 @@ class XPBDSolver:
             return
         idx = np.asarray(idx, np.int64)
         pin = self.rpin.to_numpy(); rd = self.rd.to_numpy(); rtg = self.rtg.to_numpy()
+        if self._rel_age is not None:      # 1.3.62 (Phys): las que ya volvian se re-basan al factor actual (sin salto)
+            rd[pin > 0] *= float(np.exp(-self._rel_age / self.rel_tau))
         pin[idx] = 1; rtg[idx] = np.asarray(target, np.float32); rd[idx] = self.x.to_numpy()[idx] - rtg[idx]
         self.rpin.from_numpy(pin); self.rd.from_numpy(rd.astype(np.float32)); self.rtg.from_numpy(rtg.astype(np.float32))
         self.rfac[0] = 1.0; self.rfac[1] = 1.0; self._rel_age = 0.0
 
-    def soltar_clear(self):
-        """Al agarrar de nuevo (o reset): se cancela el retorno guiado."""
+    def soltar_clear(self, sel=None):
+        """Al agarrar de nuevo (o reset): se cancela el retorno guiado. 1.3.63 (Phys): con sel solo se sueltan esas
+        particulas (las demas siguen volviendo); si no queda ninguna guiada, se cancela todo."""
         if self.rel_on and self._rel_age is not None:
+            if sel is not None:
+                pin = self.rpin.to_numpy(); pin[np.asarray(sel, np.int64)] = 0
+                if pin.any():
+                    self.rpin.from_numpy(pin); return
             self.rpin.fill(0); self.rfac[0] = 0.0; self.rfac[1] = 0.0; self._rel_age = None
 
     def _rel_tick(self, dt):

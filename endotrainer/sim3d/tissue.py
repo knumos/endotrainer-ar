@@ -11,6 +11,12 @@ from .timers import timers_cfg, event_dt, LEGACY_LIGATION_CAP_S, LEGACY_LIGATION
 OPEN, CLOSED = "ABIERTA", "CERRADA"
 
 
+def _lift_pausa(gc):
+    """1.3.62 (Phys): grasp.lift_pausa_aviso (OFF por defecto). ON: la rampa de lift_m avanza solo mientras el estiramiento
+    junto al agarre es <= tear.warn_stretch (el auto-levantado no lleva el tejido al desgarro sin que el usuario se mueva)."""
+    return str(gc.get("lift_pausa_aviso", False)).strip().lower() in ("1", "true", "on", "yes", "si", "sí")
+
+
 def _zones(spec):
     """G6: `mobilization` / `keep_fat` aceptan una zona (dict, forma antigua) o una lista de zonas etiquetadas."""
     if not spec:
@@ -557,7 +563,13 @@ class Tissue3D:
                 if jaw == OPEN and hand in self.grab:
                     self._release(hand)
                 if hand in self.grab:
-                    g = self.grab[hand]; a = min(1.0, (now - g["t0"]) / gc["lift_time"])
+                    g = self.grab[hand]
+                    if _lift_pausa(gc):         # 1.3.62 (Phys, OFF): el auto-levantado se pausa con traccion > warn_stretch
+                        if g.get("m", 1.0) <= cfg["tear"]["warn_stretch"]:
+                            g["lift_a"] = min(1.0, g.get("lift_a", 0.0) + dt / gc["lift_time"])
+                        a = g.get("lift_a", 0.0)
+                    else:
+                        a = min(1.0, (now - g["t0"]) / gc["lift_time"])
                     tips[h] = p + np.array([0, 0, gc["lift_m"] * a]) - g["anchor"] + g["center"]
                 else:
                     tips[h] = p; tr[h] = 0.0012   # la punta empuja el tejido (radio de mordaza)
@@ -625,7 +637,7 @@ class Tissue3D:
             return
         self.grasps += 1
         if getattr(self.solver, "rel_on", False):
-            self.solver.soltar_clear()
+            self.solver.soltar_clear(sel)            # 1.3.63 (Phys): solo las del nuevo agarre
         grab = self.solver.grab.to_numpy(); goff = self.solver.goff.to_numpy()
         center = x[sel].mean(0)
         grab[sel] = h + 1; goff[sel] = x[sel] - center
@@ -652,9 +664,14 @@ class Tissue3D:
         x = self.positions()
         for hand, g in list(self.grab.items()):
             c = x[g["idx"]].mean(0)
-            cent = self._centroids()
-            near = np.linalg.norm(cent - c, axis=1) < 4 * tc["radius"]
-            m = float(st[near].max()) if near.any() else 1.0
+            cand = g.get("cand_tear")
+            if cand is None:                    # 1.3.63 (Phys): tets a <= 4r + margen, una vez al agarrar
+                cent = self._centroids()
+                cand = np.nonzero(np.linalg.norm(cent - c, axis=1) < 4 * tc["radius"] + 0.02)[0]; g["cand_tear"] = cand
+            cc = x[self.scene.T[cand]].mean(1)
+            nc = np.linalg.norm(cc - c, axis=1) < 4 * tc["radius"]
+            m = float(st[cand[nc]].max()) if nc.any() else 1.0
+            g["m"] = m                          # 1.3.62: ultimo estiramiento junto al agarre (lift_pausa_aviso)
             self.max_stretch = max(self.max_stretch, m)
             fx = getattr(self, "fx", None)
             if fx is not None and m > tc["warn_stretch"]:
@@ -666,7 +683,8 @@ class Tissue3D:
             else:
                 g.pop("over_t0", None)
             if m > tc["stretch"] and now - g["over_t0"] >= tc.get("hold_s", 0.15):
-                self._tear_at(hand, g, m, st, near, cent, now)
+                near = np.zeros(len(st), bool); near[cand[nc]] = True
+                self._tear_at(hand, g, m, st, near, self._centroids(), now)
                 continue
             self._slip(hand, g, m, x, now)
 

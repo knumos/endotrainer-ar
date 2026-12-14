@@ -69,7 +69,9 @@ class Retorno(unittest.TestCase):
         self.assertGreater(int(t.solver.rpin.to_numpy().sum()), 0)
         x = t.positions(); q = x[ci].mean(0)
         run(t, q, "CERRADA", 1)
-        self.assertTrue(t.grab.get("izquierda")); self.assertEqual(int(t.solver.rpin.to_numpy().max()), 0)
+        self.assertTrue(t.grab.get("izquierda"))
+        sel = t.grab["izquierda"]["idx"]                 # 1.3.63 (Phys): el reagarre suelta solo las del nuevo agarre
+        self.assertEqual(int(t.solver.rpin.to_numpy()[sel].max()), 0)
 
     def test_sin_retorno_tras_desgarro(self):
         t = tissue("pelvis", "media", app3d._merge(RET, {"tear": {"stretch": 1.3, "warn_stretch": 1.2}}))
