@@ -433,8 +433,8 @@ void main(){ vec2 q = gl_PointCoord * 2.0 - 1.0; float r = dot(q, q); if (r > 1.
   float a = dalpha * (1.0 - 0.5 * clamp(va / life, 0.0, 1.0)) * (1.0 - smoothstep(0.85, 1.0, r));
   o = vec4(dcol * df + vec3(0.9) * sp, max(a, sp * 0.85 * (1.0 - r))); }"""
 C_GOTA_SANGRE = (0.34, 0.015, 0.02)
-SIGMA_SANGRE_MM = (1.6, 22.0, 18.0)
-C_SANGRE_CUERPO = (0.085, 0.0055, 0.0075)
+SIGMA_SANGRE_MM = (3.0, 30.0, 25.0)
+C_SANGRE_CUERPO = (0.055, 0.004, 0.005)
 GOTA_AGUA = (0.80, 0.84, 0.86)
 
 
