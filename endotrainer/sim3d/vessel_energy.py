@@ -40,6 +40,7 @@ class VesselSegment:
     sealed: float = 0.0
     charred: float = 0.0
     cut: bool = False
+    clip: bool = False                      # 1.3.63 (Anat): tramo cerrado por un clip (rol clip, OFF por defecto)
 
     def mid(self):
         return 0.5 * (self.p0 + self.p1)
@@ -49,7 +50,9 @@ class VesselSegment:
         self.r_curr = self.r0 * (1.0 - APLANAMIENTO * float(np.clip(self.sealed, 0.0, 1.0)))
 
     def color(self):
-        """rojo -> blanco (sealed) -> carbon (charred), RGB 0-1."""
+        """rojo -> blanco (sealed) -> carbon (charred), RGB 0-1. Un clip no blanquea el vaso (se ve el clip)."""
+        if self.clip and self.charred <= 0.0:
+            return COLOR_ROJO.copy()
         c = COLOR_ROJO * (1 - self.sealed) + COLOR_BLANCO * self.sealed
         return c * (1 - self.charred) + COLOR_CARBON * self.charred
 
@@ -128,6 +131,8 @@ class VesselEnergyModel:
             self.fascia = None; self.f_rect = None; self.f_cell = fascia_cell_m
         self.bleeds = []; self.complicaciones = []; self.eventos = []
         self.lesiones = 0; self.cortes_limpios = 0; self.cortes_sangrantes = 0
+        self.fugas_biliares = 0; self.clips = []           # 1.3.63 (Anat)
+        self.clip_half = 0.5 * float(self.p.get("ancho_clip_mm", 2.0)) / 1000.0
         self.indic = {}                                 # mano -> {"seal": bool, "cut": float t del ultimo Cut}
         self._prev_jaw = {}; self._sealed_at = {}; self._t = None; self.version = 0
         self.fascia_ini = None if self.fascia is None else float(self.fascia.size)
@@ -197,6 +202,10 @@ class VesselEnergyModel:
         if clean:
             self.cortes_limpios += 1
             self._event("corte_limpio", now, vaso=v.name, s_mm=round(1000 * s, 1), como=how)
+        elif getattr(v, "biliar", False):              # 1.3.63 (Anat): el conducto cortado sin clipar NO sangra: fuga biliar
+            self.fugas_biliares += 1
+            self.complicaciones.append({"tipo": "fuga_biliar", "vaso": v.name, "t": round(float(now), 2), "controlado_t": None, "como": how})
+            self._event("fuga_biliar", now, vaso=v.name, s_mm=round(1000 * s, 1), como=how)
         else:
             self.cortes_sangrantes += 1
             self.bleeds.append(Bleed(p, now, v, k, float(self.p.get("flujo_ml_s", 1.5))))
@@ -205,6 +214,22 @@ class VesselEnergyModel:
             self._event("sangrado_arterial", now, vaso=v.name, s_mm=round(1000 * s, 1), como=how)
             self._fx("bleed", p, now, hand)
         return clean
+
+    def clip_at(self, v, s, now, hand=""):
+        """1.3.63 (Anat, rol clip OFF por defecto): clip de ~2 mm (ancho_clip_mm) centrado en s: cierra ese tramo
+        (sealed = 1, sin carbon ni calor). Devuelve el dict del clip."""
+        L = v.seg_len(); ks = [i for i in range(len(v.segs)) if abs((i + 0.5) * L - s) <= self.clip_half + 0.5 * L and not v.segs[i].cut]
+        if not ks:
+            return None
+        for i in ks:
+            sg = v.segs[i]; sg.sealed = 1.0; sg.clip = True; sg.flatten()
+        sg = v.segs[ks[len(ks) // 2]]
+        d = sg.p1 - sg.p0; d = d / max(float(np.linalg.norm(d)), 1e-12)
+        c = {"vaso": v.name, "s_mm": round(1000 * s, 1), "a_mm": round(1000 * ks[0] * L, 2), "b_mm": round(1000 * (ks[-1] + 1) * L, 2),
+             "k": ks[len(ks) // 2], "dir": d, "t": round(float(now), 3)}
+        self.clips.append(c); self.version += 1
+        self._event("clip", now, vaso=v.name, s_mm=c["s_mm"], a_mm=c["a_mm"], b_mm=c["b_mm"])
+        return c
 
     # --- ciclo
     def update(self, now, tools):
@@ -285,6 +310,11 @@ class VesselEnergyModel:
                         self.cut(v, s, k, now, h, how="bipolar"); ind["cut"] = now; out.append("corte")
                 else:
                     self._sealed_at.pop(h, None)
+            elif role == "clip" and prev == "ABIERTA" and jaw == "CERRADA" and nv is not None:
+                d, v, s, k = nv
+                if self.clip_at(v, s, now, h) is not None:
+                    out.append("clip")
+                self._sealed_at.pop(h, None)
             elif role == "tijera" and prev == "ABIERTA" and jaw == "CERRADA" and nv is not None:
                 d, v, s, k = nv
                 self.cut(v, s, k, now, h, how="tijera"); ind["cut"] = now; out.append("corte")

@@ -623,7 +623,7 @@ class Sim3D:
         self.c["fisica_perf"], _fpa = fisica_perf_cfg((local_cfg.get("sim3d_gpu") or {}).get("fisica_perf"))
         for _m in _fpa:
             print("[aviso]", _m)
-        for _k in ("vaso_proc", "vaso", "retorno", "amort", "soporte", "sangrado_proc", "sangrado", "succion"):   # 1.3.61: overrides de config.yaml sim3d_gpu (OFF por defecto)
+        for _k in ("vaso_proc", "vaso", "retorno", "amort", "soporte", "sangrado_proc", "sangrado", "succion", "clip"):   # 1.3.61: overrides de config.yaml sim3d_gpu (OFF por defecto)
             _lv = (local_cfg.get("sim3d_gpu") or {}).get(_k)
             if isinstance(_lv, dict):
                 self.c[_k] = {**(self.c.get(_k) or {}), **_lv}
@@ -1479,6 +1479,8 @@ class Sim3D:
         from .metricas_uniformes import MetricasUniformes
         lc = local_cfg or {}
         self.instr = InstrumentSelector(lc.get("instrumentos") if isinstance(lc.get("instrumentos"), dict) else None)
+        if str((self.c.get("clip") or {}).get("on", False)).strip().lower() in ("1", "true", "on", "yes", "si", "sí"):
+            self.instr.habilitar_clip()              # 1.3.63 (Anat): rol clip (OFF por defecto)
         d = getattr(self.tissue, "drill", None)
         for h_, r_ in (getattr(d, "roles_sugeridos", None) or {}).items():
             self.instr.set_role(h_, r_)

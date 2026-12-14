@@ -18,9 +18,9 @@ import numpy as np
 HANDS = ("izquierda", "derecha")
 ROLES = ("grasper", "maryland", "tijera", "bipolar", "monopolar", "engrapadora", "succion")
 ROLE_TXT = {"grasper": "Grasper", "maryland": "Maryland", "tijera": "Tijera", "bipolar": "Bipolar",
-            "monopolar": "Monopolar/Hook", "engrapadora": "Engrapadora", "succion": "Succión/Irrig."}
+            "monopolar": "Monopolar/Hook", "engrapadora": "Engrapadora", "succion": "Succión/Irrig.", "clip": "Clip"}
 ROLE_CORTO = {"grasper": "GRS", "maryland": "MRY", "tijera": "TIJ", "bipolar": "BIP", "monopolar": "MONO",
-              "engrapadora": "GRAP", "succion": "SUC"}
+              "engrapadora": "GRAP", "succion": "SUC", "clip": "CLIP"}
 ENERGIA = {"bipolar": "bipolar", "monopolar": "mono"}
 DEFAULT_ROLES = {"izquierda": "grasper", "derecha": "maryland"}
 MODOS = ("Max", "Min")
@@ -46,19 +46,25 @@ class InstrumentSelector:
         self.bar_visible = bool(c.get("barra", True))
         self.indic = {h: {"seal": False, "cut": False} for h in HANDS}
         self.version = 0; self._hits = []; self.cambios = 0
+        self.roles_disp = ROLES                 # 1.3.63: + "clip" solo con sim3d_gpu.clip.on (habilitar_clip)
+
+    def habilitar_clip(self):
+        """1.3.63 (Anat, OFF por defecto): aplicador de clips como rol mas del ciclo i/I."""
+        if "clip" not in self.roles_disp:
+            self.roles_disp = ROLES + ("clip",); self.version += 1
 
     # --- estado
     def role(self, hand):
         return self.roles.get(hand, "grasper")
 
     def set_role(self, hand, role):
-        if hand in HANDS and role in ROLES and self.roles.get(hand) != role:
+        if hand in HANDS and role in self.roles_disp and self.roles.get(hand) != role:
             self.roles[hand] = role; self.version += 1; self.cambios += 1
         return self.roles.get(hand)
 
     def cycle(self, hand, step=1):
-        i = ROLES.index(self.role(hand))
-        return self.set_role(hand, ROLES[(i + step) % len(ROLES)])
+        rs = self.roles_disp; i = rs.index(self.role(hand))
+        return self.set_role(hand, rs[(i + step) % len(rs)])
 
     def toggle_mode(self, hand=None):
         for h in ([hand] if hand else HANDS):
