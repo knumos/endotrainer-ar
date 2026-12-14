@@ -623,7 +623,7 @@ class Sim3D:
         self.c["fisica_perf"], _fpa = fisica_perf_cfg((local_cfg.get("sim3d_gpu") or {}).get("fisica_perf"))
         for _m in _fpa:
             print("[aviso]", _m)
-        for _k in ("vaso_proc", "vaso"):          # 1.3.61 F2: config.yaml sim3d_gpu.vaso_proc / vaso (OFF por defecto)
+        for _k in ("vaso_proc", "vaso", "retorno", "amort", "soporte"):   # 1.3.61: overrides de config.yaml sim3d_gpu (OFF por defecto)
             _lv = (local_cfg.get("sim3d_gpu") or {}).get(_k)
             if isinstance(_lv, dict):
                 self.c[_k] = {**(self.c.get(_k) or {}), **_lv}

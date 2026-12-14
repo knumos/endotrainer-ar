@@ -211,6 +211,9 @@ class Scene:
         # 1.3.60 F1 1.3 (Phys): rigidez por zona, E x mult en los tets cuyo centroide cae en la zona (AABB min/max o
         # esfera c/r; "mat" opcional: grasa | ganglio | capa). Lista vacia (defecto) = materiales de siempre.
         for z in cfg.get("zonas_rigidez") or []:
+            ok_, msg_ = zona_rigidez_valida(z)        # 1.3.61 (Phys): mat desconocido o mult fuera de [0.1, 50] -> se ignora
+            if not ok_:
+                print("[aviso] zonas_rigidez:", msg_); continue
             E = np.where(zona_mask(cent, z, self.mat), E * float(z.get("mult", 1.0)), E)
         self.mu = E / (2 * (1 + nu)); self.lam = E * nu / ((1 + nu) * (1 - 2 * nu))
         mass = np.zeros(len(self.X))
@@ -283,6 +286,23 @@ class Scene:
 
 
 SOPORTE_TAU_DEFECTO = {"fascia_hilio": 0.25, "grasa": 1.5, "bordes": 4.0}
+
+
+ZONA_MATS = ("grasa", "ganglio", "capa")
+ZONA_MULT = (0.1, 50.0)
+
+
+def zona_rigidez_valida(z):
+    """1.3.61 (revision de Phys de F1): (ok, mensaje). mat en grasa|ganglio|capa (o ausente); mult en [0.1, 50]."""
+    if z.get("mat") is not None and z["mat"] not in ZONA_MATS:
+        return False, f"mat {z['mat']!r} desconocido (grasa, ganglio o capa): zona ignorada"
+    try:
+        m = float(z.get("mult", 1.0))
+    except (TypeError, ValueError):
+        return False, f"mult {z.get('mult')!r} no numerico: zona ignorada"
+    if not (ZONA_MULT[0] <= m <= ZONA_MULT[1]):
+        return False, f"mult {m} fuera de [{ZONA_MULT[0]}, {ZONA_MULT[1]}]: zona ignorada"
+    return True, ""
 
 
 def zona_mask(cent, z, mat=None):

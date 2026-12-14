@@ -40,7 +40,9 @@
 - Colon: anastomosis termino-terminal de colon. Nudo de cirujano en todas las anastomosis.
 
 
-## 1.3.61 (sobre 1.3.60) — Bloque D F2 (vasos vivos) y revisión de Anat
+## 1.3.61 (sobre 1.3.60) — Bloque D F2 (vasos vivos), revisión de Anat y revisión de Phys de F1
+
+Tres commits: (1) F2, (2) Anat, (3) arreglos de F1 de la revisión de Phys + retorno guiado. El texto «(1/2)»/«(2/2)» de abajo es el de los dos primeros.
 
 **(1/2) Bloque D F2:**
 
@@ -61,6 +63,13 @@ Todo lo nuevo va APAGADO por defecto: con `sim3d_gpu.vaso_proc.on: false` la fí
 - **Óptica:** §virtual_scope.avance_m§ (0 por defecto; 0,03 en el contexto de la colecistectomía): avanza por el mismo eje de entrada (trocar y orientación de 1.3.45 iguales); §+§/§-§ ajustan desde ahí. El campo pasa de ~44 % a ~52 % del ancho; ≥ 90 % no es posible solo avanzando (el campo sale por arriba antes) sin cambiar la orientación o el FOV (K se comparte con la calibración de la cámara real).
 - **Epiplón menor (rectángulo beige):** bordes irregulares que caen bajo el hígado visual (§borde§ en la primitiva §placa§, misma fórmula en la malla, el SDF y el contacto vectorizado).
 - Contacto: §ContactoContexto§ ya no evalúa las piezas visuales al puntuar (mismo resultado; 0,18 ms por llamada frente a 0,20).
+
+**(3/3) Revisión de Phys de F1 (todo APAGADO por defecto; con todo apagado = 1.3.60 bit a bit, mismos hashes de referencia):**
+- **Retorno guiado tras soltar** (parche `retorno_guiado` de Phys): `sim3d_gpu.retorno` (`on` false, `tau_s` 0,12 recortado a 0,05–0,4, `fin_frac` 0,012 recortado a 0,002–0,1). Al soltar, las partículas soltadas siguen x = destino + d·e^(−t/τ) hacia su posición de antes del agarre (rama `ti.static` en `_predict`/`_collide_update` y en los kernels fusionados) hasta que queda < `fin_frac`. Sin retorno tras un desgarro; un reagarre lo cancela; en un resbalón parcial solo se guían las soltadas. Medido (pelvis, levantar 8 mm, soltar y retirar la punta): OFF undershoot 1,17 mm y vuelta en 1 frame; ON undershoot 0,02 mm, t90 0,28 s. La tienda local (d2r/d4r con la pinza cerrada) no cambia con retorno ON.
+- **Soporte: ancla en el reposo asentado.** Con `soporte.on` el ancla de home es `xh`: al hacer reset el tejido se asienta 60 frames sin home (gravedad + elasticidad) y esa forma es el ancla (antes x0, ~0,4 mm por encima, que tiraba hacia arriba en reposo). Sin soporte, `xh` es el mismo campo que x0.
+- **Soporte: cabos sueltos sin home.** Tras `_deactivate` (cortes, desgarros) home_k = 0 en los vértices sin tets activos o en componentes que ya no tocan ningún vértice fijo (propagación de etiquetas por los tets activos): los cabos cortados en la fascia (τ 0,25 s) ya no vuelven a su sitio original.
+- **`zonas_rigidez` validada:** `mat` desconocido (no grasa/ganglio/capa) o `mult` fuera de [0,1, 50] → aviso y la zona se ignora (antes un `mat` desconocido caía en «capa» y `mult` ≤ 0 dividía por cero).
+- `amort.tau_s` sigue en 0,002–0,01. `config.yaml` `sim3d_gpu` ahora también aplica `retorno`, `amort` y `soporte` (antes F1 solo se leía del JSON).
 
 ## 1.3.60 (sobre 1.3.59) — Bloque D F1 (física) y colecistectomía tipo LAP Mentor (P0 de Anat)
 

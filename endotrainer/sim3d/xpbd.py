@@ -41,10 +41,25 @@ class XPBDSolver:
         am = cfg.get("amort") or {}
         self.amort_on = _on(am.get("on", False))
         self.amort_tau = float(min(0.01, max(0.002, float(am.get("tau_s", 0.004)))))
+        # 1.3.60 F1b (Phys): RETORNO GUIADO tras soltar (cfg "retorno"). Las particulas soltadas no vuelven solas en ~1 frame:
+        # siguen cinematicamente x(t) = x0 + (x_soltar - x0) e^(-t/tau) (como si siguieran agarradas, sin pinza) hasta que el
+        # resto del desplazamiento es < fin_frac; el tejido vecino las sigue de forma cuasi estatica (sin rebote ni undershoot).
+        rt = cfg.get("retorno") or {}
+        self.rel_on = _on(rt.get("on", False))
+        self.rel_tau = float(min(0.4, max(0.05, float(rt.get("tau_s", 0.12)))))
+        self.rel_fin = float(min(0.1, max(0.002, float(rt.get("fin_frac", 0.012)))))
+        self._rel_age = None
+        k_rel = n if self.rel_on else 1          # apagado: campos de 1 elemento (no se leen: rp = 0)
+        self.rpin = ti.field(ti.i32, k_rel); self.rd = ti.Vector.field(3, ti.f32, k_rel); self.rtg = ti.Vector.field(3, ti.f32, k_rel); self.rfac = ti.field(ti.f32, 2)
         # 1.2 soporte local (scene.tau_home por vertice; home_k = 1 - exp(-h / tau) se recalcula si cambia h)
         tau = getattr(scene, "tau_home", None)
         self._home_tau = np.asarray(tau, np.float64) if tau is not None else None
         self._home_h = None
+        # 1.3.61 (revision de Phys de F1): ancla de home = reposo ASENTADO (xh, asentar_home) y no x0 (~0,4 mm por encima);
+        # mascara: los vertices sin tets o desconectados de los fijos tras _deactivate no vuelven (home_k = 0).
+        # Soporte apagado: xh ES x0 (mismo campo) y el kernel no cambia.
+        self.home_mask = np.ones(n, np.float32)
+        self.xh = ti.Vector.field(3, ti.f32, n) if self._home_tau is not None else self.x0
         self.tet = ti.Vector.field(4, ti.i32, m); self.Dmi = ti.Matrix.field(3, 3, ti.f32, m)
         self.vol = ti.field(ti.f32, m); self.mu = ti.field(ti.f32, m); self.lam = ti.field(ti.f32, m)
         self.active = ti.field(ti.i32, m); self.stretch = ti.field(ti.f32, m)
@@ -115,6 +130,13 @@ class XPBDSolver:
         self.x.copy_from(self.x0); self.xp.copy_from(self.x0); self.v.fill(0)
         self.w.copy_from(self.w0); self.grab.fill(0); self.goff.fill(0); self.push.fill(0)
         self.active.fill(1); self.stretch.fill(1.0)
+        if self.rel_on:
+            self.rpin.fill(0); self.rd.fill(0); self.rtg.fill(0); self.rfac.fill(0.0)
+        if self._home_tau is not None:
+            self.xh.copy_from(self.x0)
+            if not np.all(self.home_mask == 1.0):
+                self.home_mask = np.ones(self.n, np.float32); self._home_h = None
+        self._rel_age = None
         self.tip.fill(-10.0); self.tip_prev.fill(-10.0); self.tip_r.fill(0.0)
         # D (puntas_args): copia en el host de las puntas escritas (evita leerlas de la GPU en cada paso)
         self._h_tip = np.full((2, 3), -10.0, np.float32); self._h_prev = np.full((2, 3), -10.0, np.float32)
@@ -138,8 +160,14 @@ class XPBDSolver:
                 h = self.grab[i] - 1
                 self.x[i] = self.tip_prev[h] * (1 - a) + self.tip[h] * a + self.goff[i]
             elif self.w[i] > 0:
-                self.v[i] = self.v[i] * damp + ti.Vector([0.0, 0.0, g]) * dt
-                self.x[i] += self.v[i] * dt
+                rp = 0
+                if ti.static(self.rel_on):
+                    rp = self.rpin[i]
+                if rp > 0:
+                    self.x[i] = self.rtg[i] + self.rd[i] * (self.rfac[0] * (1 - a) + self.rfac[1] * a)
+                else:
+                    self.v[i] = self.v[i] * damp + ti.Vector([0.0, 0.0, g]) * dt
+                    self.x[i] += self.v[i] * dt
 
     @ti.func
     def _project(self, t, dt2):
@@ -226,9 +254,12 @@ class XPBDSolver:
     @ti.kernel
     def _collide_update(self, dt: ti.f32, a: ti.f32):
         for i in range(self.n):
-            if self.w[i] > 0 and self.grab[i] == 0:
+            rp = 0
+            if ti.static(self.rel_on):
+                rp = self.rpin[i]
+            if self.w[i] > 0 and self.grab[i] == 0 and rp == 0:
                 p = self.x[i] + self.push[i]
-                p += (self.x0[i] - p) * self.home[i]
+                p += (self.xh[i] - p) * self.home[i]
                 if ti.static(self.csr):
                     p = self._collide_csr(i, p)
                 else:
@@ -251,6 +282,9 @@ class XPBDSolver:
                 self.v[i] = (self.x[i] - self.push[i] - self.xp[i]) / dt   # el empuje del hilo es cuasi-estatico: no inyecta inercia
             else:
                 self.v[i] = ti.Vector([0.0, 0.0, 0.0])
+                if ti.static(self.rel_on):
+                    if rp > 0:      # retorno guiado: la trayectoria manda sobre la proyeccion de este subpaso
+                        self.x[i] = self.rtg[i] + self.rd[i] * (self.rfac[0] * (1 - a) + self.rfac[1] * a)
 
     # ------------------------------------------- fisica-perf C/D (los kernels de arriba quedan intactos)
     # C: mismas operaciones en el mismo orden que _predict/_solve/_collide_update, pero en UN kernel por subpaso
@@ -264,14 +298,23 @@ class XPBDSolver:
                 q, t = q1, t1
             self.x[i] = q * (1 - a) + t * a + self.goff[i]
         elif self.w[i] > 0:
-            self.v[i] = self.v[i] * damp + ti.Vector([0.0, 0.0, g]) * dt
-            self.x[i] += self.v[i] * dt
+            rp = 0
+            if ti.static(self.rel_on):
+                rp = self.rpin[i]
+            if rp > 0:
+                self.x[i] = self.rtg[i] + self.rd[i] * (self.rfac[0] * (1 - a) + self.rfac[1] * a)
+            else:
+                self.v[i] = self.v[i] * damp + ti.Vector([0.0, 0.0, g]) * dt
+                self.x[i] += self.v[i] * dt
 
     @ti.func
     def _coll_i(self, i, dt, a, q0, q1, t0, t1, r0, r1):
-        if self.w[i] > 0 and self.grab[i] == 0:
+        rp = 0
+        if ti.static(self.rel_on):
+            rp = self.rpin[i]
+        if self.w[i] > 0 and self.grab[i] == 0 and rp == 0:
             p = self.x[i] + self.push[i]
-            p += (self.x0[i] - p) * self.home[i]
+            p += (self.xh[i] - p) * self.home[i]
             if ti.static(self.csr):
                 p = self._collide_csr(i, p)
             else:
@@ -295,6 +338,9 @@ class XPBDSolver:
             self.v[i] = (self.x[i] - self.push[i] - self.xp[i]) / dt
         else:
             self.v[i] = ti.Vector([0.0, 0.0, 0.0])
+            if ti.static(self.rel_on):
+                if rp > 0:
+                    self.x[i] = self.rtg[i] + self.rd[i] * (self.rfac[0] * (1 - a) + self.rfac[1] * a)
 
     @ti.kernel
     def _set_tips(self, q00: ti.f32, q01: ti.f32, q02: ti.f32, q10: ti.f32, q11: ti.f32, q12: ti.f32,
@@ -343,8 +389,9 @@ class XPBDSolver:
             self.tip_prev.from_numpy(tp); self.tip.from_numpy(cur)
             self.tip_r.from_numpy(rr)
         h = dt / substeps
+        rel_end = self.rel_on and self._rel_age is not None and self._rel_tick(dt)
         if self._home_tau is not None and h != self._home_h:      # 1.3.60 F1 1.2: k_sub = 1 - exp(-h / tau_home)
-            self.home.from_numpy(home_k(self._home_tau, h)); self._home_h = h
+            self.home.from_numpy(home_k(self._home_tau, h) * self.home_mask); self._home_h = h
         g, damp = float(self.cfg["gravity"]), float(self.cfg["damping"]) ** (1.0 / substeps * 10)
         for s in range(substeps):
             a = (s + 1) / substeps
@@ -357,11 +404,69 @@ class XPBDSolver:
         # CUDA/Vulkan lanzan kernels asincronos: sin sync, sim_ms solo medía el lanzamiento y la calidad adaptativa
         # (_adapt) no veia el coste real en GPU. Las posiciones se leen justo despues (render), asi que no se pierde solape.
         # fisica-perf E (solape_gpu): sync=False; el tejido sincroniza al leer (fisica_perf.sync_fisica).
+        if rel_end:                        # el ultimo frame guiado ya se ejecuto: se sueltan con v = 0
+            self.soltar_clear()
         if sync:
             ti.sync()
 
     def positions(self):
         return self.x.to_numpy()
+
+    # ------------------------------------------- 1.3.61 (revision de Phys de F1): soporte local
+    def asentar_home(self, substeps, frames=60, dt=1 / 60):
+        """Asienta el tejido sin home (gravedad + elasticidad) y usa ese reposo como ancla de home (xh). Solo con soporte."""
+        if self._home_tau is None:
+            return
+        hk = self.home.to_numpy(); self.home.fill(0.0)
+        for _ in range(int(frames)):
+            self.step(dt, substeps)
+        self.xh.copy_from(self.x); self.xp.copy_from(self.x); self.v.fill(0)
+        self.home.from_numpy(hk); self._home_h = None   # se recalcula con el h real del primer paso (como sin asentar)
+
+    def home_desconectar(self, T, active):
+        """Tras _deactivate: home_k = 0 en los vertices sin tets activos o en componentes sin ningun vertice fijo."""
+        if self._home_tau is None:
+            return 0
+        n = self.n; Ta = np.asarray(T)[np.asarray(active, bool)]
+        live = np.zeros(n, bool); live[Ta.ravel()] = True
+        lab = np.arange(n)
+        if len(Ta):
+            for _ in range(n):                         # propagacion de etiquetas (minimo) por los tets activos
+                m = lab[Ta].min(1); new = lab.copy(); np.minimum.at(new, Ta.ravel(), np.repeat(m, 4))
+                new = new[new]
+                if np.array_equal(new, lab):
+                    break
+                lab = new
+        fijo = (self.w0.to_numpy() == 0) & live
+        ok = live & np.isin(lab, np.unique(lab[fijo]))
+        mask = ok.astype(np.float32)
+        if not np.array_equal(mask, self.home_mask):
+            self.home_mask = mask; self._home_h = None   # se recalcula home en el proximo paso
+            self.home.from_numpy(self.home.to_numpy() * mask)
+        return int((~ok & live).sum())
+
+    # ------------------------------------------- 1.3.60 F1b: retorno guiado tras soltar
+    def soltar_ramp(self, idx, target):
+        """Al SOLTAR el agarre (no tras un desgarro): las particulas idx vuelven a 'target' (su posicion ANTES de agarrar,
+        no x0: el reposo asentado difiere de x0 en ~0,4 mm) con e^(-t/tau)."""
+        if not self.rel_on or len(idx) == 0:
+            return
+        idx = np.asarray(idx, np.int64)
+        pin = self.rpin.to_numpy(); rd = self.rd.to_numpy(); rtg = self.rtg.to_numpy()
+        pin[idx] = 1; rtg[idx] = np.asarray(target, np.float32); rd[idx] = self.x.to_numpy()[idx] - rtg[idx]
+        self.rpin.from_numpy(pin); self.rd.from_numpy(rd.astype(np.float32)); self.rtg.from_numpy(rtg.astype(np.float32))
+        self.rfac[0] = 1.0; self.rfac[1] = 1.0; self._rel_age = 0.0
+
+    def soltar_clear(self):
+        """Al agarrar de nuevo (o reset): se cancela el retorno guiado."""
+        if self.rel_on and self._rel_age is not None:
+            self.rpin.fill(0); self.rfac[0] = 0.0; self.rfac[1] = 0.0; self._rel_age = None
+
+    def _rel_tick(self, dt):
+        """Factor al inicio y al final del frame; al bajar de fin_frac este es el ultimo frame guiado (se sueltan despues)."""
+        prev = float(np.exp(-self._rel_age / self.rel_tau)); self._rel_age += dt
+        now = float(np.exp(-self._rel_age / self.rel_tau)); self.rfac[0] = prev; self.rfac[1] = now
+        return now <= self.rel_fin
 
     # ------------------------------------------- 1.2 (normales_kernel): normales por vertice en la GPU
     # Misma definicion que render_gl.vertex_normals (v1.3.33): suma de los productos cruz (no normalizados) de las caras

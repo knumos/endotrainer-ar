@@ -132,6 +132,7 @@ La anatomía y las métricas son aproximadas. No se recogen datos de pacientes: 
 La carpeta [`web/`](web/) es un **simulador web anterior, congelado**. Ya no se actualiza a la par del motor 3D de escritorio.
 
 ### Novedades de la 1.3.61
+- **Retorno guiado tras soltar (revisión de Phys), apagado por defecto** (`sim3d_gpu.retorno: {on: false, tau_s: 0.12, fin_frac: 0.012}`): el tejido vuelve a su sitio en ~0,3 s sin rebote (undershoot 0,02 mm frente a 1,2 mm). El soporte local se ancla al reposo asentado y los cabos cortados ya no vuelven a su sitio; `zonas_rigidez` avisa e ignora `mat` desconocido o `mult` fuera de 0,1–50.
 - **Vasos vivos (Bloque D, fase F2 de Phys), apagado por defecto** (`sim3d_gpu.vaso_proc.on`): el conducto cístico y la arteria cística son curvas con **pretensión** (`vaso.prestretch` 1,2). La bipolar cerrada con energía los **sella** (se blanquean y aplanan), la tijera los **corta** y los cabos **se retraen**. Cortar entre dos sellos separados ≥ 6 mm es un corte limpio; cortar sin sellar **sangra** (se controla con energía, como siempre). Con el contexto encendido, las zonas de clip/corte de Anat (invisibles) clasifican cada sello y corte. Apagado = 1.3.60 idéntico.
 - **Colecistectomía (revisión de Anat, solo con el contexto encendido):** la grasa ya no se ve como un bloque (borde fino en rampa, sin paredes), cara inferior del hígado continua detrás del triángulo, epiplón menor con bordes irregulares y la óptica arranca 3 cm más adentro por el mismo eje (`virtual_scope.avance_m`; `+`/`-` siguen ajustando).
 
@@ -375,6 +376,8 @@ Anatomy and scores are approximate. The project does not collect patient data: p
 The [`web/`](web/) folder is a **frozen earlier web simulator**. It is no longer kept in step with the desktop 3D engine.
 
 ### What's new in 1.3.61
+**Guided return after release (Phys review), off by default** (`sim3d_gpu.retorno: {on: false, tau_s: 0.12, fin_frac: 0.012}`): released tissue returns in ~0.3 s without rebound (0.02 mm undershoot vs 1.2 mm). Local support is anchored to the settled rest and cut stumps no longer spring back; `zonas_rigidez` warns and ignores an unknown `mat` or `mult` outside 0.1–50.
+
 **Live vessels (Block D, phase F2), off by default** (`sim3d_gpu.vaso_proc.on`): the cystic duct and cystic artery are **prestretched** curves (`vaso.prestretch` 1.2); closed bipolar + energy **seals** them (whitened, flattened), scissors **cut** them and the stumps **retract**. A cut between two seals ≥ 6 mm apart is clean; an unsealed cut **bleeds** (controlled with energy as before). With the context on, Anat's invisible clip/cut zones classify every seal and cut. Off = identical to 1.3.60. **Cholecystectomy (Anat's review, context on only):** the fat no longer reads as a block (thin ramped edge, no walls), continuous inferior liver face behind the triangle, lesser omentum with irregular edges, and the scope starts 3 cm further in along the same entry axis (`virtual_scope.avance_m`).
 
 ### What's new in 1.3.60

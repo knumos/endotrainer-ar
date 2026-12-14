@@ -103,6 +103,7 @@ class Tissue3D:
     # ------------------------------------------------------------------ estado
     def reset(self):
         self.solver.reset()
+        self.solver.asentar_home(self.substeps)          # 1.3.61 (Phys): ancla de home = reposo asentado (solo soporte)
         self.active = np.ones(self.scene.n_tets, bool)
         self.topo = 0; self._surf = None; self._surf_verts = None; self._pos = None
         self.jaw = {}; self.grab = {}           # mano -> dict(idx, t0, center)
@@ -136,6 +137,7 @@ class Tissue3D:
         live = np.zeros(len(self.scene.X), bool); live[self.scene.T[self.active].ravel()] = True
         w = self.solver.w.to_numpy(); w[~live] = 0.0; self.solver.w.from_numpy(w)
         self.topo += 1; self._surf = None; self._surf_verts = None
+        self.solver.home_desconectar(self.scene.T, self.active)     # 1.3.61 (Phys): cabos sueltos sin home
         return len(tets)
 
     def _surface_verts(self):
@@ -614,11 +616,13 @@ class Tissue3D:
         if len(sel) == 0:
             return
         self.grasps += 1
+        if getattr(self.solver, "rel_on", False):
+            self.solver.soltar_clear()
         grab = self.solver.grab.to_numpy(); goff = self.solver.goff.to_numpy()
         center = x[sel].mean(0)
         grab[sel] = h + 1; goff[sel] = x[sel] - center
         self.solver.grab.from_numpy(grab); self.solver.goff.from_numpy(goff.astype(np.float32))
-        self.grab[hand] = {"idx": sel, "t0": now, "center": center, "anchor": p.copy(), "h": h}
+        self.grab[hand] = {"pre": dict(zip(sel.tolist(), x[sel].copy())), "idx": sel, "t0": now, "center": center, "anchor": p.copy(), "h": h}
         if getattr(self, "fx", None) is not None:
             self.fx.grasp_ok(center, now, hand)   # 1.3.51: anillo cian-azul de pinzado correcto
         name, dist = self.nearest_critical(center)
@@ -626,9 +630,11 @@ class Tissue3D:
             self._event("agarre_sobre_critica", now, estructura=name, dist_mm=round(dist * 1000, 1))
             self._banner(f"PINZA SOBRE ESTRUCTURA CRÍTICA: {name}", now)
 
-    def _release(self, hand):
+    def _release(self, hand, boost=True):
         g = self.grab.pop(hand)
         grab = self.solver.grab.to_numpy(); grab[g["idx"]] = 0; self.solver.grab.from_numpy(grab)
+        if boost and getattr(self.solver, "rel_on", False):      # 1.3.60 F1b: retorno viscoelastico (no tras desgarro)
+            self.solver.soltar_ramp(g["idx"], [g["pre"][int(i)] for i in g["idx"]])
 
     def _check_tear(self, now):
         sync_fisica(self)
@@ -682,13 +688,15 @@ class Tissue3D:
         if k >= len(idx):
             self._release(hand); return
         grab = self.solver.grab.to_numpy(); grab[far] = 0; self.solver.grab.from_numpy(grab)
+        if getattr(self.solver, "rel_on", False):
+            self.solver.soltar_ramp(far, [g["pre"][int(i)] for i in far])
         g["idx"] = np.setdiff1d(idx, far)
 
     def _tear_at(self, hand, g, m, st, near, cent, now):
         tc = self.cfg["tear"]
         k = int(np.argmax(np.where(near, st, 0)))
         rip = np.nonzero(self.active & (np.linalg.norm(cent - cent[k], axis=1) < tc["radius"]) & self.fat)[0]
-        self._deactivate(rip); self._release(hand)
+        self._deactivate(rip); self._release(hand, boost=False)
         self.tears += 1
         name, dist = self.nearest_critical(cent[k])
         crit = dist < tc["near_structure_m"]
