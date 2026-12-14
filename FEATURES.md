@@ -40,6 +40,15 @@
 - Colon: anastomosis termino-terminal de colon. Nudo de cirujano en todas las anastomosis.
 
 
+## 1.3.64 (sobre 1.3.63) — Bloque D F4, parche de Phys y encuadre de Anat
+
+Sin cambios de puntuación. `grapado.on` y `vessel_loop.on` van APAGADOS (con ellos apagados la física es la de la 1.3.63 bit a bit, hashes de F1); `contratraccion.on` viene encendido pero es SOLO métrica (no toca física ni dibujo; su efecto ×1,3/×0,7 es `contratraccion.efecto`, apagado).
+
+**F4 (Phys):** con el rol engrapadora sobre el instrumento real (no se dibuja ningún instrumento), la banda del cartucho comprime el tejido con `solver.push` hacia el plano medio, g(t) = g_c + (g0 − g_c)·e^(−t/τ), τ = compresion_s/3, g_c 1,5 mm, y el tejido palidece ∝ 1 − g/g0. Espera de 10 s si cruza un vaso y 15 s si es parénquima (VATS/uniportal); disparar antes rezuma ∝ (1 − progreso). Al disparar queda una brecha de 2–3 mm y la línea de grapas (2×3 filas escalonadas, 1,2 mm entre filas, paso 1,5 mm) anclada al tejido. Vessel loop de silicona (CurveXPBD de 40 nodos y 15 cm, auto-colisión, fricción 0,4) que se cierra al pasar ≤ 3 mm bajo un vaso vivo y lo eleva sin atravesarlo (T = k(stretch − 1)). Columnas `grapado_espera_s` y `contratraccion_pct` rellenas. **Parche de Phys:** reinicio del sello bipolar tras 0,3 s sin contacto, gotas independientes de los fps, clip que controla el cabo con control estricto, `tipo_proc` solo con sangrado_proc, sin doble conteo de `sangrado_ml`, `sangrado.chorro_pulso` (apagado) y `Tissue3D.calentar()` al crear el tejido.
+
+**Anat (solo con el contexto encendido):** el duodeno D2 baja y va a caudal, fuera del cono central de la óptica; la óptica (mismo trocar umbilical y avance 0,10) apunta al triángulo, con el infundíbulo y el cuerpo vesicular en el tercio superior; serosa rosa-gris con vasos finos y colon con tenias y apéndices epiploicos.
+
+
 ## 1.3.63 (sobre 1.3.62) — revisión de Phys y de Anat
 
 Sin cambios de puntuación. Lo nuevo va APAGADO (`grasp.lift_pausa_aviso`, `clip.on`); amort, retorno, soporte y slip siguen apagados. Con todo apagado la física es la de la 1.3.62 bit a bit (hashes de F1) y el contexto apagado no cambia.

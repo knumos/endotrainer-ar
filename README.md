@@ -131,6 +131,9 @@ La anatomía y las métricas son aproximadas. No se recogen datos de pacientes: 
 
 La carpeta [`web/`](web/) es un **simulador web anterior, congelado**. Ya no se actualiza a la par del motor 3D de escritorio.
 
+### Novedades de la 1.3.64
+- **Engrapado sobre el tejido, vessel loop y métrica de contratracción (Bloque D, fase F4), apagado por defecto** (`sim3d_gpu.grapado.on`, `sim3d_gpu.vessel_loop.on`): la engrapadora comprime y blanquea el tejido, pide 10 s de espera en vasos y 15 s en parénquima (si disparas antes, rezuma) y deja la línea de grapas con su brecha. El vessel loop eleva un vaso vivo. La contratracción (`contratraccion_pct` en el CSV) se mide siempre, sin cambiar la física. Con el contexto encendido el duodeno ya no tapa la vista y la vesícula entra en el encuadre inicial.
+
 ### Novedades de la 1.3.63
 - **Revisión de Phys y de Anat, sin cambios de puntuación.** Con el contexto encendido la óptica arranca más cerca (el campo llena ~91 % de la imagen), la grasa del triángulo baja en rampa suave y su borde ya no sale en escalones. Los eventos de los vasos vivos son más correctos: el conducto cortado sin clipar da **fuga biliar** (no sangrado arterial) y los sellos se clasifican por su extensión. Hay un rol **clip** opcional (`sim3d_gpu.clip.on`, apagado) con clip gris en V. Varias mejoras de rendimiento (reset más rápido, vaso sin reconstruir la malla cada frame).
 
@@ -380,6 +383,9 @@ This is a **training prototype**. It is **not a medical device**, it is not inte
 Anatomy and scores are approximate. The project does not collect patient data: point the camera only at the practice box; sessions are stored locally (metrics and, if enabled, video of the box).
 
 The [`web/`](web/) folder is a **frozen earlier web simulator**. It is no longer kept in step with the desktop 3D engine.
+
+### What's new in 1.3.64
+**Stapling on tissue, vessel loop and a counter-traction metric (Block D, phase F4), off by default** (`sim3d_gpu.grapado.on`, `sim3d_gpu.vessel_loop.on`): the stapler compresses and blanches the tissue, asks for a 10 s wait on vessels and 15 s on parenchyma (firing early oozes) and leaves the staple line with its gap. The vessel loop lifts a live vessel. Counter-traction (`contratraccion_pct` in the CSV) is always measured without changing the physics. With the context on, the duodenum no longer blocks the view and the gallbladder is in the initial frame.
 
 ### What's new in 1.3.63
 **Phys and Anat review fixes, no scoring changes.** With the context on, the scope starts closer (the field fills ~91 % of the image), the triangle fat ramps down smoothly and its thin edge no longer shows steps. Live-vessel events are more correct: cutting the duct without a clip reports a **bile leak** (not arterial bleeding) and seals are classified by their extent. There is an optional **clip** role (`sim3d_gpu.clip.on`, off) with a grey V clip. Several performance fixes (faster reset, the vessel mesh is no longer rebuilt every frame).

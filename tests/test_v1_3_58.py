@@ -290,10 +290,10 @@ class AppCierreContinuo(unittest.TestCase):
 class Config(unittest.TestCase):
     def test_claves_nuevas_en_el_json_y_version(self):
         import endotrainer
-        self.assertEqual(endotrainer.__version__, "1.3.63")
+        self.assertEqual(endotrainer.__version__, "1.3.64")
         with open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8") as f:
             data = json.load(f)
-        self.assertEqual(data["version"], "1.3.63")
+        self.assertEqual(data["version"], "1.3.64")
         dr = data["sim3d_gpu"]["entrenamiento"]["drills"]
         self.assertTrue(dr["drill_transferencia"]["comun"]["bola"])
         self.assertEqual(dr["drill_clipaje"]["comun"]["mano_clip"], "derecha")
