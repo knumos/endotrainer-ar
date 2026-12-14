@@ -494,8 +494,8 @@ class VersionYActualizar(unittest.TestCase):
 
     def test_version_y_docs(self):
         import endotrainer
-        self.assertEqual(endotrainer.__version__, "1.3.58")
-        self.assertEqual(json.load(open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8"))["version"], "1.3.58")
+        self.assertEqual(endotrainer.__version__, "1.3.59")
+        self.assertEqual(json.load(open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8"))["version"], "1.3.59")
         for rel in ("README.md", "FEATURES.md", os.path.join("docs", "GUIA_PRIMER_USO.md")):
             self.assertIn("1.3.49", self._read(rel), rel)
         e = self._read("config.yaml.example")
@@ -505,9 +505,16 @@ class VersionYActualizar(unittest.TestCase):
     def test_actualizar_bat(self):
         raw = open(os.path.join(ROOT, "actualizar.bat"), "rb").read(); raw.decode("ascii")
         self.assertIn(b"\r\n", raw)
+        self.assertEqual(raw.count(b"\n"), raw.count(b"\r\n"))
         lines = [l.strip() for l in raw.decode().splitlines()]
         self.assertEqual(lines[0], "@echo off")
-        i_cd, i_pull, i_run = lines.index('cd /d "%~dp0"'), lines.index("git pull --ff-only"), lines.index("call run3d_windows.bat %*")
+        # 1.3.58: git de GitHub Desktop si no hay git en el PATH, copia de si mismo en %TEMP% (git puede reemplazar el .bat
+        # al actualizar) y expansion retardada (!GIT!, !ARGS!) dentro de un unico bloque ( )
+        self.assertIn("setlocal EnableExtensions EnableDelayedExpansion", lines)
+        src = raw.decode()
+        self.assertIn("GitHubDesktop", src); self.assertIn("%TEMP%\\endotrainer_actualizar.bat", src)
+        i_cd = next(i for i, l in enumerate(lines) if l.startswith("if defined ENDO_ACT_DIR (cd /d"))
+        i_pull = lines.index('"!GIT!" pull --ff-only'); i_run = lines.index("call run3d_windows.bat !ARGS!")
         self.assertLess(i_cd, i_pull); self.assertLess(i_pull, i_run)
         self.assertIn("pause", lines[i_pull:i_run]); self.assertIn("if errorlevel 1 (", lines[i_pull:i_run])
         self.assertIn("actualizar.bat", self._read("README.md"))

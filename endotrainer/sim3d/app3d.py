@@ -1676,6 +1676,8 @@ class Sim3D:
             if fx is not None and self.__dict__.get("_pose_rt") is not None:
                 fx.draw(img, self.drill_project, t_, rgba=rgba)
             ins = self.__dict__.get("instr")
+            if ins is not None and ins.frozen and self.__dict__.get("_pose_rt") is not None:
+                ins.draw_freeze_markers(img, self.drill_project, rgba=rgba)   # 1.3.59: marca en el tejido sujeto (no es una pinza)
             if ins is not None:
                 ins.draw_bar(img, rgba=rgba)
         except Exception as e:  # noqa  (la capa nunca debe tumbar la sesion)
@@ -1687,7 +1689,8 @@ class Sim3D:
         if ins is None:
             return {}
         return {"roles": dict(ins.roles), "modo_energia": dict(ins.modo), "cambios": int(ins.cambios),
-                "freeze_activo": sorted(ins.frozen), "ui_oculta": bool(ins.hide_ui)}
+                "freeze_activo": sorted(ins.frozen), "ui_oculta": bool(ins.hide_ui),
+                "freeze_soltados_por_reagarre": int(getattr(ins, "reagarres", 0))}
 
     def drill_project(self, P):
         """1.3.46: puntos del mundo (N,3) -> (pixeles de PANTALLA (N,2), pixeles por metro (N,)) con la misma camara
@@ -2050,10 +2053,19 @@ class Sim3D:
                                 or getattr(self, "jaw_cal_msg", None))
         self.hud.compact_keep = tuple(x for x in (self.c.get("aviso_hud"),) if x)
         ins = self.__dict__.get("instr")
+        fz_txt = ins.freeze_hud() if (ins is not None and hasattr(ins, "freeze_hud")) else None
         if ins is not None and ins.hide_ui and not self.debug and getattr(self, "jaw_cal", None) is None:
             # 1.3.51 Hide UI (tecla H / boton): solo el cronometro; banner y alertas de seguridad se mantienen
-            self.hud.compact = True; self.hud.compact_head = f"{tiempo} · UI oculta (H)"
-            return [f"Tiempo {tiempo} · UI oculta (H = mostrar)"], T.banner, worst, None
+            # 1.3.59: los mensajes de ACIERTO del drill (verdes) tambien se ocultan; los errores y avisos de seguridad no
+            bn = T.banner
+            if getattr(T, "es_drill", False) and bn and not getattr(T.drill, "msg_err", False):
+                bn = None
+            fz_c = "" if not ins.frozen else " · FREEZE " + "+".join("IZQ" if h == "izquierda" else "DER" for h in ("izquierda", "derecha") if h in ins.frozen)
+            self.hud.compact = True; self.hud.compact_head = f"{tiempo} · UI oculta (H){fz_c}"
+            return [f"Tiempo {tiempo} · UI oculta (H = mostrar){fz_c}"], bn, worst, None
+        if fz_txt:
+            lines.insert(1, fz_txt)                # 1.3.59: que mano esta congelada (Freeze)
+            self.hud.compact_keep = tuple(self.hud.compact_keep) + (fz_txt,)   # se rehace en cada frame
         return lines, T.banner, worst, hint
 
     GL_PANEL_REFRESH_S = 1.0     # 1.3.45: el texto del panel g (medias de 120 frames) se recalcula 1 vez por segundo
@@ -2676,6 +2688,10 @@ def _demo_drill(sim, run_multi):
     elif d.id in ("drill_needle_targeting", "drill_ring_tower"):   # 1.3.53: dianas 3D y torres de anillos
         from .drills_v1353 import demo as demo_1353
         demo_1353(d, run_multi)
+        return
+    elif d.id in ("drill_recorrer_intestino", "drill_cateter"):  # 1.3.59: intestino mano sobre mano y cateter
+        from .drills_v1359 import demo as demo_1359
+        demo_1359(d, run_multi)
         return
     elif d.id == "drill_esponja":              # 1.3.51: IZQ sujeta la esponja (contratraccion) y DER pasa la aguja
         sp = d.sp; hold = P(sp.to_world(np.array([-0.45 * sp.w, 0.35 * sp.h])))

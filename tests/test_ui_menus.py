@@ -23,12 +23,12 @@ class MenuLayout(unittest.TestCase):
             for size in ((1280, 720), (1366, 768), (1920, 1080)):
                 st, groups = self._state(d)
                 flat = [c for _, _, r in groups for c in r]
-                self.assertEqual(len(flat), 30)
+                self.assertEqual(len(flat), 32)   # 1.3.59: + drills 7 y 8
                 img, hits = menu.render_menu(st, groups, size=size)
                 w, h = size
                 cards = [b for b in menu.LAYOUT["boxes"] if b[4] == "card"]
-                self.assertEqual(len(cards), 30, size)
-                self.assertEqual(sorted(x[5] for x in hits if x[4] == "card"), list(range(30)))
+                self.assertEqual(len(cards), 32, size)
+                self.assertEqual(sorted(x[5] for x in hits if x[4] == "card"), list(range(32)))
                 boxes = menu.LAYOUT["boxes"]
                 for b in boxes:
                     self.assertTrue(0 <= b[0] < b[2] <= w and 0 <= b[1] < b[3] <= h, (size, b))

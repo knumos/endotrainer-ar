@@ -4,7 +4,7 @@ Prototipo de realidad aumentada para entrenar cirugía laparoscópica y de míni
 
 An augmented-reality prototype for practicing laparoscopic and minimally invasive surgery in a box trainer, using real instruments and a USB camera.
 
-**Versión actual / Current version: 1.3.58.** Repositorio: [knumos/endotrainer-ar](https://github.com/knumos/endotrainer-ar).
+**Versión actual / Current version: 1.3.59.** Repositorio: [knumos/endotrainer-ar](https://github.com/knumos/endotrainer-ar).
 
 ---
 
@@ -112,7 +112,7 @@ La guía completa está en [docs/GUIA_PRIMER_USO.md](docs/GUIA_PRIMER_USO.md).
 #   .venv3d/bin/python main3d.py --proc pelvis
 ```
 
-Los drills de calentamiento se lanzan con `python main3d.py --proc drill_agarre` (también `drill_posicion`, `drill_transferencia`, `drill_clipaje`, `drill_corte`, `drill_energia`, `drill_esponja`, `drill_nudo_virtual`, `drill_sutura_continua`, `drill_needle_targeting`, `drill_ring_tower`), o en Windows con `run3d_windows.bat drill_agarre`.
+Los drills de calentamiento se lanzan con `python main3d.py --proc drill_agarre` (también `drill_posicion`, `drill_transferencia`, `drill_clipaje`, `drill_corte`, `drill_energia`, `drill_esponja`, `drill_nudo_virtual`, `drill_sutura_continua`, `drill_needle_targeting`, `drill_ring_tower`, `drill_recorrer_intestino`, `drill_cateter`), o en Windows con `run3d_windows.bat drill_agarre`.
 
 **Versión 2D (respaldo, sin el motor GPU):**
 
@@ -130,6 +130,14 @@ Esto es un **prototipo de entrenamiento**. **No es un dispositivo médico**, no 
 La anatomía y las métricas son aproximadas. No se recogen datos de pacientes: la cámara debe apuntar solo a la caja de práctica; las sesiones se guardan en local (métricas y, si se activa, video de la caja).
 
 La carpeta [`web/`](web/) es un **simulador web anterior, congelado**. Ya no se actualiza a la par del motor 3D de escritorio.
+
+### Novedades de la 1.3.59
+**Fase 1 de las ideas de los videos de referencia (LapSim / LAP Mentor):**
+- **Freeze de la pinza asistente** (`f` = mano asistente, `F` = la otra, o el botón de la barra): congela el agarre y la tracción de esa mano. Se suelta con otra pulsación **o volviendo a agarrar con esa pinza real** (abrir y cerrar cerca del punto sujeto, `instrumentos.freeze_reagarre_mm`, 25 mm). El HUD dice qué mano está congelada y en el tejido solo aparece una **marca pequeña** (anillo con «F»); nunca una pinza virtual.
+- **Ocultar interfaz** (`H`): ahora también oculta los mensajes de acierto de los drills; los errores, avisos de seguridad y el borde de alerta siguen. Con la interfaz oculta, la barra muestra «FREEZE IZQ/DER» si hay una mano congelada.
+- **Drill 7 · Recorrer intestino** (`drill_recorrer_intestino`, tipo LapSim *Handling Intestines*): intestino blando sobre su mesenterio amarillo, con banda amarilla de **INICIO** y verde de **META**. Se recorre **mano sobre mano** hasta la longitud pedida (25 cm estudiante, 40 cm residente/cirujano; `largo_objetivo_cm`). Errores: saltos largos (`paso_max_mm`), soltar con las dos pinzas (cirujano) y repetir mano (residente/cirujano); hay que empezar en la banda de inicio. Las asas sueltas caen con gravedad amortiguada y estirar el mesenterio avisa. El informe da la distancia real recorrida.
+- **Drill 8 · Inserción de catéter** (`drill_cateter`): 1) incisión con **tijeretazo real** (abrir y cerrar) en la zona marcada del conducto, 2) tomar el catéter y meterlo por la incisión siguiendo el conducto hasta `insercion_mm`, 3) fijarlo pasando el **lazo** sobre el tramo con catéter. Errores: incisión fuera de zona, lazo sin catéter o fuera del tramo.
+- Detección (opcional, **apagado** por defecto hasta validarlo con grabaciones): `tracking.jaw_eje_suave` (eje de la punta continuo entre PCA y vástago) y `tracking.jaw_ref_persist_s` (conserva la referencia de la funda unos segundos tras perder la pinza).
 
 ### Novedades de la 1.3.58
 **Objetos blandos en los drills** (pedido tras probar la 1.3.57):
@@ -223,7 +231,7 @@ La carpeta [`web/`](web/) es un **simulador web anterior, congelado**. Ya no se 
 
 ### Versionado
 
-La versión actual del código es **1.3.58** (`endotrainer.__version__`). El historial local tiene cientos de commits acumulados (el detalle de cada entrega está en el historial de git). La idea de este repositorio es mantener esa evolución ordenada, con etiquetas de versión al publicar.
+La versión actual del código es **1.3.59** (`endotrainer.__version__`). El historial local tiene cientos de commits acumulados (el detalle de cada entrega está en el historial de git). La idea de este repositorio es mantener esa evolución ordenada, con etiquetas de versión al publicar.
 
 ### Autor
 
@@ -339,7 +347,7 @@ The full walkthrough is in [docs/GUIA_PRIMER_USO.md](docs/GUIA_PRIMER_USO.md).
 #   .venv3d/bin/python main3d.py --proc pelvis
 ```
 
-Warm-up drills are started with `python main3d.py --proc drill_agarre` (also `drill_posicion`, `drill_transferencia`, `drill_clipaje`, `drill_corte`, `drill_energia`, `drill_esponja`, `drill_nudo_virtual`, `drill_sutura_continua`, `drill_needle_targeting`, `drill_ring_tower`), or on Windows with `run3d_windows.bat drill_agarre`.
+Warm-up drills are started with `python main3d.py --proc drill_agarre` (also `drill_posicion`, `drill_transferencia`, `drill_clipaje`, `drill_corte`, `drill_energia`, `drill_esponja`, `drill_nudo_virtual`, `drill_sutura_continua`, `drill_needle_targeting`, `drill_ring_tower`, `drill_recorrer_intestino`, `drill_cateter`), or on Windows with `run3d_windows.bat drill_agarre`.
 
 **2D fallback (no GPU engine):**
 
@@ -357,6 +365,9 @@ This is a **training prototype**. It is **not a medical device**, it is not inte
 Anatomy and scores are approximate. The project does not collect patient data: point the camera only at the practice box; sessions are stored locally (metrics and, if enabled, video of the box).
 
 The [`web/`](web/) folder is a **frozen earlier web simulator**. It is no longer kept in step with the desktop 3D engine.
+
+### What's new in 1.3.59
+**Phase 1 of the reference-video ideas (LapSim / LAP Mentor):** assistant **Freeze** (`f` / `F`) now also releases by **re-grasping with the real forceps** near the held point (`instrumentos.freeze_reagarre_mm`), shows which hand is frozen in the HUD and a small marker on the tissue (never a virtual instrument); **Hide UI** (`H`) also hides drill success messages (errors and safety alerts stay). New drills **7 · Bowel running** (`drill_recorrer_intestino`, LapSim *Handling Intestines*: hand over hand from the yellow START band to the green TARGET, configurable length, real distance in the report) and **8 · Catheter insertion** (`drill_cateter`: real scissor snip, insert the catheter, fix it with a loop). Optional detection flags, **off** by default: `tracking.jaw_eje_suave`, `tracking.jaw_ref_persist_s`.
 
 ### What's new in 1.3.58
 **Soft objects in the drills:** transfer/grasp tokens are soft balls (squash with jaw closure, follow the tip, rebound; same pass/drop logic), the clipping vessel is a soft rod (left grasps/retracts, closed tips push, the clip closes progressively with the right jaw and lands only where the jaws are), and the cutting circle sits on a pinned gauze (left grasps and tensions it; the scissors only cut on a real open→close snip, closed dragging does not cut). New keys under `entrenamiento.drills.<id>.comun` (see `config.yaml.example`).
@@ -443,7 +454,7 @@ The [`web/`](web/) folder is a **frozen earlier web simulator**. It is no longer
 
 ### Versioning
 
-The current code version is **1.3.58** (`endotrainer.__version__`). Local history contains hundreds of commits; the detail of each release lives in git history. This repository is meant to keep that evolution organized, with version tags when it is published.
+The current code version is **1.3.59** (`endotrainer.__version__`). Local history contains hundreds of commits; the detail of each release lives in git history. This repository is meant to keep that evolution organized, with version tags when it is published.
 
 ### Author
 

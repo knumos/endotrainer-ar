@@ -187,8 +187,8 @@ class OtrosProcedimientos(unittest.TestCase):
 class VersionYDocs(unittest.TestCase):
     def test_version_y_docs(self):
         import endotrainer
-        self.assertEqual(endotrainer.__version__, "1.3.58")
-        self.assertEqual(json.load(open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8"))["version"], "1.3.58")
+        self.assertEqual(endotrainer.__version__, "1.3.59")
+        self.assertEqual(json.load(open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8"))["version"], "1.3.59")
         for rel in ("README.md", "FEATURES.md"):
             txt = open(os.path.join(ROOT, rel), encoding="utf-8").read()
             self.assertIn("1.3.54", txt, rel); self.assertIn("shader_realista", txt, rel)

@@ -501,12 +501,12 @@ class IntegracionTest(unittest.TestCase):
     def test_registro_menu_y_teclas(self):
         from endotrainer.sim3d import menu, niveles
         ids = ent.drill_ids()
-        self.assertEqual(ids[-2:], ["drill_needle_targeting", "drill_ring_tower"])
+        self.assertEqual(ids[-4:-2], ["drill_needle_targeting", "drill_ring_tower"])   # 1.3.59: + intestino y cateter
         self.assertEqual(ent.meta("drill_needle_targeting")["key"], "D"); self.assertEqual(ent.meta("drill_ring_tower")["key"], "O")
         usadas = set(niveles._g()["niveles"]["menu"].values()) | {"P", "0", "Q"}
         self.assertFalse({"D", "O"} & usadas)
         keys = [ent.meta(d)["key"] for d in ids]; self.assertEqual(len(keys), len(set(keys)))
-        g = menu.drill_group([], "OG"); self.assertEqual([c["key"] for c in g[2]][-2:], ["D", "O"])
+        g = menu.drill_group([], "OG"); self.assertEqual([c["key"] for c in g[2]][-4:-2], ["D", "O"])
         with tempfile.TemporaryDirectory() as d:
             st, groups = menu.run({"sessions_dir": d}, alumno="OG", display=False)
             img, hits = menu.render_menu(st, groups, size=(1280, 720))
@@ -573,8 +573,8 @@ class VersionYDocs(unittest.TestCase):
 
     def test_version_y_docs(self):
         import endotrainer
-        self.assertEqual(endotrainer.__version__, "1.3.58")
-        self.assertEqual(json.load(open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8"))["version"], "1.3.58")
+        self.assertEqual(endotrainer.__version__, "1.3.59")
+        self.assertEqual(json.load(open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8"))["version"], "1.3.59")
         for rel in ("README.md", "FEATURES.md"):
             txt = self._read(rel)
             self.assertIn("1.3.53", txt, rel)

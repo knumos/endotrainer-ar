@@ -512,7 +512,7 @@ class IntegracionTest(unittest.TestCase):
         keys = [c["key"] for c in g[2]]
         self.assertEqual(keys[:9], list("RSTUVWXYZ"))                # 1.3.53: + D y O al final (misma fila)
         src = open(os.path.join(ROOT, "endotrainer", "sim3d", "menu.py"), encoding="utf-8").read()
-        self.assertIn("R–Z, D, O = calentamiento", src); self.assertIn("<= 11", src)
+        self.assertIn("R–Z, D, O, 7, 8 = calentamiento", src)   # 1.3.59: + 7, 8; self.assertIn("<= 11", src)
 
     def test_constantes_protegidas(self):
         from endotrainer.sim3d import app3d as A
@@ -528,8 +528,8 @@ class VersionYDocs(unittest.TestCase):
 
     def test_version_y_docs(self):
         import endotrainer
-        self.assertEqual(endotrainer.__version__, "1.3.58")
-        self.assertEqual(json.load(open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8"))["version"], "1.3.58")
+        self.assertEqual(endotrainer.__version__, "1.3.59")
+        self.assertEqual(json.load(open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8"))["version"], "1.3.59")
         for rel in ("README.md", "FEATURES.md"):
             self.assertIn("1.3.52", self._read(rel), rel)
         src = self._read("main3d.py"); bat = open(os.path.join(ROOT, "run3d_windows.bat"), "rb").read().decode("ascii")

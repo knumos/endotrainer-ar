@@ -570,3 +570,16 @@ Prioridad | Acción                                   | Impacto principal
           | y detector ligero `YOLO-pose` (ONNX)     | y opción de operar con las
           | de 4 keypoints (o prisma en vástago)     | pinzas metálicas desnudas.
 ================================================================================
+
+================================================================================
+ESTADO 1.3.59 (13-dic-2026)
+================================================================================
+- 1.4b eje continuo PCA <-> vastago: implementado como tracking.jaw_eje_suave (APAGADO por defecto, falta banco).
+- 1.3a retener jaw_ref tras perder la pinza: implementado como tracking.jaw_ref_persist_s (0 = apagado; no toca
+  hold_frames ni la retencion de la punta).
+- Ya hechos antes: 2.1 (1.3.57), filtro OneEuro configurable (tracking.one_euro), bloqueo AE/AWB en --setup (1.3.57),
+  capuchon distal en las fundas (1.3.57).
+- Sin cambios en esta fase: 1.1/6.1 blur + ROI relajada y 6.2 corte en V (pospuestos), espacio Lab, YOLO-pose, todo lo
+  basado en cinta/termorretractil; 1.2a/1.2b (jaw_robust / scale_norm) siguen apagados (empeoran en el banco);
+  1.4a (orden de pasos) y 3.1b/3.2 (trocar 3D) necesitan banco con grabaciones nuevas; 3.1a (dist en pixel_ray) no se
+  aplica porque el render no usa la distorsion y desalinearia la AR.

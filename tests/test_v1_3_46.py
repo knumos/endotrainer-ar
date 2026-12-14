@@ -44,9 +44,10 @@ class Configuracion(unittest.TestCase):
         # 1.3.53: + drill_needle_targeting (D) y drill_ring_tower (O): letras libres del menu
         self.assertEqual(ids, ["drill_posicion", "drill_agarre", "drill_transferencia", "drill_clipaje", "drill_corte",
                                "drill_energia", "drill_esponja", "drill_nudo_virtual", "drill_sutura_continua",
-                               "drill_needle_targeting", "drill_ring_tower"])
+                               "drill_needle_targeting", "drill_ring_tower",
+                               "drill_recorrer_intestino", "drill_cateter"])   # 1.3.59: teclas 7 y 8 (libres)
         keys = [ent.meta(d)["key"] for d in ids]
-        self.assertEqual(keys, ["R", "S", "T", "U", "V", "W", "X", "Y", "Z", "D", "O"])
+        self.assertEqual(keys, ["R", "S", "T", "U", "V", "W", "X", "Y", "Z", "D", "O", "7", "8"])
         usadas = set(niveles._g()["niveles"]["menu"].values()) | {"P", "0", "Q"}
         self.assertFalse(set(keys) & usadas)
         for d in ids:
@@ -315,9 +316,9 @@ class Menu(unittest.TestCase):
             self._hist(d)
             st, groups = menu.run({"sessions_dir": d}, alumno="OG", display=False)
             self.assertEqual(groups[0][0], menu.DRILL_GROUP)
-            self.assertEqual([c["key"] for c in groups[0][2]], ["R", "S", "T", "U", "V", "W", "X", "Y", "Z", "D", "O"])   # 1.3.53: + D, O
+            self.assertEqual([c["key"] for c in groups[0][2]], ["R", "S", "T", "U", "V", "W", "X", "Y", "Z", "D", "O", "7", "8"])   # 1.3.53: + D, O; 1.3.59: + 7, 8
             flat = [c for _, _, r in groups for c in r]
-            self.assertEqual(len(flat), 30)
+            self.assertEqual(len(flat), 32)   # 1.3.59: + intestino y cateter
             byid = {c["id"]: c for c in groups[0][2]}
             self.assertEqual(byid["drill_posicion"]["stars"], 3); self.assertEqual(byid["drill_posicion"]["tier"], "residente")
             self.assertTrue(byid["drill_agarre"]["unlocked"]); self.assertFalse(byid["drill_transferencia"]["unlocked"])
@@ -328,7 +329,7 @@ class Menu(unittest.TestCase):
             self.assertEqual(res["procedure"], "colecistectomia")
             img, hits = menu.render_menu(st, groups, size=(1280, 720))
             cards_ = [h for h in hits if h[4] == "card"]
-            self.assertEqual(len(cards_), 30)
+            self.assertEqual(len(cards_), 32)
             self.assertTrue(all(h[3] <= 720 for h in cards_))
 
     def test_pestanas_mi_progreso(self):

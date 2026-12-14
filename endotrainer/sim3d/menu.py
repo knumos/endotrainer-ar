@@ -418,7 +418,7 @@ def render_menu(state, groups, size=(1280, 720)):
         name = f"Alumno: {(state.get('name_buf') or '')}_"
     _put(img, name, 24, 38, 16, (0, 220, 255) if state.get("editing") else (200, 200, 200), fonts)
     has_drills = any(n == DRILL_GROUP for n, _, _ in groups)
-    _put(img, "Tecla = atajo" + ("  ·  R–Z, D, O = calentamiento" if has_drills else "")
+    _put(img, "Tecla = atajo" + ("  ·  R–Z, D, O, 7, 8 = calentamiento" if has_drills else "")
          + "  ·  Enter = iniciar destacado  ·  P = mi progreso  ·  0 = nombre  ·  Esc = salir",
          24, 58, 14, (160, 160, 160), fonts)
     hits.append((20, 34, 700, 58, "name", None))

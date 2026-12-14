@@ -33,7 +33,10 @@ PESOS_DEFECTO = {"drill_energia": {"colisiones_pinzas": 2.0, "tension_excesiva_s
                  "drill_sutura_continua": {"colisiones_pinzas": 2.0, "tension_excesiva_s": 1.0, "fuera_campo_s": 0.5, "economia_cm": 0.0},
                  # 1.3.53 (Bloque C): dianas 3D (aguja curva) y torres de anillos (tension excesiva = varilla en ROJO)
                  "drill_needle_targeting": {"colisiones_pinzas": 2.0, "tension_excesiva_s": 1.0, "fuera_campo_s": 0.5, "economia_cm": 0.0},
-                 "drill_ring_tower": {"colisiones_pinzas": 2.0, "tension_excesiva_s": 1.5, "fuera_campo_s": 0.5, "economia_cm": 0.0}}
+                 "drill_ring_tower": {"colisiones_pinzas": 2.0, "tension_excesiva_s": 1.5, "fuera_campo_s": 0.5, "economia_cm": 0.0},
+                 # 1.3.59: recorrer intestino (tension = mesenterio al limite) e insercion de cateter (tension = conducto estirado)
+                 "drill_recorrer_intestino": {"colisiones_pinzas": 2.0, "tension_excesiva_s": 1.0, "fuera_campo_s": 0.5, "economia_cm": 0.0},
+                 "drill_cateter": {"colisiones_pinzas": 2.0, "tension_excesiva_s": 1.0, "fuera_campo_s": 0.5, "economia_cm": 0.0}}
 
 
 def pesos_de(ejercicio, cfg=None):

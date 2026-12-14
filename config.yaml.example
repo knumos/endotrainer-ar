@@ -94,6 +94,8 @@ tracking:
   # jaw_tip_curva: false            # 1.3.57: punta CURVA (Maryland/tijera): eje del tramo distal del blob; true si el "+" queda al costado de la punta
   # jaw_tip_curva_frac: 0.35        # fraccion distal del blob para ese eje
   # jaw_ref_semilla: false          # 1.3.57: arranca jaw_ref con el area de UNA funda guardada por la calibracion guiada
+  # jaw_eje_suave: false            # 1.3.59 (experimental): eje de la punta = mezcla continua PCA <-> vastago (sin saltos)
+  # jaw_ref_persist_s: 0.0          # 1.3.59 (experimental): s que se conserva jaw_ref tras perder la pinza (0 = como antes)
   # jaw_border_continuity: true     # 1.3.49: un blob que toca el borde se conserva si es la cinta seguida (<= jaw_border_continuity_frac de su posicion previa)
   # jaw_border_continuity_frac: 0.10  # 1.3.50: radio de esa continuidad (fraccion de la altura, ~70 px en 720p); antes jaw_max_jump_frac (0,25)
   jaw_hold_s: 0.4         # si falta una cinta (y no es cierre) se mantiene estado y apertura hasta 0,4 s; luego como 1.3.23
@@ -160,6 +162,7 @@ render:                 # 1.3.48
 # i (izquierda) / I (derecha), e = energia Min/Max, f = Freeze de la mano asistente, F = Freeze de la otra, H = ocultar la interfaz.
 instrumentos:
   mano_asistente: izquierda # la que congela la tecla f
+  # freeze_reagarre_mm: 25  # 1.3.59: el Freeze tambien se suelta al ABRIR y CERRAR la pinza real a <= 25 mm del punto sujeto (0 = en cualquier sitio)
   barra: true               # false = sin barra en pantalla (las teclas siguen)
   # roles: {izquierda: grasper, derecha: maryland}   # grasper | maryland | tijera | bipolar | monopolar | engrapadora | succion
 # 1.3.51: metricas uniformes (economia de movimiento, choques entre pinzas, tension excesiva, salidas de campo). Pesos de la
@@ -288,3 +291,10 @@ entrenamiento:
   #   drill_corte:
   #     comun: {modo_mordaza: tijera, mano_tijera: derecha, largo_corte_mm: 5, tela: true, tela_paso_mm: 3.5, tela_opacidad: 0.45,
   #             tela_altura_max_mm: 15, tela_estiramiento_max: 1.3, exige_traccion: false}
+  # 1.3.59: drills nuevos (teclas 7 y 8). Los niveles estan en el JSON; con comun: se fijan para todos:
+  #   drill_recorrer_intestino:
+  #     comun: {largo_objetivo_cm: 40, paso_max_mm: 50, alternar_obligatorio: false, suelta_es_error: false,
+  #             gracia_suelta_s: 0.6, banda_mm: 10, radio_intestino_mm: 3.5, mesenterio_mm: 25, intestino_opacidad: 0.8}
+  #   drill_cateter:
+  #     comun: {insercion_mm: 10, ancho_zona_mm: 10, zona_incision: 0.38, mano_tijera: derecha, largo_cateter_mm: 60,
+  #             radio_lazo_mm: 6}

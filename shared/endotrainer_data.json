@@ -1,5 +1,5 @@
 {
- "version": "1.3.58",
+ "version": "1.3.59",
  "_nota": "Fuente UNICA de contenido compartido (Python + Web). Coordenadas normalizadas: origen centro, 1.0 = media altura (360 px a 1280x720), y hacia abajo. Contenido clinico APROXIMADO, pendiente de revision.",
  "reference": {
   "width": 1280,
@@ -6462,7 +6462,9 @@
    "drill_nudo_virtual",
    "drill_sutura_continua",
    "drill_needle_targeting",
-   "drill_ring_tower"
+   "drill_ring_tower",
+   "drill_recorrer_intestino",
+   "drill_cateter"
   ],
   "escena": {
    "structures": [],
@@ -6936,6 +6938,85 @@
        "flex_rojo": 0.18,
        "transferencia": true,
        "t_corte_s": 200
+      }
+     }
+    },
+    "drill_recorrer_intestino": {
+     "key": "7",
+     "title": "Recorrer intestino (mano sobre mano)",
+     "habilidad": "Manipulación bimanual de intestino: recorrerlo mano sobre mano sin saltar tramos ni traccionar el mesenterio",
+     "_nota": "1.3.59 (inspirado en LapSim Handling Intestines): asa intestinal blanda (CurveXPBD) en serpentina sobre un mesenterio amarillo (resorte hacia su sitio + longitud máxima). Banda amarilla de INICIO y verde de META a largo_objetivo_cm medidos sobre el intestino. Cada agarre nuevo va por delante del anterior y a <= paso_max_mm (si no, error de salto); las asas soltadas caen con gravedad amortiguada. El informe da la distancia REAL recorrida. APROXIMADO.",
+     "comun": {
+      "penal_error_s": 10,
+      "radio_intestino_mm": 3.5,
+      "tolerancia_mm": 4,
+      "banda_mm": 10,
+      "inicio_cm": 3,
+      "mesenterio_mm": 25,
+      "mesenterio_retorno": 0.03,
+      "altura_max_mm": 25,
+      "gracia_suelta_s": 0.6,
+      "z_tol_mm": 12,
+      "rampa_cierre_s": 0.15
+     },
+     "tiers": {
+      "estudiante": {
+       "largo_objetivo_cm": 25,
+       "paso_max_mm": 60,
+       "alternar_obligatorio": false,
+       "suelta_es_error": false,
+       "t_corte_s": 180
+      },
+      "residente": {
+       "largo_objetivo_cm": 40,
+       "paso_max_mm": 50,
+       "alternar_obligatorio": true,
+       "suelta_es_error": false,
+       "t_corte_s": 180
+      },
+      "cirujano": {
+       "largo_objetivo_cm": 40,
+       "paso_max_mm": 40,
+       "alternar_obligatorio": true,
+       "suelta_es_error": true,
+       "t_corte_s": 150
+      }
+     }
+    },
+    "drill_cateter": {
+     "key": "8",
+     "title": "Inserción de catéter (incisión, catéter y lazo)",
+     "habilidad": "Incisión precisa con tijera, introducción de un catéter en un conducto y fijación con lazo",
+     "_nota": "1.3.59 (inspirado en LapSim Catheter Insertion): conducto tubular tipo cístico (VasoBlando, extremos empotrados). 1) Incisión con tijeretazo real (abrir sobre el conducto en la zona marcada y cerrar). 2) Tomar el catéter (CurveXPBD fina), meterlo por la incisión y avanzarlo insercion_mm (profundidad = catéter entre la punta y la pinza menos lo que queda fuera). 3) Pasar el lazo sobre el tramo con catéter y soltarlo: se cierra y lo fija. APROXIMADO.",
+     "comun": {
+      "penal_error_s": 10,
+      "radio_conducto_mm": 3.0,
+      "tolerancia_mm": 4,
+      "zona_incision": 0.38,
+      "largo_incision_mm": 3,
+      "largo_cateter_mm": 60,
+      "radio_lazo_mm": 6,
+      "mano_tijera": "derecha",
+      "altura_max_mm": 15,
+      "conducto_estiramiento_max": 1.35,
+      "z_tol_mm": 12,
+      "rampa_cierre_s": 0.15
+     },
+     "tiers": {
+      "estudiante": {
+       "insercion_mm": 8,
+       "ancho_zona_mm": 12,
+       "t_corte_s": 240
+      },
+      "residente": {
+       "insercion_mm": 10,
+       "ancho_zona_mm": 10,
+       "t_corte_s": 200
+      },
+      "cirujano": {
+       "insercion_mm": 12,
+       "ancho_zona_mm": 8,
+       "t_corte_s": 160
       }
      }
     }
