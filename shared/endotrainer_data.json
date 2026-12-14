@@ -1967,6 +1967,19 @@
    "gotas_agua_s": 40.0,
    "_nota": "1.3.62 F3: rol Succion/Irrig. del selector (i / I): mordaza CERRADA = aspira 8 ml/s en r <= 6 mm (spec) y el humo cercano; pedal = irriga agua clara. La canula no agarra ni da energia. APROXIMADO: alcance_mm, irrigacion_ml_s, humo_radio_mm, gotas_agua_s"
   },
+  "grapado": {
+   "on": false, "g_c_mm": 1.5, "espera_s": {"vascular": 10.0, "parenquima": 15.0}, "brecha_mm": 2.5,
+   "filas_por_lado": 3, "sep_filas_mm": 1.2, "paso_mm": 1.5, "banda_mm": 8.0, "kp_push": 0.25, "corona_mm": 1.0, "blanqueo_max": 0.6,
+   "_nota": "1.3.64 Bloque D F4 (Phys): engrapado sobre el tejido con el rol engrapadora del instrumento real (no se dibuja ningun instrumento). Compresion con solver.push hacia el plano medio, g(t) = g_c + (g0 - g_c) e^(-t/tau), tau = compresion_s/3, g_c 1,5 mm; blanqueo ~ 1 - g/g0. Espera 10 s vascular / 15 s parenquima; disparar antes = rezumado ~ (1 - progreso). Brecha 2-3 mm entre las filas internas; linea de grapas 2 x 3 filas escalonadas a 1,2 mm, paso 1,5 mm. APROXIMADO: banda_mm, kp_push, corona_mm, blanqueo_max. OFF = 1.3.63 bit a bit"
+  },
+  "vessel_loop": {
+   "on": false, "nodos": 40, "largo_m": 0.15, "friccion": 0.4, "cierre_mm": 3.0, "k_N": 2.0, "k_vaso_N_m": 40.0, "elev_max_mm": 15.0, "holgura": 0.02, "r_lazo_mm": 1.0, "tramo_min_mm": 20.0,
+   "_nota": "1.3.64 F4: vessel loop (CurveXPBD de 40 nodos y 15 cm, auto-colision, friccion 0,4) alrededor de un vaso vivo (necesita vaso_proc.on). Se cierra al pasar la punta con la mordaza cerrada a <= 3 mm por debajo del vaso. T = k_N (stretch - 1); el vaso sube hasta el equilibrio con k_vaso. APROXIMADO: k_N, k_vaso_N_m, elev_max_mm, holgura, r_lazo_mm, tramo_min_mm (tramo de lazo entre la punta y el vaso)"
+  },
+  "contratraccion": {
+   "on": true, "rango": [1.15, 1.5], "radius_cautery_mult": 1.3, "thermal_spread_mult": 0.7, "efecto": false, "radio_mm": 6.0,
+   "_nota": "1.3.64 F4: on = SOLO metrica (contratraccion_pct: % del tiempo con energia con T_plano, media del stretch entre el agarre y la punta, en 1,15-1,5); no toca fisica ni dibujo. efecto (OFF): dentro del rango radius_cautery x 1,3 y thermal_spread x 0,7. APROXIMADO: radio_mm"
+  },
   "materials": {
    "grasa": {
     "E": 3000.0,

@@ -130,6 +130,14 @@ class Tissue3D:
         from . import sangrado_proc as SP          # 1.3.62 F3 (OFF por defecto: ningun objeto nuevo)
         if SP.activo(self.cfg):
             self.fluido = SP.FluidoProc(self, self.cfg)
+        self.grapado = self.vloop = self.contra = None
+        from . import grapado_proc as GP           # 1.3.64 F4: grapado/vessel_loop OFF (ningun objeto); contratraccion = metrica
+        if GP.grapado_on(self.cfg):
+            self.grapado = GP.GrapadoProc(self, self.cfg)
+        if GP.loop_on(self.cfg) and self.vasos_proc is not None:
+            self.vloop = GP.VesselLoop(self, self.cfg)
+        if GP.contra_on(self.cfg):
+            self.contra = GP.Contratraccion(self.cfg)
         self.cvs_at = None; self.cvs_blocked = 0; self._last_cvs_block = {}          # G5
         self.keep_fat_hits = 0; self._last_keep = {}                                  # G7
         if getattr(self, "ctx_contacto", None) is not None:
@@ -559,6 +567,8 @@ class Tissue3D:
         cfg = self.cfg; gc = cfg["grasp"]
         if self.fluido is not None:                     # 1.3.62 F3: la canula (rol succion) no agarra ni da energia
             tools = self.fluido.preparar(tools)
+        if self.grapado is not None:                    # 1.3.64 F4: la engrapadora comprime (GrapadoProc), no agarra ni diseca
+            tools = {h: ({**tl, "pos": None} if tl.get("role") == "engrapadora" else tl) for h, tl in tools.items()}
         x = self.positions()
         tips = [None, None]; tr = [0.0, 0.0]; owners = [None, None]
         for h, (hand, tl) in self._slots(tools):
@@ -604,11 +614,15 @@ class Tissue3D:
         for hand in list(self._ligation_hold):
             if hand not in tools or tools[hand].get("pos") is None:
                 self._ligation_hold.pop(hand, None)
+        if self.vloop is not None:                      # 1.3.64 F4: vessel loop (mueve el vaso vivo antes de escribir sa/sb)
+            self.vloop.update(now, tools, dt)
         if self.vasos_proc is not None:                 # 1.3.61 F2: vasos vivos (escribe sa/sb/sr antes del solver)
             self.vasos_proc.update(now, tools, dt)
         paso_solver(self, dt, tips, tr, owners)          # sim_ms (con solape_gpu: al sincronizar)
         if self.grab:
             self._check_tear(now)
+        if self.contra is not None:                     # 1.3.64 F4: metrica de contratraccion (solo lee)
+            self.contra.update(self, tools)
         self._smoke_step(tdt)
         if self.fluido is not None:                     # 1.3.62 F3: sangre, charco, succion e irrigacion
             self.fluido.update(now, dt)
@@ -828,6 +842,10 @@ class Tissue3D:
             return                                  # la punta no toca el tejido
         self._last_clear[hand] = now
         r = max(cc["radius_cautery"] if cautery else cc["radius_open"], 0.55 * self.scene.spacing)
+        ts = cc["thermal_spread_m"]; ct = self.__dict__.get("contra")
+        if cautery and ct is not None and ct.efecto and ct.en_rango:     # 1.3.64 F4: contratraccion.efecto (OFF)
+            r = max(cc["radius_cautery"] * float(ct.p["radius_cautery_mult"]), 0.55 * self.scene.spacing)
+            ts = ts * float(ct.p["thermal_spread_mult"])
         cent = self._centroids()
         sel = np.nonzero(self.active & self.fat & (np.linalg.norm(cent - p, axis=1) < r))[0]
         n = self._deactivate(sel); self.cleared_fat += n
@@ -844,11 +862,11 @@ class Tissue3D:
                     b["coag"] = now; self._event("coagulacion", now)
             per_hand = bool(self.cfg.get("alertas_por_mano", True))     # 1.3.29: por mano en todos los modos (false = 1.3.28)
             ka = ("energia", hand) if per_hand else ("energia", name)
-            if dist < cc["thermal_spread_m"] and now - self._last_alert.get(ka, -1e9) > 1.0:
+            if dist < ts and now - self._last_alert.get(ka, -1e9) > 1.0:
                 self.thermal += 1; self._last_alert[ka] = now    # 1 aviso/s por mano (o por estructura con alertas_por_mano: false)
                 kind = next((s.get("kind", "") for s in self.scene.structures if s["name"] == name), "")
                 self.thermal_tipo[kind] = self.thermal_tipo.get(kind, 0) + 1
-                extra = {"estructuras": self._criticals_within(p, cc["thermal_spread_m"])} if per_hand else {}
+                extra = {"estructuras": self._criticals_within(p, ts)} if per_hand else {}
                 self._event("energia_cerca_critica", now, estructura=name, dist_mm=round(dist * 1000, 1), **extra)
                 self._banner(f"ENERGÍA A {dist * 1000:.1f} mm DE {name.upper()} (difusión térmica)", now)
         elif dist < 0.001:
@@ -950,6 +968,8 @@ class Tissue3D:
             t_end = b["coag"] if b["coag"] is not None else now
             g = min(1.0, (t_end - b["t0"]) / bc["grow_s"])
             r = bc["radius_m"] * (0.3 + 0.7 * g)
+            if "escala" in b:                   # 1.3.64 F4: rezumado de un grapado (proporcional a 1 - progreso)
+                r *= float(b["escala"])
             d = np.linalg.norm((x - b["p"]) * np.array([1, 1, 2.5]), axis=1)
             w = np.maximum(w, np.clip(1.2 - d / r, 0, 1))
         return w
@@ -1025,4 +1045,7 @@ class Tissue3D:
                 **({"contexto": self.ctx_contacto.report()} if getattr(self, "ctx_contacto", None) is not None else {}),
                 **({"vasos_proc": self.vasos_proc.report()} if getattr(self, "vasos_proc", None) is not None else {}),
                 **({"fluido": self.fluido.report()} if getattr(self, "fluido", None) is not None else {}),
+                **({"grapado_proc": self.grapado.report()} if getattr(self, "grapado", None) is not None else {}),
+                **({"vessel_loop": self.vloop.report()} if getattr(self, "vloop", None) is not None else {}),
+                **({"contratraccion": self.contra.report()} if getattr(self, "contra", None) is not None and self.contra.n_total else {}),
                 "eventos": self.events[-50:]}

@@ -105,6 +105,9 @@ class Engrapadora:
                 except (TypeError, ValueError):
                     pass
         self.auto_disparo = bool(c.get("auto_disparo", False))
+        self.disparo_prematuro = False      # 1.3.64 F4 (grapado.on): el pedal dispara tambien durante la compresion
+        self.espera_s = None                # 1.3.64 F4: espera 10 s vascular / 15 s parenquima (None = compresion_s)
+        self.dibujar_grapas = True          # 1.3.64 F4: con grapado.on las grapas las dibuja el tejido (ancladas)
         self.reset()
 
     def reset(self):
@@ -190,8 +193,10 @@ class Engrapadora:
         elif jaw != "CERRADA" and self.estado in ("compresion", "lista"):
             self.estado = "abierta"; self.cancelados += 1; self.progreso = 0.0; self.version += 1
             ev.append(("cancelado", hand))
+        if self.estado == "compresion" and self.disparo_prematuro and pedal:
+            ev.append(("disparo", self.disparar(now, objetivos, fxq, hand)))
         if self.estado == "compresion":
-            p = min(1.0, (now - self.t0) / max(self.compresion_s, 1e-6))
+            p = min(1.0, (now - self.t0) / max(self.espera_s if self.espera_s else self.compresion_s, 1e-6))
             if int(p * 30) != int(self.progreso * 30):
                 self.version += 1
             self.progreso = p
@@ -240,7 +245,7 @@ class Engrapadora:
     def draw(self, img, proj, rgba=False):
         import cv2
         n = 0
-        for g in self.grapados:
+        for g in (self.grapados if self.dibujar_grapas else ()):
             for fila in g.filas:
                 P = np.concatenate([fila - g.u[None] * 0.0005, fila + g.u[None] * 0.0005])
                 px, _ = proj(P)
@@ -278,7 +283,8 @@ class Engrapadora:
         c = CARTUCHOS[self.cartucho]
         s = f"Engrapadora {self.cartucho} ({c['uso']}) - {self.modo} {self.compresion_s:.0f} s"
         if self.estado == "compresion":
-            s += f" - COMPRESION {self.progreso * self.compresion_s:.1f}/{self.compresion_s:.1f} s"
+            dur = self.espera_s if self.espera_s else self.compresion_s
+            s += f" - COMPRESION {self.progreso * dur:.1f}/{dur:.1f} s"
         elif self.estado == "lista":
             s += " - LISTA: pedal = disparar"
         elif self.banda is not None:
@@ -309,6 +315,19 @@ def objetivos_de_drill(drill):
     """Vasos del drill de energia (vessel_energy) no divididos -> [Objetivo] (vacio si el drill no tiene vasos)."""
     vs = getattr(drill, "vessels", None) or []
     return [Objetivo.from_vessel(v) for v in vs if not v.is_divided()]
+
+
+def objetivos_de_proc(tissue):
+    """1.3.64 F4: objetivos de un procedimiento (Tissue3D): vasos vivos de vaso_proc no divididos o, sin vaso_proc, las
+    estructuras ligables (capsula pts[0]-pts[-1]). Sin estructuras ligables (VATS, uniportal...) -> [] (parenquima)."""
+    vp = getattr(tissue, "vasos_proc", None)
+    if vp is not None:
+        return [Objetivo.from_vessel(v) for v in vp.vasos if not v.is_divided()]
+    out = []
+    for s in getattr(getattr(tissue, "scene", None), "structures", None) or []:
+        if s.get("ligate") and not s.get("critical") and len(s.get("pts", [])) >= 2:
+            out.append(Objetivo(s["name"], s["pts"][0], s["pts"][-1], float(s.get("radius", 0.001))))
+    return out
 
 
 def aplicar_a_vasos(model, grapado, now):

@@ -54,3 +54,192 @@ class EncuadreAnat(unittest.TestCase):
         c, K, R, t = _vista()
         u, w, z = _px(K, R, t, [[0.064, 0.031, 0.021], [0.085, 0.017, 0.02]])
         self.assertTrue(np.all((u > 0) & (u < W_) & (w > 0) & (w < H_ * 0.55) & (z > 0)), (u, w))
+
+
+# --------------------------------------------------------------------------------------------- 1.3.64 Bloque D F4
+import hashlib, json, os
+
+from endotrainer.sim3d import grapado_proc as GP
+from endotrainer.sim3d.engrapadora import Engrapadora
+
+try:
+    import taichi  # noqa: F401
+    from endotrainer.sim3d import app3d, backend
+    backend.init(["cpu"], verbose=False)
+    HAVE = True
+except Exception:
+    HAVE = False
+
+DT = 1 / 60
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REF = {"pelvis": "008b0298d50f5091", "colecistectomia": "f2538be87efe4b90"}
+
+
+class F4Parametros(unittest.TestCase):
+    def test_defectos_spec(self):
+        g, l, c = GP.parametros({})
+        self.assertFalse(g["on"]); self.assertFalse(l["on"]); self.assertTrue(c["on"]); self.assertFalse(c["efecto"])
+        self.assertEqual((g["g_c_mm"], g["espera_s"]["vascular"], g["espera_s"]["parenquima"]), (1.5, 10.0, 15.0))
+        self.assertTrue(2.0 <= g["brecha_mm"] <= 3.0)
+        self.assertEqual((g["filas_por_lado"], g["sep_filas_mm"], g["paso_mm"]), (3, 1.2, 1.5))
+        self.assertEqual((l["nodos"], l["largo_m"], l["friccion"], l["cierre_mm"]), (40, 0.15, 0.4, 3.0))
+        self.assertEqual((list(c["rango"]), c["radius_cautery_mult"], c["thermal_spread_mult"]), ([1.15, 1.5], 1.3, 0.7))
+
+    def test_json(self):
+        d = json.load(open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8"))["sim3d_gpu"]
+        self.assertFalse(d["grapado"]["on"]); self.assertFalse(d["vessel_loop"]["on"])
+        self.assertTrue(d["contratraccion"]["on"]); self.assertFalse(d["contratraccion"]["efecto"])
+        for k in ("g_c_mm", "espera_s", "brecha_mm", "filas_por_lado", "sep_filas_mm", "paso_mm"):
+            self.assertEqual(d["grapado"][k], GP.GRAPADO_DEFECTO[k], k)
+        for k in ("nodos", "largo_m", "friccion", "cierre_mm"):
+            self.assertEqual(d["vessel_loop"][k], GP.VESSEL_LOOP_DEFECTO[k], k)
+
+    def test_g_t(self):
+        g0, gc, cs = 0.012, 0.0015, 3.0
+        self.assertAlmostEqual(GP.g_t(0, g0, gc, cs), g0)
+        self.assertAlmostEqual(GP.g_t(1.0, g0, gc, cs), gc + (g0 - gc) * np.exp(-1.0))       # tau = compresion_s / 3
+        self.assertAlmostEqual(GP.g_t(100, g0, gc, cs), gc, places=9)
+        self.assertEqual(GP.g_t(1.0, 0.001, gc, cs), 0.001)                                  # ya mas fino que g_c
+
+    def test_filas_escalonadas(self):
+        P, lado, fila, u, w = GP.filas_grapas([0, 0, 0], [0.03, 0, 0], 0.0025, 3, 0.0012, 0.0015)
+        offs = sorted({round(float(p @ w) * 1000, 2) for p in P})
+        self.assertEqual(offs, [-3.65, -2.45, -1.25, 1.25, 2.45, 3.65])                      # 2 x 3 filas, 1,2 mm
+        for sd in (1, -1):
+            s0 = sorted(P[(lado == sd) & (fila == 0)] @ u); s1 = sorted(P[(lado == sd) & (fila == 1)] @ u)
+            self.assertAlmostEqual(float(np.diff(s0).mean()), 0.0015)                        # paso 1,5 mm
+            self.assertAlmostEqual(s1[0] - s0[0], 0.00075)                                   # escalonadas medio paso
+
+    def test_blanqueo_realista(self):
+        c = GP.blanquear(np.array([[0.7, 0.4, 0.3]], np.float32), np.array([0.6], np.float32))[0]
+        self.assertGreater(c.mean(), 0.55); self.assertLess(np.ptp(c), 0.3)                  # mas palido, sin tinte didactico
+
+    def test_engrapadora_prematuro_solo_con_flag(self):
+        for flag in (False, True):
+            g = Engrapadora({"modo": "realista"}); g.disparo_prematuro = flag
+            tl = lambda jaw: {"d": {"pos": np.array([0.05, 0.03, 0.01]), "jaw": jaw, "role": "engrapadora", "axis": np.array([0, 1.0, 0.3])}}
+            g.update(0.0, tl("ABIERTA")); g.update(0.1, tl("CERRADA"))
+            ev = g.update(2.0, tl("CERRADA"), pedal=True)
+            self.assertEqual(any(e[0] == "disparo" for e in ev), flag)
+
+    def test_espera_override_y_defecto(self):
+        g = Engrapadora({"modo": "practica"}); self.assertIsNone(g.espera_s); self.assertTrue(g.dibujar_grapas)
+        self.assertFalse(g.disparo_prematuro)
+
+
+@unittest.skipUnless(HAVE, "taichi no disponible")
+class F4Tejido(unittest.TestCase):
+    def tissue(self, proc="colecistectomia", over=None, preset="test"):
+        from endotrainer.sim3d.tissue import Tissue3D
+        return Tissue3D(app3d._merge(app3d.proc_cfg(proc), over or {}), preset)
+
+    def test_off_bit_a_bit(self):
+        from tests.test_v1_3_60_f1 import guion
+        for proc in ("pelvis", "colecistectomia"):
+            t = self.tissue(proc)
+            self.assertIsNone(t.grapado); self.assertIsNone(t.vloop); self.assertIsNotNone(t.contra)
+            self.assertEqual(guion(t), REF[proc], proc)            # contratraccion.on (metrica) no cambia la fisica
+            self.assertFalse(np.any(t.solver.push.to_numpy()))
+
+    def _banda(self, t):
+        W, H = t.cfg["field_m"]
+        return np.array([0.3 * W, 0.5 * H, 0.0]), np.array([0.7 * W, 0.5 * H, 0.0])
+
+    def test_compresion_push_blanqueo_y_cancelar(self):
+        t = self.tissue(over={"grapado": {"on": True}}); gp = t.grapado; a, b = self._banda(t)
+        gp.iniciar(a, b, 0.0, "parenquima"); z0 = float(np.ptp(t.positions()[gp.idx, 2])); now = 0.0
+        for _ in range(120):
+            now += DT; gp.comprimir(now, 3.0); t.step(DT, {}, now)
+        push = t.solver.push.to_numpy(); fuera = np.setdiff1d(np.arange(len(push)), gp.idx)
+        self.assertFalse(np.any(push[fuera])); self.assertFalse(np.any(push[:, :2])); self.assertTrue(np.any(push[gp.idx, 2]))
+        self.assertLess(float(np.ptp(t.positions()[gp.idx, 2])), z0)              # el tejido de la banda se adelgaza
+        self.assertLess(gp.g, 0.5 * gp.g0)
+        self.assertAlmostEqual(float(gp.blanqueo[gp.idx].max()), 0.6 * (1 - gp.g / gp.g0), delta=0.02)
+        self.assertEqual(float(gp.blanqueo[fuera].max()), 0.0)
+        gp.cancelar(now)
+        self.assertFalse(np.any(t.solver.push.to_numpy())); self.assertEqual(float(gp.blanqueo.max()), 0.0)
+
+    def test_sin_espera_rezuma_con_espera_corte_limpio(self):
+        t = self.tissue(over={"grapado": {"on": True}}); gp = t.grapado; a, b = self._banda(t)
+        gp.iniciar(a, b, 0.0, "parenquima"); n0 = int(t.active.sum())
+        d1 = gp.disparar(3.0)
+        self.assertFalse(d1["limpio"]); self.assertAlmostEqual(d1["rezumado"], 1 - 3.0 / 15.0, places=3)
+        self.assertEqual(len(t.bleeds), 1); self.assertAlmostEqual(t.bleeds[0]["rezumado"], 0.8, places=6)
+        self.assertIn("grapado_rezumado", [e["tipo"] for e in t.events])
+        self.assertLess(int(t.active.sum()), n0); self.assertEqual(d1["grapas"] % 6, 0); self.assertGreater(d1["grapas"], 0)
+        W, H = t.cfg["field_m"]
+        gp.iniciar(a + [0, 0.25 * H, 0], b + [0, 0.25 * H, 0], 10.0, "vascular")
+        d2 = gp.disparar(10.0 + 10.01)
+        self.assertTrue(d2["limpio"]); self.assertEqual(len(t.bleeds), 1)
+        self.assertIn("grapado_corte_limpio", [e["tipo"] for e in t.events])
+        self.assertAlmostEqual(gp.espera_media(), round((3.0 + 10.01) / 2, 2), places=2)
+        P, _ = gp.grapas_mundo(); self.assertEqual(len(P), d1["grapas"] + d2["grapas"])
+
+    def test_objetivos_vasculares_y_vats_parenquima(self):
+        from endotrainer.sim3d.engrapadora import objetivos_de_proc
+        t = self.tissue("colecistectomia")
+        nombres = [o.nombre for o in objetivos_de_proc(t)]
+        self.assertTrue(any("cística" in n for n in nombres), nombres)
+        t2 = self.tissue("vats", {"grapado": {"on": True}})
+        self.assertEqual(objetivos_de_proc(t2), [])                                 # VATS: parenquima (15 s)
+        gp = t2.grapado; a, b = self._banda(t2); gp.iniciar(a, b, 0.0, "parenquima")
+        self.assertFalse(gp.disparar(14.0)["limpio"]); gp.iniciar(a, b, 20.0, "parenquima")
+        self.assertTrue(gp.disparar(35.0)["limpio"])
+
+    def test_vessel_loop_eleva_sin_atravesar(self):
+        t = self.tissue(over={"vaso_proc": {"on": True}, "vessel_loop": {"on": True}}); vp = t.vasos_proc; vl = t.vloop
+        j = next(i for i, v in enumerate(vp.vasos) if v.name.startswith("A. c")); c = vp.curvas[j]; r = vp.vasos[j].segs[0].r0
+        q = c.x[c.n // 2].copy(); p = q - np.array([0, 0, r + 0.0015]); now = 0.0
+        lejos = q + np.array([0, 0, 0.03])
+        for _ in range(3):                                                           # por encima del vaso: no se cierra
+            now += DT; t.step(DT, {"d": {"pos": lejos, "jaw": "CERRADA", "cautery": False}}, now)
+        self.assertEqual(vl.estado, "libre")
+        for _ in range(3):
+            now += DT; t.step(DT, {"d": {"pos": p, "jaw": "CERRADA", "cautery": False}}, now)
+        self.assertEqual(vl.estado, "cerrado"); self.assertEqual(vl.curva.n, 40)
+        for i in range(90):
+            now += DT; pp = p + np.array([0, 0, 0.035 * min(1.0, (i + 1) / 60)])
+            t.step(DT, {"d": {"pos": pp, "jaw": "CERRADA", "cautery": False}}, now)
+        self.assertGreaterEqual(float(np.linalg.norm(c.x[vl.k] - q)), 0.005)       # eleva el vaso >= 5 mm
+        ax = c.x[vl.k]; ct = vl.contacto(); u = (pp - ax) / np.linalg.norm(pp - ax)
+        self.assertGreaterEqual(float(np.linalg.norm(ct - ax)), 0.9 * r)            # no atraviesa el vaso
+        self.assertLess(float((ct - ax) @ u), 0.0)                                   # apoya en la cara opuesta a la traccion
+        self.assertGreater(vl.T, 0.0)
+        now += DT; t.step(DT, {"d": {"pos": pp, "jaw": "ABIERTA", "cautery": False}}, now)
+        self.assertEqual(vl.estado, "suelto")
+
+    def test_contratraccion_metrica_y_efecto(self):
+        from tests.test_v1_3_60_f1 import top_vertex
+        hashes = {}
+        for on in (False, True):
+            t = self.tissue(over={"contratraccion": {"on": on}}); now = 0.0
+            for _ in range(20):
+                now += DT; t.step(DT, {}, now)
+            p0 = top_vertex(t); W, H = t.cfg["field_m"]; pe = p0 + np.array([0.015, 0.0, 0.0])
+            for jaw, dz, n in (("ABIERTA", 0.0, 2), ("CERRADA", 0.0, 10), ("CERRADA", 0.012, 30)):
+                for _ in range(n):
+                    now += DT; t.step(DT, {"izquierda": {"pos": p0 + [0, 0, dz], "jaw": jaw, "cautery": False},
+                                           "derecha": {"pos": pe, "jaw": "ABIERTA", "cautery": True}}, now)
+            hashes[on] = hashlib.sha256(np.ascontiguousarray(t.positions(), np.float32).tobytes()).hexdigest()
+            if on:
+                self.assertGreater(t.contra.n_total, 0); self.assertIsNotNone(t.contra.t_plano)
+                self.assertTrue(0.0 <= t.contra.pct() <= 100.0); self.assertIn("contratraccion", t.report())
+            else:
+                self.assertIsNone(t.contra)
+        self.assertEqual(hashes[False], hashes[True])                               # solo metrica
+        res = {}
+        for ef in (False, True):
+            t = self.tissue(over={"contratraccion": {"on": True, "efecto": ef}}); now = 0.0
+            for _ in range(5):
+                now += DT; t.step(DT, {}, now)
+            t.contra.en_rango = True; p0 = top_vertex(t)
+            t._clear_and_energy("derecha", p0, "ABIERTA", True, now + 1.0, DT); res[ef] = t.cleared_fat
+        self.assertGreaterEqual(res[True], res[False])
+
+    def test_rezumado_por_la_api_de_fuentes_de_phys(self):
+        t = self.tissue(over={"grapado": {"on": True}, "sangrado_proc": {"on": True}}); gp = t.grapado; a, b = self._banda(t)
+        gp.iniciar(a, b, 0.0, "parenquima"); gp.disparar(6.0)
+        bl = t.bleeds[-1]; self.assertEqual(bl["fluido"], {"tipo": "menor"}); self.assertAlmostEqual(bl["q_mult"], 0.6)
+        t.fluido.update(6.0 + DT, DT); f = t.fluido.fuentes[-1]
+        self.assertEqual(f["tipo"], "menor"); self.assertGreater(t.fluido.emitido_ml, 0.0)
+        self.assertTrue(np.isfinite(t.fluido.charco.h).any())

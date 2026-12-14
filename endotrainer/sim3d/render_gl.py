@@ -744,6 +744,9 @@ class LapRenderer:
     def _tension_vcol(self, t):
         """1.3.51: mapa de tension (neutro -> ambar -> rojo) desde tissue.last_stretch (solver.stretch por tet) sobre
         vcol. Solo sube b_col cuando cambia algo visible (y una vez para volver al color base). render.mapa_tension."""
+        gp = getattr(t, "grapado", None)               # 1.3.64 F4: blanqueo del tejido comprimido (solo con grapado.on)
+        if gp is not None and len(gp.blanqueo) == len(self.vcol):
+            return self._grapado_vcol(t, gp)
         if not getattr(self, "tension_on", True):
             return
         st = getattr(t, "last_stretch", None)
@@ -760,6 +763,25 @@ class LapRenderer:
         col = tmap.colors(st)
         if col is not None:
             self.b_col.write(np.ascontiguousarray(col, np.float32).tobytes())
+
+    def _grapado_vcol(self, t, gp):
+        """1.3.64 F4: mapa de tension (si esta activo) + palidez proporcional a 1 - g/g0 en la banda de la engrapadora."""
+        from .tension_map import tension_vcol, vertex_stretch
+        from .grapado_proc import blanquear
+        st = getattr(t, "last_stretch", None); tc = (getattr(t, "cfg", None) or {}).get("tear") or {}
+        warn, lim = float(tc.get("warn_stretch", 1.6)), float(tc.get("stretch", 2.0)); vs = None
+        if getattr(self, "tension_on", True) and st is not None and len(st) == len(t.scene.T):
+            vs = vertex_stretch(st, t.scene.T, len(self.vcol))
+        hot = None if vs is None else vs > 0.5 * (1.0 + warn)
+        kt = None if hot is None or not hot.any() else (int(hot.sum()), int(round(float(vs[hot].sum()) / 0.02)))
+        key = (gp.vis_version, kt)
+        if key == self.__dict__.get("_gp_key"):
+            return
+        self._gp_key = key
+        col = np.asarray(self.vcol, np.float32).reshape(-1, 3)
+        if kt is not None:
+            col = tension_vcol(col, vs, warn, lim)
+        self.b_col.write(np.ascontiguousarray(blanquear(col, gp.blanqueo), np.float32).tobytes())
 
     def _normales(self, x, F):
         """1.2 (fisica_perf.normales_kernel): normales del tejido en el kernel Taichi del solver si el tejido las

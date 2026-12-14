@@ -1552,9 +1552,28 @@ class Sim3D:
             fx = self.fx_queue()
             pedal = bool(self.__dict__.get("_pedal_now")) or any(tl.get("cautery") for tl in tools.values()
                                                                     if tl.get("role") == "engrapadora")
-            for kind, arg in g.update(t_sim, tools, objetivos_de_drill(d) if d is not None else (), pedal=pedal, fxq=fx):
+            gp_ = getattr(T, "grapado", None)                       # 1.3.64 F4 (grapado.on): engrapado sobre el tejido
+            if gp_ is not None:
+                from .engrapadora import objetivos_de_proc
+                g.disparo_prematuro = True; g.dibujar_grapas = False
+            objs = objetivos_de_drill(d) if d is not None else (objetivos_de_proc(T) if gp_ is not None else ())
+            for kind, arg in g.update(t_sim, tools, objs, pedal=pedal, fxq=fx):
                 if kind == "disparo" and d is not None and hasattr(getattr(d, "model", None), "vessels"):
                     aplicar_a_vasos(d.model, arg, t_sim); d.version += 1
+                if gp_ is None:
+                    continue
+                if kind == "compresion":
+                    tipo = "vascular" if g.banda is not None and g.banda[2] in ("dentro", "parcial") else "parenquima"
+                    g.espera_s = gp_.espera(tipo); gp_.iniciar(g.banda[0], g.banda[1], t_sim, tipo)
+                elif kind == "cancelado":
+                    gp_.cancelar(t_sim)
+                elif kind == "disparo":
+                    gp_.disparar(t_sim, arg.cartucho)
+                    vp_ = getattr(T, "vasos_proc", None)
+                    if vp_ is not None:
+                        aplicar_a_vasos(vp_.model, arg, t_sim); vp_.version += 1
+            if gp_ is not None and g.estado in ("compresion", "lista") and gp_.banda is not None:
+                gp_.comprimir(t_sim, g.compresion_s)
         a = self.__dict__.get("anat")
         if a is not None and a.activo:
             V = None
@@ -1573,6 +1592,11 @@ class Sim3D:
             vp_ = getattr(T, "vasos_proc", None)        # 1.3.62 F3: columnas de Phys (0 si el modo no las usa)
             if vp_ is not None:
                 ex.update(sellados_bipolares=vp_.sellados, cortes_sangrantes_proc=int(vp_.model.cortes_sangrantes))
+            gp2 = getattr(T, "grapado", None); ct_ = getattr(T, "contra", None)      # 1.3.64 F4: columnas de Phys
+            if gp2 is not None:
+                ex.update(grapado_espera_s=gp2.espera_media())
+            if ct_ is not None and ct_.n_total:
+                ex.update(contratraccion_pct=ct_.pct())
             fl_ = getattr(T, "fluido", None)
             if fl_ is not None:
                 ex.update(sangre_ml=round(fl_.emitido_ml, 2), sangrado_control_s=round(fl_.control_s(), 2),
@@ -1673,8 +1697,12 @@ class Sim3D:
             return None
         t = float(getattr(self.tissue, "t", 0.0))
         g = self.__dict__.get("grapadora"); a = self.__dict__.get("anat")
-        return (None if fx is None else fx.draw_key(t), None if ins is None else ins.bar_key(self.w, self.h), self.mirror,
-                None if g is None else g.draw_key(), None if a is None else a.draw_key(t))      # 1.3.53
+        k = (None if fx is None else fx.draw_key(t), None if ins is None else ins.bar_key(self.w, self.h), self.mirror,
+             None if g is None else g.draw_key(), None if a is None else a.draw_key(t))      # 1.3.53
+        gp_ = getattr(self.tissue, "grapado", None); vl_ = getattr(self.tissue, "vloop", None)
+        if gp_ is not None or vl_ is not None:                                           # 1.3.64 F4
+            k = k + ((None if gp_ is None else gp_.draw_key(), None if vl_ is None else vl_.draw_key()),)
+        return k
 
     def overlay_v1351(self, img, rgba=False):
         """Efectos fx_events (anillos/halos/chispas sobre el tejido) + barra de instrumentos (abajo a la derecha)."""
@@ -1687,6 +1715,11 @@ class Sim3D:
                     a_.draw(img, self.drill_project, t_, rgba=rgba)
                 if g_ is not None:
                     g_.draw(img, self.drill_project, rgba=rgba)
+                gp_ = getattr(self.tissue, "grapado", None); vl_ = getattr(self.tissue, "vloop", None)
+                if gp_ is not None:                    # 1.3.64 F4: linea de grapas anclada al tejido
+                    gp_.draw(img, self.drill_project, rgba=rgba)
+                if vl_ is not None:                    # 1.3.64 F4: vessel loop (silicona), no es un instrumento
+                    vl_.draw(img, self.drill_project, rgba=rgba)
             if a_ is not None and a_.activo:
                 a_.draw_hud(img, rgba=rgba)
             if g_ is not None:
