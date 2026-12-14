@@ -200,5 +200,59 @@ class Integracion(unittest.TestCase):
             sim.renderer.release()
 
 
+def _sim_ves(on, w=320, h=180, extra=None):
+    from endotrainer.sim3d import app3d
+    lc = {"render": {"realista_procs": "todos"}, **(extra or {})}
+    if on is not None:
+        lc["sim3d_gpu"] = {"vesicula": {"on": on}}
+    return app3d.Sim3D(w, h, "test", "cpu", local_cfg=lc, verbose=False, procedure="colecistectomia")
+
+
+def _shot(sim, now=1.0):
+    from endotrainer.sim3d import app3d
+    R0, t0 = sim.scope.pose(); raw = app3d.synthetic_box_frame(sim, R0, t0, sim.w, sim.h)
+    with sim.renderer.ctx:
+        return sim.renderer.render(raw, sim.K, R0, t0, now, [], 0.96)
+
+
+@unittest.skipUnless(HAS_TI, "taichi")
+class Render(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        backend.init(["cpu"])
+
+    def test_off_imagen_identica_y_sin_objetos_gl(self):
+        a = _sim_ves(None); b = _sim_ves(False)
+        try:
+            self.assertIsNone(a.renderer.vesgl); self.assertIsNone(b.renderer.vesgl)
+            self.assertTrue(np.array_equal(_shot(a), _shot(b)))
+        finally:
+            a.renderer.release(); b.renderer.release()
+
+    def test_on_dibuja_la_vesicula_en_realista_y_en_clasico_y_el_agujero(self):
+        for real in (True, False):
+            s = _sim_ves(True)
+            try:
+                r = s.renderer; T = s.tissue; self.assertIsNotNone(r.vesgl); self.assertTrue(r.realista)
+                if not real:
+                    r.set_realista(False)
+                self.assertFalse(r.rd_avisos)
+                for i in range(30):
+                    T.step(DT, {}, (i + 1) * DT)
+                img = _shot(s); self.assertGreater(float(img.mean()), 20.0); self.assertEqual(r.vesgl.draws, 1)
+                self.assertEqual(r.vesgl._n_idx, 3 * len(T.vesicula.F))
+                T.vesicula._abrir_arista(100)                      # agujero: caras sin dibujar
+                _shot(s, 1.1); self.assertEqual(r.vesgl.draws, 2); self.assertLess(r.vesgl._n_idx, 3 * len(T.vesicula.F))
+                off = _sim_ves(False)
+                try:
+                    if not real:
+                        off.renderer.set_realista(False)
+                    self.assertGreater(float(np.abs(_shot(off).astype(int) - img.astype(int)).mean()), 0.05)    # se ve distinta
+                finally:
+                    off.renderer.release()
+            finally:
+                s.renderer.release()
+
+
 if __name__ == "__main__":
     unittest.main()

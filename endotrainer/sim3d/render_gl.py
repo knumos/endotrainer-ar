@@ -293,6 +293,40 @@ def clip_mesh(p, d, r_vaso, largo=0.009, r_alambre=0.00035, abre=0.0007):
         Vs.append(V); Ns.append(N); Fs.append(F + o); o += len(V)
     return np.concatenate(Vs).astype(np.float32), np.concatenate(Ns).astype(np.float32), np.concatenate(Fs)
 
+class VesiculaGL:
+    """1.3.67 F5 (solo con vesicula.on): malla dinamica de la vesicula (642 vertices), VBO propios y UN draw call con el programa
+    de malla (en el realista, material vesicula). Normales por vertice en el host (642 v: ~0,1 ms). Las caras de una arista
+    perforada no se dibujan (agujero)."""
+
+    def __init__(self, ctx, prog, ves, color):
+        self.ctx = ctx; n = ves.n; self.n = n; self.ncap = len(ves.F)
+        self.b_pos = ctx.buffer(reserve=n * 12, dynamic=True); self.b_nrm = ctx.buffer(reserve=n * 12, dynamic=True)
+        self.b_col = ctx.buffer(np.tile(np.asarray(color, np.float32), (n, 1)).astype("f4").tobytes())
+        self.b_bld = ctx.buffer(b"\x00" * (n * 4)); self.b_idx = ctx.buffer(reserve=self.ncap * 12, dynamic=True)
+        self.vao = ctx.vertex_array(prog, [(self.b_pos, "3f", "pos"), (self.b_nrm, "3f", "nrm"), (self.b_col, "3f", "col"),
+                                           (self.b_bld, "1f", "blood")], self.b_idx, skip_errors=True)
+        self._x = None; self._ver = -1; self._n_idx = 0; self.draws = 0
+
+    def draw(self, ves):
+        if ves is None or ves.n != self.n:
+            return
+        if ves.x is not self._x:
+            from .vesicula import normales
+            self.b_pos.write(np.ascontiguousarray(ves.x, np.float32).tobytes())
+            self.b_nrm.write(normales(ves.x.astype(np.float64), ves.F).astype(np.float32).tobytes()); self._x = ves.x
+        if ves._vis_ver != self._ver or self._n_idx == 0:
+            F = np.ascontiguousarray(ves.F_vis, np.int32); self.b_idx.write(F.tobytes()); self._n_idx = int(F.size); self._ver = ves._vis_ver
+        if self._n_idx:
+            self.vao.render(vertices=self._n_idx); self.draws += 1
+
+    def release(self):
+        for o in (self.vao, self.b_pos, self.b_nrm, self.b_col, self.b_bld, self.b_idx):
+            try:
+                o.release()
+            except Exception:
+                pass
+
+
 class LapRenderer:
     def __init__(self, tissue, w, h, cfg, colors, ctx=None):
         import moderngl
@@ -403,6 +437,11 @@ class LapRenderer:
                 gray = np.array(colors.get("hecho", (0.45, 0.45, 0.45)), np.float32)
                 vao, bufs = self._mesh_vao(V, N, np.tile(gray, (len(V), 1)), np.zeros(len(V), np.float32), F)
                 self.static_done[s["name"]] = vao; self._static_bufs.extend(bufs)
+        self.vesgl = None                      # 1.3.67 F5: vesicula deformable (solo con vesicula.on; sin ella ni un objeto GL)
+        if getattr(tissue, "vesicula", None) is not None:
+            _cv = (((cfg.get("contexto_cfg") or {}).get("vesicula_color_efectivo") or {}).get("media")) or colors.get("vesicula", (0.8, 0.8, 0.8))
+            self.vesgl = VesiculaGL(ctx, self.p_mesh, tissue.vesicula, _cv)
+            self._vmid_ves = None
         if self.smap is not None:              # F4: proyectores estaticos (solo posicion), una vez
             self._init_smap_estaticas(tissue)
         # 1.3.44: contexto anatomico (solo con --contexto on: el tejido trae la malla). Apagado: ni un objeto GL nuevo.
@@ -1087,6 +1126,8 @@ class LapRenderer:
                     vao = self.static_done.get(s["name"], vao)
                 if not self._ayuda and s.get("kind") == "referencia":
                     continue                   # 1.3.60: capa de ayuda apagada (contexto encendido)
+                if self.vesgl is not None and s.get("kind") == "vesicula":
+                    continue                   # 1.3.67 F5: la vesicula deformable sustituye al tubo (la fisica de las capsulas sigue)
                 if self.realista:              # 1.3.54: material por tipo de estructura (ligada = gris didactico)
                     ligada = s["name"] in getattr(t, "vasos_ligados", {}) and not vpi
                     _u(pm, "mid", 10.0 if ligada else self._smid[i_]); _u(pm, "self_id", float(i_))
@@ -1097,6 +1138,12 @@ class LapRenderer:
                         vao_.render()
                     continue
                 vao.render()
+            if self.vesgl is not None:         # 1.3.67 F5: vesicula deformable
+                if self.realista:
+                    if self._vmid_ves is None:
+                        self._vmid_ves = next((self._smid[i_] for i_, s_ in enumerate(t.scene.structures) if s_.get("kind") == "vesicula"), 2.0)
+                    _u(pm, "mid", float(self._vmid_ves)); _u(pm, "self_id", -1.0)
+                self.vesgl.draw(getattr(t, "vesicula", None))
         if self.ctxgl is not None:             # 1.3.44: organos de contexto (programa propio, un draw call)
             with tm.pase("contexto"):
                 self.ctxgl.draw(mvp, eye, self.rc["light_power"], self.ctxgl.tips_uniform(getattr(t.ctx_contacto, "ultimo", None)))
@@ -1336,6 +1383,8 @@ class LapRenderer:
         self._released = True
         if getattr(self, "f6", None) is not None:
             self.f6.release()
+        if getattr(self, "vesgl", None) is not None:
+            self.vesgl.release()
         if getattr(self, "timers", None) is not None:
             self.timers.release()
         for nm in ("vao_extra_sm", "vao_extra", "b_extra_pos", "b_extra_nrm", "b_extra_col", "b_extra_bld", "b_extra_idx"):
