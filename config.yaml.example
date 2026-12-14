@@ -165,6 +165,9 @@ render:                 # 1.3.48
   # auto (defecto) = activo en colecistectomia; true = en todos los procedimientos; false = aspecto clasico (identico a 1.3.53).
   # Tecla w: alterna realista/clasico en vivo.
   shader_realista: auto
+  # 1.3.66 (Bloque D F6): procedimientos con el shader realista cuando shader_realista es auto. "todos" = los 19.
+  # Ausente (defecto) = solo colecistectomia, como 1.3.54. shader_realista: true/false sigue mandando.
+  # realista_procs: todos          # o [pelvis, vats, tamis, ...]
 # 1.3.51: selector rapido de instrumento por mano (misma pinza fisica, solo cambia el rol): barra abajo a la derecha o teclas
 # i (izquierda) / I (derecha), e = energia Min/Max, f = Freeze de la mano asistente, F = Freeze de la otra, H = ocultar la interfaz.
 instrumentos:

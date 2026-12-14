@@ -13,6 +13,8 @@ oclusion, espejo de pantalla) se conservan: solo se insertan lineas.
 - Rebote rojizo de cavidad, vineta optica sutil y tone-mapping filmico ACES (sin quemar los brillos humedos).
 - uniform real_on: la tecla w alterna el aspecto en vivo sin recompilar (0 = formulas de 1.3.53).
 Valores visuales APROXIMADOS (no calibrados contra tejido real)."""
+import re
+
 import numpy as np
 
 # procedimientos con el shader realista activo por defecto (ademas de render.shader_realista del JSON del procedimiento)
@@ -32,12 +34,27 @@ def _bool(v):
     return bool(v)
 
 
+def realista_procs(cfg, local_cfg=None):
+    """1.3.66 (Bloque D F6): render.realista_procs = lista de procedimientos (o "todos") con el shader realista en 'auto'.
+    config.yaml manda sobre el JSON. Ausente/vacio = None (comportamiento de 1.3.54: solo PROCS_DEFECTO)."""
+    for src in ((local_cfg or {}).get("render"), (cfg or {}).get("render")):
+        if isinstance(src, dict) and src.get("realista_procs") not in (None, "", []):
+            v = src["realista_procs"]
+            if isinstance(v, str):
+                v = [x for x in re.split(r"[,\s]+", v) if x]
+            return [str(x).strip().lower() for x in v]
+    return None
+
+
 def resolver(cfg, local_cfg=None, procedure=None):
-    """render.shader_realista efectivo: config.yaml (true/false) manda; 'auto'/ausente = JSON del procedimiento
-    (render.shader_realista) o PROCS_DEFECTO."""
+    """render.shader_realista efectivo: config.yaml (true/false) manda; 'auto'/ausente = render.realista_procs (1.3.66),
+    JSON del procedimiento (render.shader_realista) o PROCS_DEFECTO."""
     lv = ((local_cfg or {}).get("render") or {}).get("shader_realista", "auto") if isinstance((local_cfg or {}).get("render"), dict) else "auto"
     if lv is not None and str(lv).strip().lower() != "auto":
         return _bool(lv)
+    rp = realista_procs(cfg, local_cfg)
+    if rp is not None and ("todos" in rp or "all" in rp or str(procedure).lower() in rp):
+        return True
     jv = (cfg.get("render") or {}).get("shader_realista")
     if jv is not None and str(jv).strip().lower() != "auto":
         return _bool(jv)

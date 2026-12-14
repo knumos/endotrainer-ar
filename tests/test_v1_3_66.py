@@ -76,3 +76,40 @@ class LineaDeGrapas1366(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+try:
+    import moderngl  # noqa: F401
+    from endotrainer.sim3d import app3d
+    HAS_GL = HAS_TI
+except Exception:  # pragma: no cover
+    HAS_GL = False
+
+
+class RealistaProcs1366(unittest.TestCase):
+    def test_resolver(self):
+        from endotrainer.sim3d import shader_realista as SR
+        self.assertFalse(SR.resolver({"render": {}}, {}, "pelvis"))                           # defecto: como 1.3.54
+        self.assertTrue(SR.resolver({"render": {}}, {}, "colecistectomia"))
+        self.assertTrue(SR.resolver({"render": {}}, {"render": {"realista_procs": "todos"}}, "pelvis"))
+        self.assertTrue(SR.resolver({"render": {}}, {"render": {"realista_procs": "vats, tamis"}}, "tamis"))
+        self.assertFalse(SR.resolver({"render": {}}, {"render": {"realista_procs": ["vats"]}}, "pelvis"))
+        self.assertTrue(SR.resolver({"render": {"realista_procs": ["pelvis"]}}, {}, "pelvis"))  # JSON
+        self.assertFalse(SR.resolver({"render": {}}, {"render": {"realista_procs": "todos", "shader_realista": False}}, "pelvis"))
+
+    @unittest.skipUnless(HAS_GL, "moderngl/taichi")
+    def test_todos_los_procedimientos_compilan_y_cambian(self):
+        backend.init(["cpu"])
+        for proc in app3d.PROCEDURES:
+            sim = app3d.Sim3D(320, 180, "test", "cpu", local_cfg={"contexto": "off", "render": {"realista_procs": "todos"}},
+                              verbose=False, procedure=proc)
+            try:
+                R0, t0 = sim.scope.pose(); raw = app3d.synthetic_box_frame(sim, R0, t0, 320, 180); r = sim.renderer
+                self.assertTrue(r.realista, proc)
+                self.assertFalse(any("shader_realista" in a for a in r.rd_avisos), proc)    # compilo sin fallback
+                with r.ctx:
+                    on = r.render(raw, sim.K, R0, t0, 1.0, [], 0.96).astype(int)
+                    r.set_realista(False); cl = r.render(raw, sim.K, R0, t0, 1.0, [], 0.96).astype(int)
+                self.assertGreater(float(np.abs(on - cl).mean()), 0.5, proc)
+            finally:
+                sim.renderer.release()
