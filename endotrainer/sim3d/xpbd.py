@@ -33,6 +33,44 @@ def _propagar(lab, Ta, n):
 
 _XH_CACHE = {}                                   # 1.3.63 (Phys): asentar_home -> xh (por hash de la entrada)
 
+
+def _xh_disco_dir():
+    """1.3.65: carpeta de la cache en disco del reposo asentado (ENDOTRAINER_CACHE; por defecto la cache del usuario)."""
+    import os
+    d = os.environ.get("ENDOTRAINER_CACHE")
+    if not d:
+        base = os.environ.get("LOCALAPPDATA") or os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
+        d = os.path.join(base, "endotrainer", "xh")
+    return d
+
+
+def _xh_disco_leer(key):
+    import os
+    if os.environ.get("ENDOTRAINER_XH_DISCO", "1") == "0":
+        return None
+    try:
+        p = os.path.join(_xh_disco_dir(), key + ".npy")
+        return np.load(p) if os.path.exists(p) else None
+    except Exception:                                    # cache corrupta o sin permiso: se recalcula
+        return None
+
+
+def _xh_disco_escribir(key, arr):
+    import os
+    if os.environ.get("ENDOTRAINER_XH_DISCO", "1") == "0":
+        return
+    try:
+        d = _xh_disco_dir(); os.makedirs(d, exist_ok=True)
+        tmp = os.path.join(d, key + ".%d.tmp.npy" % os.getpid()); np.save(tmp, np.asarray(arr, np.float32)); os.replace(tmp, os.path.join(d, key + ".npy"))
+        fs = sorted((os.path.getmtime(os.path.join(d, f)), f) for f in os.listdir(d) if f.endswith(".npy"))
+        for _, f in fs[:-32]:                            # como mucho 32 entradas
+            try:
+                os.remove(os.path.join(d, f))
+            except OSError:
+                pass
+    except Exception:
+        pass
+
 @ti.data_oriented
 class XPBDSolver:
     def __init__(self, scene, cfg, csr=None):
@@ -439,6 +477,10 @@ class XPBDSolver:
         for f_ in (self.x, self.v, self.w, self.tet, self.mu, self.lam, self.active, self.sa, self.sb, self.sr):
             h_.update(np.ascontiguousarray(f_.to_numpy()).tobytes())
         key = h_.hexdigest(); hit = _XH_CACHE.get(key)
+        if hit is None:                                  # 1.3.65: cache en DISCO (otro proceso / siguiente arranque)
+            hit = _xh_disco_leer(key)
+            if hit is not None:
+                _XH_CACHE[key] = hit
         if hit is not None:
             self.x.from_numpy(hit); self.xh.from_numpy(hit); self.xp.from_numpy(hit); self.v.fill(0)
             self._home_h = None
@@ -451,6 +493,7 @@ class XPBDSolver:
         if len(_XH_CACHE) > 8:
             _XH_CACHE.pop(next(iter(_XH_CACHE)))
         _XH_CACHE[key] = self.x.to_numpy().copy()
+        _xh_disco_escribir(key, _XH_CACHE[key])
 
     def home_desconectar(self, T, active):
         """Tras _deactivate: home_k = 0 en los vertices sin tets activos o en componentes sin ningun vertice fijo."""

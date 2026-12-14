@@ -37,3 +37,30 @@ class SinEngrapadoraDibujada(unittest.TestCase):
         from endotrainer.sim3d import app3d
         src = inspect.getsource(app3d.Sim3D.overlay_v1351)
         self.assertNotIn("banda", src)
+
+
+class CacheDiscoReposoAsentado(unittest.TestCase):
+    """1.3.65: el reposo asentado (xh) se guarda en disco por hash; otro proceso lo lee igual bit a bit."""
+
+    def test_disco_igual_y_mismo_estado(self):
+        import os, tempfile
+        from endotrainer.sim3d import xpbd as XP, backend
+        backend.init(["cpu"], verbose=False)
+        from endotrainer.sim3d.tissue import Tissue3D
+        from endotrainer.sim3d import app3d
+        d = tempfile.mkdtemp(); old = os.environ.get("ENDOTRAINER_CACHE"); os.environ["ENDOTRAINER_CACHE"] = d
+        try:
+            t1 = Tissue3D(app3d.proc_cfg("pelvis"), "test")
+            if not hasattr(t1.scene, "home_k"):
+                self.skipTest("soporte apagado")
+            self.assertEqual(len([f for f in os.listdir(d) if f.endswith(".npy")]), 1)
+            xh1 = t1.solver.xh.to_numpy().copy()
+            XP._XH_CACHE.clear()                                   # como un proceso nuevo
+            t2 = Tissue3D(app3d.proc_cfg("pelvis"), "test")
+            self.assertTrue(np.array_equal(xh1, t2.solver.xh.to_numpy()))
+            self.assertTrue(np.array_equal(t1.positions(), t2.positions()))
+        finally:
+            if old is None:
+                os.environ.pop("ENDOTRAINER_CACHE", None)
+            else:
+                os.environ["ENDOTRAINER_CACHE"] = old
