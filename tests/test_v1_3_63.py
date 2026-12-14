@@ -218,7 +218,7 @@ class Tejido(unittest.TestCase):
 class Version(unittest.TestCase):
     def test_version(self):
         import endotrainer
-        self.assertEqual(endotrainer.__version__, "1.3.67")
+        self.assertEqual(endotrainer.__version__, "1.3.68")
 
 
 if __name__ == "__main__":

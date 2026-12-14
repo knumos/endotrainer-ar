@@ -256,8 +256,8 @@ class SinPinzaFantasma(unittest.TestCase):
 class VersionYDocs(unittest.TestCase):
     def test_version_y_docs(self):
         import endotrainer
-        self.assertEqual(endotrainer.__version__, "1.3.67")
-        self.assertEqual(json.load(open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8"))["version"], "1.3.67")
+        self.assertEqual(endotrainer.__version__, "1.3.68")
+        self.assertEqual(json.load(open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8"))["version"], "1.3.68")
         for rel in ("README.md", "FEATURES.md"):
             txt = open(os.path.join(ROOT, rel), encoding="utf-8").read()
             self.assertIn("1.3.55", txt, rel); self.assertIn("apertura_auto", txt, rel)
