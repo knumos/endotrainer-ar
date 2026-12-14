@@ -292,6 +292,10 @@ session:
 # 1.3.61 Bloque D F2 (Phys): vasos vivos (sellado bipolar, corte con tijera, retroceso de los cabos). APAGADO por defecto.
 #   vaso_proc: {on: false, legacy: true}    # legacy = mantiene la ligadura aproximada de siempre hasta validar
 #   vaso: {prestretch: 1.2, damping: 0.15}  # pretension (1.1-1.5) y amortiguamiento de la curva del vaso
+# 1.3.62 Bloque D F3 (Phys): sangrado procedural, control, succion e irrigacion. APAGADO por defecto.
+#   sangrado_proc: {on: false}
+#   sangrado: {q_ref_ml_s: 1.5, r_ref_mm: 2.0, q_max_ml_s: 3.0, pulso_lpm: 75, presion_radio_mm: 5, presion_factor: 0.1, venoso_coag_s: 20, escala_vis: 1.0}
+#   succion: {on: false, tasa_ml_s: 8, radio_mm: 6, irrigacion_ml_s: 10}   # rol Succion/Irrig. (i/I): pinza cerrada = aspira, pedal/clic der. = irriga
 entrenamiento:
   puntuacion: {estrellas_2: 60, estrellas_3: 85}
   progresion: {bloqueo_obligatorio: true, instructor_desbloqueo: true, libres: []}

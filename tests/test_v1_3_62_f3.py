@@ -56,6 +56,11 @@ class Parametros(unittest.TestCase):
         self.assertEqual(scoring.COLUMNS[-8:], V1362); self.assertEqual(entrenamiento.COLUMNS[-8:], V1362)
         i = scoring.COLUMNS.index("grapados"); self.assertEqual(scoring.COLUMNS[i + 1:], V1362)
 
+    def test_version(self):
+        import endotrainer
+        self.assertEqual(endotrainer.__version__, "1.3.62")
+        self.assertEqual(json.load(open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8"))["version"], "1.3.62")
+
     def test_glsl_inyeccion(self):
         from endotrainer.sim3d import sangre_vis as SV
         from endotrainer.sim3d.render_gl import FS_MESH as FS

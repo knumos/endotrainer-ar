@@ -131,6 +131,9 @@ La anatomía y las métricas son aproximadas. No se recogen datos de pacientes: 
 
 La carpeta [`web/`](web/) es un **simulador web anterior, congelado**. Ya no se actualiza a la par del motor 3D de escritorio.
 
+### Novedades de la 1.3.62
+- **Sangrado, control, succión e irrigación (Bloque D, fase F3 de Phys), apagado por defecto** (`sim3d_gpu.sangrado_proc.on`, `sim3d_gpu.succion.on`): el caudal sigue Q ∝ r⁴ (1,5 ml/s a 2 mm, tope 3 ml/s), la arteria late a 75 lpm con chorro y la sangre se acumula en un charco realista; la pinza cerrada encima reduce el caudal ×0,1, el venoso coagula a los 20 s y el arterial necesita sello bipolar. Con el rol **Succión/Irrig.** (i/I) la pinza cerrada aspira 8 ml/s y el pedal irriga; no se dibuja ningún instrumento. Columnas nuevas al final del CSV (`sangre_ml`, `sangrado_control_s`, `succion_ml`, …).
+
 ### Novedades de la 1.3.61
 - **Retorno guiado tras soltar (revisión de Phys), apagado por defecto** (`sim3d_gpu.retorno: {on: false, tau_s: 0.12, fin_frac: 0.012}`): el tejido vuelve a su sitio en ~0,3 s sin rebote (undershoot 0,02 mm frente a 1,2 mm). El soporte local se ancla al reposo asentado y los cabos cortados ya no vuelven a su sitio; `zonas_rigidez` avisa e ignora `mat` desconocido o `mult` fuera de 0,1–50.
 - **Vasos vivos (Bloque D, fase F2 de Phys), apagado por defecto** (`sim3d_gpu.vaso_proc.on`): el conducto cístico y la arteria cística son curvas con **pretensión** (`vaso.prestretch` 1,2). La bipolar cerrada con energía los **sella** (se blanquean y aplanan), la tijera los **corta** y los cabos **se retraen**. Cortar entre dos sellos separados ≥ 6 mm es un corte limpio; cortar sin sellar **sangra** (se controla con energía, como siempre). Con el contexto encendido, las zonas de clip/corte de Anat (invisibles) clasifican cada sello y corte. Apagado = 1.3.60 idéntico.
@@ -374,6 +377,9 @@ This is a **training prototype**. It is **not a medical device**, it is not inte
 Anatomy and scores are approximate. The project does not collect patient data: point the camera only at the practice box; sessions are stored locally (metrics and, if enabled, video of the box).
 
 The [`web/`](web/) folder is a **frozen earlier web simulator**. It is no longer kept in step with the desktop 3D engine.
+
+### What's new in 1.3.62
+**Bleeding, control, suction and irrigation (Block D, phase F3), off by default** (`sim3d_gpu.sangrado_proc.on`, `sim3d_gpu.succion.on`): flow follows Q ∝ r⁴ (1.5 ml/s at 2 mm, capped at 3 ml/s), arteries pulse at 75 bpm with a jet and blood collects in a realistic pool; a closed grasper over the source cuts flow ×0.1, venous bleeding clots in 20 s and arterial bleeding needs a bipolar seal. With the **Suction/Irrig.** role (i/I) the closed grasper aspirates 8 ml/s and the pedal irrigates; no instrument is drawn. New CSV columns at the end (`sangre_ml`, `sangrado_control_s`, `succion_ml`, ...).
 
 ### What's new in 1.3.61
 **Guided return after release (Phys review), off by default** (`sim3d_gpu.retorno: {on: false, tau_s: 0.12, fin_frac: 0.012}`): released tissue returns in ~0.3 s without rebound (0.02 mm undershoot vs 1.2 mm). Local support is anchored to the settled rest and cut stumps no longer spring back; `zonas_rigidez` warns and ignores an unknown `mat` or `mult` outside 0.1–50.

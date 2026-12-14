@@ -40,6 +40,19 @@
 - Colon: anastomosis termino-terminal de colon. Nudo de cirujano en todas las anastomosis.
 
 
+## 1.3.62 (sobre 1.3.61) — Bloque D F3: sangrado, control, succión e irrigación
+
+Todo APAGADO por defecto (`sim3d_gpu.sangrado_proc.on` y `sim3d_gpu.succion.on` false): sin ningún objeto nuevo y física bit a bit de la 1.3.61 (mismos hashes de F1).
+
+**Spec de Phys `SPEC_BLOQUE_D.md` §F3, `endotrainer/sim3d/sangrado_proc.py`:**
+- Caudal Q ∝ r⁴: `sangrado.q_ref_ml_s` 1,5 a `r_ref_mm` 2 (radio), tope `q_max_ml_s` 3. Fuentes: los vasos vivos de F2 (corte sin sellar: arteria/vena con su radio; el conducto no sangra) y los eventos `tissue.bleeds` (desgarro menor 0,5 mm, venoso 1 mm, arterial = radio de la arteria crítica más cercana).
+- Pulso arterial 75 lpm: q = Q·(0,45 + 0,55·max(0, sin 2πft)); chorro de gotas a 0,5–0,9 m/s (`Gotas.emitir`); el venoso va directo al charco.
+- Charco: `CharcoMundo` con canal de agua (a_w) y nivel común, nivelado en 12 sub-iteraciones por paso; ml ↔ m³ con `sangrado.escala_vis`; masa conservada (emitida = charco + en vuelo + aspirada + fuera) dentro de ±1 % (exacta en los tests).
+- Control: pinza cerrada a ≤ 5 mm → caudal ×0,1 (τ 0,1 s, < 1 s); el venoso/menor coagula solo a los 20 s; el arterial solo para con sello bipolar (bipolar cerrada + energía T_SELLO·SELLADO_OK) o con el sello del vaso vivo (con `sangrado_proc.on` el vaso exige bipolar estricta). No hay rol de clip: la bipolar hace de clip (como en F2).
+- Succión/irrigación con el rol **Succión/Irrig.** (teclas i/I para elegirlo en cada mano): pinza real CERRADA = aspira 8 ml/s en r ≤ 6 mm (si la punta está a ≤ 10 mm del nivel) y se lleva el humo a ≤ 15 mm; pedal/clic derecho = irriga 10 ml/s con gotas de agua claras. La cánula no agarra ni da energía. No se dibuja ningún instrumento: solo cambia el fluido.
+- Eventos `sangrado_proc` y `sangrado_detenido`; columnas CSV al final (después de `grapados`): `sangre_ml`, `sangrado_control_s`, `sellados_bipolares`, `cortes_sangrantes_proc`, `grapado_espera_s`, `contratraccion_pct`, `succion_ml`, `vesicula_perforaciones` (las de F4/F5 quedan a 0).
+- Render realista: charco RGBA con Beer–Lambert sobre la sangre (oscuro donde es profundo, translúcido en el borde, diluido con agua), brillo especular, solo sobre el tejido; gotas sombreadas de sangre y de agua; la irrigación lava la mancha.
+
 ## 1.3.61 (sobre 1.3.60) — Bloque D F2 (vasos vivos), revisión de Anat y revisión de Phys de F1
 
 Tres commits: (1) F2, (2) Anat, (3) arreglos de F1 de la revisión de Phys + retorno guiado. El texto «(1/2)»/«(2/2)» de abajo es el de los dos primeros.
