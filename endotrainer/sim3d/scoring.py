@@ -19,7 +19,10 @@ COLUMNS = ["fecha", "procedimiento", "duracion_s", "puntuacion", "seguridad", "p
            "fuera_campo_eventos", "fuera_campo_s", "penalizacion_uniforme",
            # 1.3.53: Bloque C (dianas, anillos, flexion excesiva, anatomia AR, grapados), tambien AL FINAL
            "dianas_limpias", "anillos_colocados", "flexion_excesiva_eventos", "anatomia_aciertos", "anatomia_errores",
-           "grapados"]
+           "grapados",
+           # 1.3.62: Bloque D (orden de la spec de Phys), tambien AL FINAL
+           "sangre_ml", "sangrado_control_s", "sellados_bipolares", "cortes_sangrantes_proc", "grapado_espera_s",
+           "contratraccion_pct", "succion_ml", "vesicula_perforaciones"]
 LEVEL_COLUMNS = COLUMNS[COLUMNS.index("nivel"):]
 
 

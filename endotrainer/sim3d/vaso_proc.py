@@ -162,6 +162,9 @@ class VasosProc:
             self.map.append(seg_ini.get(i))          # (inicio, n) en solver.sa/sb/sr
         z0 = float(np.mean([v.a[2] for v in self.vasos] + [v.b[2] for v in self.vasos])) if self.vasos else 0.0
         mp = {"separacion_sellos_mm": float(self.p["separacion_corte_mm"]), "z_tol_mm": 25.0}
+        from .sangrado_proc import sangrado_on
+        if sangrado_on(cfg):                         # 1.3.62 F3: el arterial solo se controla con bipolar hasta SELLADO_OK
+            mp["control_estricto"] = True
         self.model = VesselEnergyModel(self.vasos, z0, p=mp)
         self._ev = 0; self._bleed_map = []          # [(Bleed del modelo, dict de tissue.bleeds)]
         self._sellos = [set() for _ in self.vasos]

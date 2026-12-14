@@ -534,9 +534,10 @@ class IntegracionTest(unittest.TestCase):
 
     def test_metricas_csv_columnas_al_final(self):
         from endotrainer.sim3d import scoring
-        self.assertEqual(COLUMNAS[-len(COLUMNAS_V1353):], COLUMNAS_V1353)
+        from endotrainer.sim3d.metricas_uniformes import COLUMNAS_V1362          # 1.3.62: Bloque D detras
+        self.assertEqual(COLUMNAS[-len(COLUMNAS_V1353) - len(COLUMNAS_V1362):-len(COLUMNAS_V1362)], COLUMNAS_V1353)
         self.assertEqual(scoring.COLUMNS[-len(COLUMNAS):], COLUMNAS); self.assertEqual(ent.COLUMNS[-len(COLUMNAS):], COLUMNAS)
-        self.assertEqual(ent.COLUMNS[-1], "grapados")
+        self.assertEqual(ent.COLUMNS[-1 - len(COLUMNAS_V1362)], "grapados"); self.assertEqual(ent.COLUMNS[-1], "vesicula_perforaciones")
         m = MetricasUniformes("drill_ring_tower", field_m=FIELD)
         m.extra.update(anillos_colocados=3, flexion_excesiva_eventos=2, grapados=1)
         r = m.report(); self.assertEqual(r["anillos_colocados"], 3); self.assertEqual(r["dianas_limpias"], 0)

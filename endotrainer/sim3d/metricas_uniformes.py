@@ -20,6 +20,11 @@ COLUMNAS = ["economia_izq_cm", "economia_der_cm", "colisiones_pinzas", "tension_
 COLUMNAS_V1353 = ["dianas_limpias", "anillos_colocados", "flexion_excesiva_eventos", "anatomia_aciertos", "anatomia_errores",
                   "grapados"]
 COLUMNAS = COLUMNAS + COLUMNAS_V1353      # 1.3.53: siempre AL FINAL
+# 1.3.62 (Bloque D, orden de la spec de Phys, tras grapados): F2/F3 las rellenan ya; grapado_espera_s y contratraccion_pct
+# (F4) y vesicula_perforaciones (F5) quedan en 0 hasta su fase (asi ninguna fase posterior tiene que insertar columnas)
+COLUMNAS_V1362 = ["sangre_ml", "sangrado_control_s", "sellados_bipolares", "cortes_sangrantes_proc", "grapado_espera_s",
+                  "contratraccion_pct", "succion_ml", "vesicula_perforaciones"]
+COLUMNAS = COLUMNAS + COLUMNAS_V1362
 MIN_PASO_M, MAX_PASO_M = 0.0005, 0.040
 R_TOOL_M = 0.0025
 REARME_M = 0.004
@@ -137,6 +142,7 @@ class MetricasUniformes:
                 "tension_excesiva_s": round(self.tension_s, 2), "fuera_campo_eventos": int(self.fuera_eventos),
                 "fuera_campo_s": round(self.fuera_s, 2), "penalizacion_uniforme": round(self.penalizacion(), 2),
                 **{c: int(self.extra.get(c, 0) or 0) for c in COLUMNAS_V1353},
+                **{c: round(float(self.extra.get(c, 0) or 0), 2) for c in COLUMNAS_V1362},
                 "pesos": dict(self.pesos)}
 
 

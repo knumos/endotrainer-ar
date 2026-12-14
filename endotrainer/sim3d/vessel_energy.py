@@ -227,9 +227,16 @@ class VesselEnergyModel:
             nv = self._near_vessel(pos)
             # control de sangrado: cualquier energia sobre el munon
             coag = energy and (role in ("bipolar", "monopolar") or role == "maryland")
+            estricto = bool(self.p.get("control_estricto"))   # 1.3.62 F3: solo bipolar CERRADA hasta SELLADO_OK
+            if estricto:
+                coag = energy and role == "bipolar" and jaw == "CERRADA"
             if coag:
                 for b in self.bleeds:
                     if b.active() and float(np.linalg.norm(b.pos[:2] - pos[:2])) <= self.r_ctrl:
+                        if estricto:
+                            b.sello_s = getattr(b, "sello_s", 0.0) + dt
+                            if b.sello_s < T_SELLO.get(mode, T_SELLO["Max"]) * SELLADO_OK:
+                                continue
                         b.controlled_t = now; sg = b.vessel.segs[b.k]
                         sg.sealed = 1.0; sg.charred = max(sg.charred, 0.3); sg.flatten()
                         for c in self.complicaciones:

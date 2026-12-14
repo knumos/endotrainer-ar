@@ -1934,6 +1934,38 @@
    "separacion_corte_mm": 6.0,
    "_nota": "1.3.61 F2: pretension L = L0/prestretch (rango 1.1-1.5); damping por frame (CurveXPBD); compliance por arista y masa efectiva (vaso + tejido adherido) ajustadas para que el cabo llegue al 90 % del retroceso en 0.2-0.4 s con overshoot < 10 % (cabo de 4 aristas, corte en la zona media: 0,33 s / 8,9 %; 3 aristas 0,23 s / 20 %, 2 aristas 0,15 s / 35 %, 5-6 aristas 0,45-0,62 s). APROXIMADO"
   },
+  "sangrado_proc": {
+   "on": false,
+   "_nota": "1.3.62 Bloque D F3 (Phys): sangrado con caudal Q = q_ref (r/r_ref)^4, pulso, control (presion, sello, coagulo), charco con masa conservada. OFF = 1.3.61 bit a bit"
+  },
+  "sangrado": {
+   "q_ref_ml_s": 1.5,
+   "r_ref_mm": 2.0,
+   "q_max_ml_s": 3.0,
+   "pulso_lpm": 75.0,
+   "pulso_base": 0.45,
+   "pulso_amp": 0.55,
+   "chorro_v_m_s": [0.5, 0.9],
+   "escala_vis": 1.0,
+   "presion_radio_mm": 5.0,
+   "presion_factor": 0.1,
+   "presion_tau_s": 0.1,
+   "venoso_coag_s": 20.0,
+   "r_menor_mm": 0.5,
+   "r_venoso_mm": 1.0,
+   "gotas_s": 60.0,
+   "_nota": "1.3.62 F3: valores de la spec de Phys (Q_ref 1,5 ml/s a 2 mm, tope 3 ml/s, pulso 0,45 + 0,55 max(0, sin) a 75 lpm, chorro 0,5-0,9 m/s, mordaza cerrada a <= 5 mm -> x 0,1, venoso coagula a los 20 s). escala_vis: ml -> m^3 del charco (1 = volumen real). APROXIMADO: r_menor/r_venoso, presion_tau_s, gotas_s"
+  },
+  "succion": {
+   "on": false,
+   "tasa_ml_s": 8.0,
+   "radio_mm": 6.0,
+   "alcance_mm": 10.0,
+   "irrigacion_ml_s": 10.0,
+   "humo_radio_mm": 15.0,
+   "gotas_agua_s": 40.0,
+   "_nota": "1.3.62 F3: rol Succion/Irrig. del selector (i / I): mordaza CERRADA = aspira 8 ml/s en r <= 6 mm (spec) y el humo cercano; pedal = irriga agua clara. La canula no agarra ni da energia. APROXIMADO: alcance_mm, irrigacion_ml_s, humo_radio_mm, gotas_agua_s"
+  },
   "materials": {
    "grasa": {
     "E": 3000.0,

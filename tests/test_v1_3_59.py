@@ -78,7 +78,7 @@ class Registro(unittest.TestCase):
         self.assertEqual(orden[-2:], list(IDS))                               # se desbloquean tras el Ring Tower
 
     def test_sin_columnas_csv_nuevas(self):
-        self.assertEqual(ent.COLUMNS[-1], "grapados")
+        self.assertEqual(ent.COLUMNS[ent.COLUMNS.index("grapados") + 1], "sangre_ml")     # 1.3.62: Bloque D detras
 
 
 class Intestino(unittest.TestCase):

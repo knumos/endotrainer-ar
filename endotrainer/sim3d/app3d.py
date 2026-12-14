@@ -623,7 +623,7 @@ class Sim3D:
         self.c["fisica_perf"], _fpa = fisica_perf_cfg((local_cfg.get("sim3d_gpu") or {}).get("fisica_perf"))
         for _m in _fpa:
             print("[aviso]", _m)
-        for _k in ("vaso_proc", "vaso", "retorno", "amort", "soporte"):   # 1.3.61: overrides de config.yaml sim3d_gpu (OFF por defecto)
+        for _k in ("vaso_proc", "vaso", "retorno", "amort", "soporte", "sangrado_proc", "sangrado", "succion"):   # 1.3.61: overrides de config.yaml sim3d_gpu (OFF por defecto)
             _lv = (local_cfg.get("sim3d_gpu") or {}).get(_k)
             if isinstance(_lv, dict):
                 self.c[_k] = {**(self.c.get(_k) or {}), **_lv}
@@ -1564,6 +1564,13 @@ class Sim3D:
                 ex.update(anatomia_aciertos=a.aciertos, anatomia_errores=a.errores)
             if g is not None:
                 ex.update(grapados=g.disparos)
+            vp_ = getattr(T, "vasos_proc", None)        # 1.3.62 F3: columnas de Phys (0 si el modo no las usa)
+            if vp_ is not None:
+                ex.update(sellados_bipolares=vp_.sellados, cortes_sangrantes_proc=int(vp_.model.cortes_sangrantes))
+            fl_ = getattr(T, "fluido", None)
+            if fl_ is not None:
+                ex.update(sangre_ml=round(fl_.emitido_ml, 2), sangrado_control_s=round(fl_.control_s(), 2),
+                          succion_ml=round(fl_.succion_b_ml + fl_.succion_w_ml, 2))
             m.extra.update(ex)
 
     def fx_queue(self):
@@ -1581,9 +1588,10 @@ class Sim3D:
         if now < float(getattr(self, "pedal_until", -1.0)):
             # pedal (espacio) -> tambien la mano con rol de ENERGIA (bipolar/monopolar) del selector; solo se AÑADE
             # energia (la mano del raton sigue como antes): con los roles por defecto nada cambia respecto a 1.3.50
+            suc = str((self.c.get("succion") or {}).get("on", False)).strip().lower() in ("1", "true", "on", "yes", "si", "sí")
             for t_ in out.values():
-                if t_.get("energia") and not t_.get("frozen"):
-                    t_["cautery"] = True
+                if (t_.get("energia") or (suc and t_.get("role") == "succion")) and not t_.get("frozen"):
+                    t_["cautery"] = True             # 1.3.62 F3: con succion.on el pedal tambien irriga con la canula
         self._last_tools = out
         return out
 

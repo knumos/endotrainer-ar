@@ -120,6 +120,10 @@ class Tissue3D:
         from . import vaso_proc as VP              # 1.3.61 F2 (OFF por defecto: ningun objeto nuevo)
         if VP.vaso_proc_on(self.cfg):
             self.vasos_proc = VP.VasosProc(self, self.cfg)
+        self.fluido = None
+        from . import sangrado_proc as SP          # 1.3.62 F3 (OFF por defecto: ningun objeto nuevo)
+        if SP.activo(self.cfg):
+            self.fluido = SP.FluidoProc(self, self.cfg)
         self.cvs_at = None; self.cvs_blocked = 0; self._last_cvs_block = {}          # G5
         self.keep_fat_hits = 0; self._last_keep = {}                                  # G7
         if getattr(self, "ctx_contacto", None) is not None:
@@ -539,6 +543,8 @@ class Tissue3D:
         self.t = now
         tdt = event_dt(self.timers, dt, now, self._t_last); self._t_last = now   # temporizadores de eventos (no el solver)
         cfg = self.cfg; gc = cfg["grasp"]
+        if self.fluido is not None:                     # 1.3.62 F3: la canula (rol succion) no agarra ni da energia
+            tools = self.fluido.preparar(tools)
         x = self.positions()
         tips = [None, None]; tr = [0.0, 0.0]; owners = [None, None]
         for h, (hand, tl) in self._slots(tools):
@@ -584,6 +590,8 @@ class Tissue3D:
         if self.grab:
             self._check_tear(now)
         self._smoke_step(tdt)
+        if self.fluido is not None:                     # 1.3.62 F3: sangre, charco, succion e irrigacion
+            self.fluido.update(now, dt)
         self._exposure(now)
         if self.cfg.get("cvs_gate") and self.cvs_at is None:
             self.cvs_ok(now)
@@ -806,7 +814,7 @@ class Tissue3D:
             self.cautery_s += cc["interval_s"]
             self._emit_smoke(p, 12)
             for b in self.bleeds:
-                if b["coag"] is None and np.linalg.norm(b["p"] - p) < self.cfg["bleed"]["radius_m"]:
+                if b["coag"] is None and np.linalg.norm(b["p"] - p) < self.cfg["bleed"]["radius_m"] and b.get("tipo_proc") != "arterial":
                     b["coag"] = now; self._event("coagulacion", now)
             per_hand = bool(self.cfg.get("alertas_por_mano", True))     # 1.3.29: por mano en todos los modos (false = 1.3.28)
             ka = ("energia", hand) if per_hand else ("energia", name)
@@ -990,4 +998,5 @@ class Tissue3D:
                    if self.keep_zones else {}),
                 **({"contexto": self.ctx_contacto.report()} if getattr(self, "ctx_contacto", None) is not None else {}),
                 **({"vasos_proc": self.vasos_proc.report()} if getattr(self, "vasos_proc", None) is not None else {}),
+                **({"fluido": self.fluido.report()} if getattr(self, "fluido", None) is not None else {}),
                 "eventos": self.events[-50:]}
