@@ -131,6 +131,9 @@ La anatomía y las métricas son aproximadas. No se recogen datos de pacientes: 
 
 La carpeta [`web/`](web/) es un **simulador web anterior, congelado**. Ya no se actualiza a la par del motor 3D de escritorio.
 
+### Novedades de la 1.3.63
+- **Revisión de Phys y de Anat, sin cambios de puntuación.** Con el contexto encendido la óptica arranca más cerca (el campo llena ~91 % de la imagen), la grasa del triángulo baja en rampa suave y su borde ya no sale en escalones. Los eventos de los vasos vivos son más correctos: el conducto cortado sin clipar da **fuga biliar** (no sangrado arterial) y los sellos se clasifican por su extensión. Hay un rol **clip** opcional (`sim3d_gpu.clip.on`, apagado) con clip gris en V. Varias mejoras de rendimiento (reset más rápido, vaso sin reconstruir la malla cada frame).
+
 ### Novedades de la 1.3.62
 - **Sangrado, control, succión e irrigación (Bloque D, fase F3 de Phys), apagado por defecto** (`sim3d_gpu.sangrado_proc.on`, `sim3d_gpu.succion.on`): el caudal sigue Q ∝ r⁴ (1,5 ml/s a 2 mm, tope 3 ml/s), la arteria late a 75 lpm con chorro y la sangre se acumula en un charco realista; la pinza cerrada encima reduce el caudal ×0,1, el venoso coagula a los 20 s y el arterial necesita sello bipolar. Con el rol **Succión/Irrig.** (i/I) la pinza cerrada aspira 8 ml/s y el pedal irriga; no se dibuja ningún instrumento. Columnas nuevas al final del CSV (`sangre_ml`, `sangrado_control_s`, `succion_ml`, …).
 
@@ -377,6 +380,9 @@ This is a **training prototype**. It is **not a medical device**, it is not inte
 Anatomy and scores are approximate. The project does not collect patient data: point the camera only at the practice box; sessions are stored locally (metrics and, if enabled, video of the box).
 
 The [`web/`](web/) folder is a **frozen earlier web simulator**. It is no longer kept in step with the desktop 3D engine.
+
+### What's new in 1.3.63
+**Phys and Anat review fixes, no scoring changes.** With the context on, the scope starts closer (the field fills ~91 % of the image), the triangle fat ramps down smoothly and its thin edge no longer shows steps. Live-vessel events are more correct: cutting the duct without a clip reports a **bile leak** (not arterial bleeding) and seals are classified by their extent. There is an optional **clip** role (`sim3d_gpu.clip.on`, off) with a grey V clip. Several performance fixes (faster reset, the vessel mesh is no longer rebuilt every frame).
 
 ### What's new in 1.3.62
 **Bleeding, control, suction and irrigation (Block D, phase F3), off by default** (`sim3d_gpu.sangrado_proc.on`, `sim3d_gpu.succion.on`): flow follows Q ∝ r⁴ (1.5 ml/s at 2 mm, capped at 3 ml/s), arteries pulse at 75 bpm with a jet and blood collects in a realistic pool; a closed grasper over the source cuts flow ×0.1, venous bleeding clots in 20 s and arterial bleeding needs a bipolar seal. With the **Suction/Irrig.** role (i/I) the closed grasper aspirates 8 ml/s and the pedal irrigates; no instrument is drawn. New CSV columns at the end (`sangre_ml`, `sangrado_control_s`, `succion_ml`, ...).

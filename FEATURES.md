@@ -40,6 +40,16 @@
 - Colon: anastomosis termino-terminal de colon. Nudo de cirujano en todas las anastomosis.
 
 
+## 1.3.63 (sobre 1.3.62) — revisión de Phys y de Anat
+
+Sin cambios de puntuación. Lo nuevo va APAGADO (`grasp.lift_pausa_aviso`, `clip.on`); amort, retorno, soporte y slip siguen apagados. Con todo apagado la física es la de la 1.3.62 bit a bit (hashes de F1) y el contexto apagado no cambia.
+
+**Phys:** parche `v1362_phys_fixes` (`grasp.lift_pausa_aviso`: la rampa de levantado solo avanza con m ≤ warn_stretch; `soltar_ramp` re-basa las que ya volvían; el cabo del vaso deja de integrarse tras 10 frames quietos); `soltar_clear` suelta solo las partículas del nuevo agarre; radios del vaso interpolados por longitud de arco; sellos deduplicados por solape de intervalos; `asentar_home` con caché del reposo asentado y `home_desconectar` incremental; `_check_tear` con los tets candidatos (4r + 20 mm) fijados al agarrar; `VesselPoly.locate/update_nodes` vectorizados; VBO del vaso vivo actualizado en su sitio (mapa vértice→nodo fijo; solo se rehace al cortar o clipar); estiramiento del vaso normalizado por λ (reposo = 1,0).
+
+**Anat (solo con el contexto encendido):** óptica `avance_m` 0,10 (campo ≈ 91 % del ancho); grasa `rampa_m` 0,020, `caida_m` 0,016 y cubrimiento del conducto cístico; borde fino suavizado (paso 0,6 mm, contorno hundido) con material `grasa` lobulillado; epiplón menor ancho 0,016 / ruido 0,010; cara inferior del hígado ancho 0,020 / ruido 0,012.
+
+**Eventos (sin puntuar; decide Oswaldo):** sellos y clips clasificados por extensión (si tocan la zona prohibida → prohibida); conducto cortado sin clipar → `fuga_biliar` (sin sangre); rol `clip` (`sim3d_gpu.clip.on` false, `ancho_mm` 2) con clip gris en V de ~9 mm; cada corte registra cuántos clips/sellos proximales había (`proximales`, `proximales_ok`) y el bipolar sobre el conducto registra `sello_energia_conducto`.
+
 ## 1.3.62 (sobre 1.3.61) — Bloque D F3: sangrado, control, succión e irrigación
 
 Todo APAGADO por defecto (`sim3d_gpu.sangrado_proc.on` y `sim3d_gpu.succion.on` false): sin ningún objeto nuevo y física bit a bit de la 1.3.61 (mismos hashes de F1).
