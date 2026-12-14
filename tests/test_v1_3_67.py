@@ -137,5 +137,68 @@ class Dinamica(unittest.TestCase):
         self.assertEqual(int(v.cm[0]), 0)                            # segmento ficticio 0 fuera
 
 
+@unittest.skipUnless(HAS_TI, "taichi")
+class Integracion(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        backend.init(["cpu"])
+
+    def tejido(self, on):
+        from endotrainer.sim3d.tissue import Tissue3D
+        return Tissue3D(cfg_colecisto({"vesicula": {"on": on}}), "test")
+
+    def test_off_no_crea_objeto_y_defecto_json_off(self):
+        from endotrainer.sim3d import app3d
+        self.assertFalse(app3d.cfg3d()["vesicula"]["on"])
+        t = self.tejido(False); self.assertIsNone(t.vesicula)
+
+    def test_off_bit_a_bit_posiciones(self):
+        a = self.tejido(False)
+        from endotrainer.sim3d.tissue import Tissue3D
+        b = Tissue3D(cfg_colecisto(), "test")
+        for i in range(30):
+            a.step(DT, {}, (i + 1) * DT); b.step(DT, {}, (i + 1) * DT)
+        self.assertTrue(np.array_equal(a.positions(), b.positions()))
+
+    def test_on_crea_vesicula_y_agarra_el_fondo_con_la_pinza(self):
+        t = self.tejido(True); v = t.vesicula
+        self.assertIsNotNone(v)
+        i0 = int(np.argmax(v.u)); p0 = v.x[i0].astype(float); now = 0.0
+        for k in range(30):
+            now += DT; t.step(DT, {"R": {"pos": p0, "jaw": "ABIERTA", "cautery": False}}, now)
+        from endotrainer.sim3d.tissue import CLOSED
+        for k in range(60):
+            now += DT; t.step(DT, {"R": {"pos": p0 + np.array([0, -0.01 * min(1.0, k / 40), 0]), "jaw": CLOSED, "cautery": False}}, now)
+        self.assertTrue(v.tiene_agarre("R")); self.assertEqual(len(t.grab), 0)            # agarre de vesicula, no de tejido
+        self.assertLess(float(v.x[i0, 1] - p0[1]), -0.008)
+        from endotrainer.sim3d.tissue import OPEN
+        for k in range(5):
+            now += DT; t.step(DT, {"R": {"pos": p0, "jaw": OPEN, "cautery": False}}, now)
+        self.assertFalse(v.tiene_agarre("R"))
+
+    def test_contexto_no_dibuja_la_pieza_con_vesicula_on(self):
+        from endotrainer.sim3d import contexto as CX
+        c0 = cfg_colecisto(); c1 = cfg_colecisto({"vesicula": {"on": True}})
+        ves0 = [o for o in c0["contexto"] if o.get("material") == "vesicula"]; ves1 = [o for o in c1["contexto"] if o.get("material") == "vesicula"]
+        self.assertTrue(ves0 and ves1)
+        self.assertTrue(all(o.get("dibujar", True) is not False for o in ves0)); self.assertTrue(all(o.get("dibujar") is False for o in ves1))
+
+    def test_sim3d_on_columna_y_overrides(self):
+        from endotrainer.sim3d import app3d
+        sim = app3d.Sim3D(320, 180, "test", "cpu", local_cfg={"sim3d_gpu": {"vesicula": {"on": True, "substeps": 3}}}, verbose=False,
+                          procedure="colecistectomia")
+        try:
+            v = sim.tissue.vesicula; self.assertIsNotNone(v); self.assertEqual(v.p["substeps"], 3)
+            v.perforaciones = 2; sim._tick_v1353(1.0, {})
+            self.assertEqual(sim.metricas.extra.get("vesicula_perforaciones"), 2)
+        finally:
+            sim.renderer.release()
+        sim = app3d.Sim3D(320, 180, "test", "cpu", local_cfg={}, verbose=False, procedure="colecistectomia")
+        try:
+            self.assertIsNone(sim.tissue.vesicula)
+        finally:
+            sim.renderer.release()
+
+
 if __name__ == "__main__":
     unittest.main()

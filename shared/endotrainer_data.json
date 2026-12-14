@@ -1976,6 +1976,13 @@
    "on": false, "nodos": 40, "largo_m": 0.15, "friccion": 0.4, "cierre_mm": 3.0, "k_N": 2.0, "k_vaso_N_m": 40.0, "elev_max_mm": 15.0, "holgura": 0.02, "r_lazo_mm": 1.0, "tramo_min_mm": 20.0,
    "_nota": "1.3.64 F4: vessel loop (CurveXPBD de 40 nodos y 15 cm, auto-colision, friccion 0,4) alrededor de un vaso vivo (necesita vaso_proc.on). Se cierra al pasar la punta con la mordaza cerrada a <= 3 mm por debajo del vaso. T = k_N (stretch - 1); el vaso sube hasta el equilibrio con k_vaso. APROXIMADO: k_N, k_vaso_N_m, elev_max_mm, holgura, r_lazo_mm, tramo_min_mm (tramo de lazo entre la punta y el vaso)"
   },
+  "vesicula": {
+   "on": false, "subdivisiones": 3, "substeps": 4, "iter_dist": 1, "masa_kg": 0.05, "gravedad_m_s2": 0.3, "amortiguamiento_1_s": 30.0,
+   "alpha_dist": 0.01, "alpha_flex": 0.8, "alpha_vol": 0.002, "alpha_union": 4.0, "cuello_alpha": 100.0, "cuello_u": 0.08, "margen_mm": 0.4,
+   "union_mm": 2.5, "union_u": [0.15, 0.9], "union_stretch": 1.5, "union_energia_s": 0.2, "union_energia_mm": 3.0,
+   "agarre_radio_mm": 8.0, "agarre_max": 10, "perf_stretch": 1.8, "perf_stretch_s": 0.1, "perf_energia_s": 0.5, "perf_energia_mm": 2.5, "dormir": true,
+   "_nota": "1.3.67 Bloque D F5 (Phys): vesicula deformable (sim3d/vesicula.py): caparazon XPBD de 642 vertices (distancia + flexion isometrica + volumen), uniones al lecho que se rompen con energia (cauterio <= 3 mm durante >= 0,2 s) o con stretch > 1,5, agarre del fondo o de Hartmann con la pinza real y colision unidireccional contra las capsulas de las estructuras. La perforacion (cauterio <= 2,5 mm de la pared >= 0,5 s o stretch de arista > 1,8 sostenido 0,1 s) da el evento vesicula_perforada y suma a la columna vesicula_perforaciones. Sin instrumento virtual. APROXIMADO: todas las rigideces, masa, amortiguamiento, umbrales de perforacion y el radio de agarre (criterio docente, no calibrado con tejido). OFF = 1.3.66 bit a bit (ningun objeto ni kernel)"
+  },
   "contratraccion": {
    "on": true, "rango": [1.15, 1.5], "radius_cautery_mult": 1.3, "thermal_spread_mult": 0.7, "efecto": false, "radio_mm": 6.0,
    "_nota": "1.3.64 F4: on = SOLO metrica (contratraccion_pct: % del tiempo con energia con T_plano, media del stretch entre el agarre y la punta, en 1,15-1,5); no toca fisica ni dibujo. efecto (OFF): dentro del rango radius_cautery x 1,3 y thermal_spread x 0,7. APROXIMADO: radio_mm"

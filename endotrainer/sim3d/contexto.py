@@ -460,6 +460,8 @@ def aplicar(cfg, procedure, local_cfg=None):
     ves = vesicula_color(cc, local_cfg)
     cc["vesicula_color_efectivo"] = ves
     c["contexto"] = [_con_color_vesicula(o, ves) for o in c["contexto"]]
+    if _on((cfg.get("vesicula") or {}).get("on", False)):     # 1.3.67 F5: la vesicula deformable sustituye al dibujo de la pieza
+        c["contexto"] = [({**o, "dibujar": False} if o.get("material") == "vesicula" else o) for o in c["contexto"]]
     c["contexto_activo"] = True
     return c
 

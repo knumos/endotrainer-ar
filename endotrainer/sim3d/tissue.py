@@ -45,6 +45,7 @@ def _humo_soft(cfg):
 
 class Tissue3D:
     contexto = ctx_contacto = None             # 1.3.44 (solo con el contexto encendido)
+    vesicula = None                            # 1.3.67 F5 (solo con vesicula.on)
 
     def __init__(self, cfg, preset="media", substeps=None):
         from . import vaso_proc as VP              # 1.3.61 F2: OFF -> cfg intacto (mismo objeto)
@@ -143,6 +144,13 @@ class Tissue3D:
             self.vloop = GP.VesselLoop(self, self.cfg)
         if GP.contra_on(self.cfg):
             self.contra = GP.Contratraccion(self.cfg)
+        self.vesicula = None
+        from . import vesicula as VS               # 1.3.67 F5: vesicula deformable (OFF por defecto: ningun objeto ni kernel)
+        if VS.vesicula_on(self.cfg):
+            try:
+                self.vesicula = VS.Vesicula(self, self.cfg)
+            except ValueError as e:                # procedimiento sin cadena 'vesicula'
+                print("[aviso] vesicula.on ignorado:", e)
         self.cvs_at = None; self.cvs_blocked = 0; self._last_cvs_block = {}          # G5
         self.keep_fat_hits = 0; self._last_keep = {}                                  # G7
         if getattr(self, "ctx_contacto", None) is not None:
@@ -581,8 +589,10 @@ class Tissue3D:
             prev = self.jaw.get(hand)
             if p is not None:
                 p = np.asarray(p, float)
-                if prev == OPEN and jaw == CLOSED:
-                    self._try_grasp(hand, h, p, x, now)
+                if prev == OPEN and jaw == CLOSED and not (self.vesicula is not None and self.vesicula.try_grasp(hand, p, now)):
+                    self._try_grasp(hand, h, p, x, now)        # 1.3.67 F5: la vesicula (fondo / Hartmann) agarra primero
+                if jaw == OPEN and self.vesicula is not None and self.vesicula.tiene_agarre(hand):
+                    self.vesicula.soltar(hand)
                 if jaw == OPEN and hand in self.grab:
                     self._release(hand)
                 if hand in self.grab:
@@ -623,6 +633,8 @@ class Tissue3D:
             self.vloop.update(now, tools, dt)
         if self.vasos_proc is not None:                 # 1.3.61 F2: vasos vivos (escribe sa/sb/sr antes del solver)
             self.vasos_proc.update(now, tools, dt)
+        if self.vesicula is not None:                   # 1.3.67 F5: vesicula (lee sa/sb/sr despues de los vasos vivos)
+            self.vesicula.update(now, tools, dt)
         paso_solver(self, dt, tips, tr, owners)          # sim_ms (con solape_gpu: al sincronizar)
         if self.grab:
             self._check_tear(now)

@@ -596,7 +596,7 @@ class _GLFrame:
 GL_FRAME = _GLFrame()
 
 
-OVERRIDES_SIM3D_GPU = ("vaso_proc", "vaso", "retorno", "amort", "soporte", "sangrado_proc", "sangrado", "succion", "clip", "grasp")
+OVERRIDES_SIM3D_GPU = ("vaso_proc", "vaso", "retorno", "amort", "soporte", "sangrado_proc", "sangrado", "succion", "clip", "grasp", "vesicula")
 
 
 def overrides_sim3d_gpu(c, local_cfg):
@@ -1613,6 +1613,9 @@ class Sim3D:
                 ex.update(grapado_espera_s=gp2.espera_media())
             if ct_ is not None and ct_.n_total:
                 ex.update(contratraccion_pct=ct_.pct())
+            ve_ = getattr(T, "vesicula", None)
+            if ve_ is not None:                         # 1.3.67 F5: columna vesicula_perforaciones (0 con vesicula.on false)
+                ex.update(vesicula_perforaciones=int(ve_.perforaciones))
             fl_ = getattr(T, "fluido", None)
             if fl_ is not None:
                 ex.update(sangre_ml=round(fl_.emitido_ml, 2), sangrado_control_s=round(fl_.control_s(), 2),
