@@ -274,6 +274,25 @@ def create_context():
     raise RuntimeError("Sin contexto OpenGL 3.3: " + " | ".join(errs))
 
 
+
+COLOR_CLIP = (0.60, 0.61, 0.64)               # 1.3.63: clip de titanio (gris metalico)
+
+
+def clip_mesh(p, d, r_vaso, largo=0.009, r_alambre=0.00035, abre=0.0007):
+    """1.3.63 (Anat): clip en V de ~9 mm que cruza el vaso: vertice a un lado y dos patas hasta el otro."""
+    p = np.asarray(p, float); d = np.asarray(d, float); d = d / max(float(np.linalg.norm(d)), 1e-12)
+    u = np.cross(d, (0.0, 0.0, 1.0))
+    if np.linalg.norm(u) < 1e-6:
+        u = np.cross(d, (1.0, 0.0, 0.0))
+    u = u / np.linalg.norm(u); w = np.cross(u, d)
+    a = p - u * 0.5 * largo + w * 0.2 * r_vaso
+    Vs, Ns, Fs, o = [], [], [], 0
+    for sg in (-1.0, 1.0):
+        b = p + u * 0.5 * largo + d * sg * abre + w * 0.2 * r_vaso
+        V, N, F = tube_mesh([a + d * sg * 0.0002, b], r_alambre, 8, 2)
+        Vs.append(V); Ns.append(N); Fs.append(F + o); o += len(V)
+    return np.concatenate(Vs).astype(np.float32), np.concatenate(Ns).astype(np.float32), np.concatenate(Fs)
+
 class LapRenderer:
     def __init__(self, tissue, w, h, cfg, colors, ctx=None):
         import moderngl
@@ -828,26 +847,47 @@ class LapRenderer:
         return trel
 
     def _vaso_vaos(self, i_):
-        """1.3.61 F2: VAOs del vaso vivo i_ (se reconstruyen solo si cambian nodos, radios o colores)."""
+        """1.3.61 F2: VAOs del vaso vivo i_. 1.3.63 (Phys): la malla se reconstruye solo si cambia la TOPOLOGIA (trozos
+        entre cortes, n.o de clips); si no, mapa vertice -> nodo fijo y los VBO (pos, nrm, col) se actualizan en su sitio.
+        (Anat) clips del rol clip: V gris metalica de ~9 mm que cruza el vaso. -> [(vao, es_clip)]"""
         pz = self._vp.piezas(i_) or []
-        key = b"".join(np.ascontiguousarray(q, np.float32).tobytes() for p_ in pz for q in p_)
+        cl = self._vp.clips_de(i_) if hasattr(self._vp, "clips_de") else []
+        key = b"".join(np.ascontiguousarray(q, np.float32).tobytes() for p_ in pz for q in p_) + b"".join(
+            np.ascontiguousarray(q, np.float32).tobytes() for c_ in cl for q in c_)
+        topo = (tuple(len(p_[0]) for p_ in pz), len(cl))
         old = self._vp_cache.get(i_)
-        if old is not None and old[0] == key:
-            return old[1]
-        if old is not None:
-            for b_ in old[2]:
-                b_.release()
-            for v_ in old[1]:
-                v_.release()
-        vaos, bufs = [], []
+        if old is not None and old["key"] == key:
+            return old["vaos"]
         kc = self._vp_col.get(self.t.scene.structures[i_]["name"], np.array((0.8, 0.8, 0.8), np.float32))
+        mallas = []
         for P_, R_, C_, W_ in pz:
             V, N, F = tube_mesh(P_, R_)
+            mallas.append((V, N, F, P_, C_, W_))
+        clm = [clip_mesh(p_, d_, r_) for p_, d_, r_ in cl]
+        if old is not None and old["topo"] == topo and all(len(m_[0]) == n_ for m_, n_ in zip(mallas, old["nv"])):
+            for (V, N, F, P_, C_, W_), nn_, bf in zip(mallas, old["nn"], old["bufs_t"]):
+                col = (kc[None, :] * (1.0 - W_[nn_, None]) + C_[nn_] * W_[nn_, None]).astype(np.float32)
+                bf[0].write(V.astype(np.float32).tobytes()); bf[1].write(N.astype(np.float32).tobytes()); bf[2].write(col.tobytes())
+            for (V, N, F), bf in zip(clm, old["bufs_c"]):
+                bf[0].write(V.astype(np.float32).tobytes()); bf[1].write(N.astype(np.float32).tobytes())
+            old["key"] = key
+            return old["vaos"]
+        if old is not None:
+            for b_ in old["todos"]:
+                b_.release()
+            for v_, _ in old["vaos"]:
+                v_.release()
+        vaos, todos, nns, nvs, bt, bc = [], [], [], [], [], []
+        for V, N, F, P_, C_, W_ in mallas:
             nn_ = np.argmin(np.linalg.norm(V[:, None, :] - P_[None, :, :].astype(np.float32), axis=2), axis=1)
             col = (kc[None, :] * (1.0 - W_[nn_, None]) + C_[nn_] * W_[nn_, None]).astype(np.float32)   # color del tipo -> sello
             vao, b_ = self._mesh_vao(V, N, col, np.zeros(len(V), np.float32), F)
-            vaos.append(vao); bufs.extend(b_)
-        self._vp_cache[i_] = (key, vaos, bufs)
+            vaos.append((vao, False)); todos.extend(b_); nns.append(nn_); nvs.append(len(V)); bt.append(b_)
+        for V, N, F in clm:
+            col = np.tile(np.array(COLOR_CLIP, np.float32), (len(V), 1))
+            vao, b_ = self._mesh_vao(V, N, col, np.zeros(len(V), np.float32), F)
+            vaos.append((vao, True)); todos.extend(b_); bc.append(b_)
+        self._vp_cache[i_] = {"key": key, "topo": topo, "vaos": vaos, "todos": todos, "nn": nns, "nv": nvs, "bufs_t": bt, "bufs_c": bc}
         return vaos
 
     def _mesh_vao(self, V, N, C, B, F):
@@ -1004,7 +1044,9 @@ class LapRenderer:
                     ligada = s["name"] in getattr(t, "vasos_ligados", {}) and not vpi
                     _u(pm, "mid", 10.0 if ligada else self._smid[i_]); _u(pm, "self_id", float(i_))
                 if vpi:                        # 1.3.61 F2: tubo vivo (trozos entre cortes, radio y color por nodo)
-                    for vao_ in self._vaso_vaos(i_):
+                    for vao_, es_clip in self._vaso_vaos(i_):
+                        if es_clip and self.realista:          # 1.3.63: clip de titanio (gris metalico)
+                            _u(pm, "mid", 10.0)
                         vao_.render()
                     continue
                 vao.render()
