@@ -1,5 +1,5 @@
 """1.3.61: revision de Anat de la 1.3.60 (solo con el contexto encendido; contexto apagado y golden sin cambios):
-1 grasa sin caras laterales (rampa 12 mm, caida del cubrimiento 10 mm, borde fino visual), 2 falda del higado partida en
+1 grasa sin caras laterales (rampa 10 mm, caida del cubrimiento 10 mm; 1.3.63: 20 / 16 mm, borde fino visual), 2 falda del higado partida en
 colision (sin malla) + cara inferior visual (sin contacto), 3 vesicula (radios y longitud aplicados), 4 avance de la
 optica por el mismo eje de entrada, 5 epiplon menor con bordes irregulares."""
 import json, os, unittest
@@ -35,10 +35,10 @@ class Optica(unittest.TestCase):
         c = on(); v = c["virtual_scope"]
         self.assertEqual(v["trocar"], [0.05, 0.16, 0.15]); self.assertEqual(v["aim"], [0.05, 0.12, -0.02])
         self.assertEqual((v["optic_deg"], v["phi_deg"], v["roll_deg"]), (30, 0, 0))
-        vs = VirtualScope(c); self.assertAlmostEqual(vs.advance, 0.03)
+        vs = VirtualScope(c); self.assertAlmostEqual(vs.advance, 0.10)   # 1.3.63 (Anat): 0,03 -> 0,10
         R, t = vs.pose(); eye = -R.T @ t
         d0 = np.asarray(v["aim"], float) - np.asarray(v["trocar"], float); d0 /= np.linalg.norm(d0)
-        self.assertTrue(np.allclose(eye, np.asarray(v["trocar"]) + 0.03 * d0))
+        self.assertTrue(np.allclose(eye, np.asarray(v["trocar"]) + 0.10 * d0))
         vs0 = VirtualScope({"virtual_scope": {**v, "avance_m": 0.0}}); R0, _ = vs0.pose()
         self.assertTrue(np.allclose(R, R0))                      # misma orientacion (tests 1.3.45)
 
@@ -52,6 +52,7 @@ class Optica(unittest.TestCase):
             return (u.max() - u.min()) / 1280
         a0 = ancho(VirtualScope({"virtual_scope": {**c["virtual_scope"], "avance_m": 0.0}})); a1 = ancho(VirtualScope(c))
         self.assertGreater(a1, a0 * 1.12)
+        self.assertGreaterEqual(a1, 0.90)               # 1.3.63 (Anat): el campo ocupa >= 90 % del ancho
 
 
 class Higado(unittest.TestCase):
@@ -91,8 +92,10 @@ class Higado(unittest.TestCase):
 class Grasa(unittest.TestCase):
     def test_rampa_y_caida(self):
         hu = on()["fat_huella"]
-        self.assertEqual(hu["t_centro_m"], 0.0185); self.assertEqual(hu["rampa_m"], 0.010)
-        self.assertTrue(all(cb["caida_m"] == 0.010 for cb in hu["cubrir"]))
+        self.assertEqual(hu["t_centro_m"], 0.0185); self.assertEqual(hu["rampa_m"], 0.020)   # 1.3.63
+        cb_ = {cb["prefijo"]: cb for cb in hu["cubrir"]}                  # 1.3.63: 16 mm y cubrimiento del cistico
+        self.assertEqual(cb_["Conducto hepático común"]["caida_m"], 0.016); self.assertEqual(cb_["Conducto hepático derecho"]["caida_m"], 0.016)
+        self.assertEqual((cb_["Conducto cístico"]["margen_m"], cb_["Conducto cístico"]["ancho_m"], cb_["Conducto cístico"]["caida_m"]), (0.002, 0.004, 0.012))
 
     def test_borde_fino_visual(self):
         c = on(); ra = org(c, RAMPA); self.assertEqual(ra["clase"], "pieza")

@@ -54,6 +54,16 @@ void main(){
     float l = noise(wp * (detalle >= 2 ? 520.0 : 260.0)); base *= 0.84 + 0.22 * l;
     float v = detalle >= 1 ? vas(wp, n, 14.0) : 0.0; base = mix(base, vec3(0.62, 0.16, 0.12), v * 0.45);
     r1 = 0.30; k1 = 0.8; wrapk = 0.55; rim = vec3(1.0, 0.75, 0.35) * pow(1.0 - max(dot(n, V), 0.0), 3.0) * 0.18;
+  } else if (vm == 8) {                           // 1.3.63 grasa (borde fino): globulos como la grasa de los tets
+    vec3 P = wp * (detalle >= 2 ? 260.0 : 160.0); vec3 ip = floor(P); float d1 = 9.0, d2 = 9.0; float hc = 0.0;
+    for (int k = 0; k < 27; k++) { vec3 o3 = vec3(float(k % 3) - 1.0, float((k / 3) % 3) - 1.0, float(k / 9) - 1.0);
+      vec3 c = ip + o3 + vec3(h(ip + o3), h(ip + o3 + 7.1), h(ip + o3 + 3.3)); float dd = length(P - c);
+      if (dd < d1) { d2 = d1; d1 = dd; hc = h(ip + o3 + 1.7); } else if (dd < d2) { d2 = dd; } }
+    float surco = smoothstep(0.0, 0.30, d2 - d1); float dome = sqrt(max(1.0 - d1 * d1 * 1.3, 0.04));
+    base *= (0.80 + 0.30 * hc) * mix(0.78, 1.0, surco) * (0.88 + 0.20 * noise(wp * 45.0));
+    base = mix(base, vec3(1.0, 0.90, 0.62), 0.12 * dome);
+    float v = detalle >= 1 ? vas(wp, n, 14.0) : 0.0; base = mix(base, vec3(0.70, 0.16, 0.10), v * 0.35);
+    r1 = 0.16; k1 = 1.4; wrapk = 0.55; rim = vec3(1.0, 0.75, 0.35) * pow(1.0 - max(dot(n, V), 0.0), 3.0) * 0.12;
   } else if (vm == 5) {                           // peritoneo parietal
     float v = detalle >= 1 ? vas(wp, n, 6.0) : 0.0; base = mix(base, vec3(0.60, 0.18, 0.20), v * 0.35);
     r1 = 0.20; k1 = 1.1; wrapk = 0.30;

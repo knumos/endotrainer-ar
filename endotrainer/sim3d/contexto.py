@@ -18,7 +18,7 @@ import time
 import numpy as np
 
 # material -> id del shader (contexto_vis.FS_CTX)
-MATERIALES = {"higado": 1, "serosa": 2, "colon": 3, "epiplon": 4, "peritoneo": 5, "ligamento": 6, "vesicula": 7}
+MATERIALES = {"higado": 1, "serosa": 2, "colon": 3, "epiplon": 4, "peritoneo": 5, "ligamento": 6, "vesicula": 7, "grasa": 8}
 LOD = {"test": 0.6, "baja": 1.0, "media": 1.4, "alta": 1.8, "ultra": 2.2}
 CLASES = ("hueca", "solido", "ligamento", "grasa", "pared", "pieza")
 
@@ -264,6 +264,12 @@ def malla_rampa_grasa(pr, cfg, lod=1.0):
                     continue
                 a = i * ny + j; b = a + ny; F += [[a, b, a + 1], [b, b + 1, a + 1]]
     F = np.array(F, np.int64).reshape(-1, 3)
+    if pr.get("suave") and len(F):
+        # 1.3.63 (Anat): sin escalones: los vertices de las celdas incluidas que NO son de la banda (el contorno) bajan
+        # bajo la grasa real / el suelo (dz - 1,5 mm), asi el borde se afina en rampa en vez de cortar en escalon.
+        bv = band.reshape(-1); en = np.zeros(len(V), bool); en[F.ravel()] = True
+        borde = en & ~bv
+        V = V.copy(); V[borde, 2] = np.minimum(V[borde, 2], dz - 0.0015)
     used = np.unique(F); remap = -np.ones(len(V), np.int64); remap[used] = np.arange(len(used))
     return V[used], remap[F]
 
