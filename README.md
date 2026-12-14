@@ -131,6 +131,9 @@ La anatomía y las métricas son aproximadas. No se recogen datos de pacientes: 
 
 La carpeta [`web/`](web/) es un **simulador web anterior, congelado**. Ya no se actualiza a la par del motor 3D de escritorio.
 
+### Novedades de la 1.3.61
+- **Vasos vivos (Bloque D, fase F2 de Phys), apagado por defecto** (`sim3d_gpu.vaso_proc.on`): el conducto cístico y la arteria cística son curvas con **pretensión** (`vaso.prestretch` 1,2). La bipolar cerrada con energía los **sella** (se blanquean y aplanan), la tijera los **corta** y los cabos **se retraen**. Cortar entre dos sellos separados ≥ 6 mm es un corte limpio; cortar sin sellar **sangra** (se controla con energía, como siempre). Con el contexto encendido, las zonas de clip/corte de Anat (invisibles) clasifican cada sello y corte. Apagado = 1.3.60 idéntico.
+
 ### Novedades de la 1.3.60
 - **Colecistectomía más parecida al LAP Mentor** (spec de Anat, solo con `--contexto on`; con el contexto apagado todo queda igual que en la 1.3.59): vesícula en **pera** (cuello fino, bolsa de Hartmann y fondo de ~34 mm sobre el hígado), **grasa del triángulo con huella poligonal y bordes en rampa** (sin el bloque rectangular), **hígado continuo** detrás del triángulo, placa cística bajo la vesícula, colédoco cubierto de grasa y **colores nuevos** (hígado, vesícula gris perla rosada, grasa más naranja junto al cuello, arteria). El color de la vesícula se cambia con `contexto_vesicula_color` en `config.yaml` (queda pendiente tu visto bueno). Las referencias didácticas solo se ven con `contexto_ayuda: on`.
 - **Física del tejido (Bloque D, fase F1 de Phys), todo apagado por defecto:** amortiguamiento XPBD (`sim3d_gpu.amort`), soporte local que devuelve la grasa a su sitio (`sim3d_gpu.soporte`), rigidez por zona (`sim3d_gpu.zonas_rigidez`) y agarre que **resbala** si estiras demasiado (`grasp.slip`). Apagado = 1.3.59 idéntico.
@@ -369,6 +372,9 @@ This is a **training prototype**. It is **not a medical device**, it is not inte
 Anatomy and scores are approximate. The project does not collect patient data: point the camera only at the practice box; sessions are stored locally (metrics and, if enabled, video of the box).
 
 The [`web/`](web/) folder is a **frozen earlier web simulator**. It is no longer kept in step with the desktop 3D engine.
+
+### What's new in 1.3.61
+**Live vessels (Block D, phase F2), off by default** (`sim3d_gpu.vaso_proc.on`): the cystic duct and cystic artery are **prestretched** curves (`vaso.prestretch` 1.2); closed bipolar + energy **seals** them (whitened, flattened), scissors **cut** them and the stumps **retract**. A cut between two seals ≥ 6 mm apart is clean; an unsealed cut **bleeds** (controlled with energy as before). With the context on, Anat's invisible clip/cut zones classify every seal and cut. Off = identical to 1.3.60.
 
 ### What's new in 1.3.60
 **Cholecystectomy closer to LAP Mentor** (Anat's spec, only with `--contexto on`; with the context off everything matches 1.3.59): **pear-shaped gallbladder** (thin neck, Hartmann pouch, ~34 mm fundus over the liver), triangle **fat with a polygonal footprint and ramped edges**, a **continuous liver** behind the triangle, cystic plate under the gallbladder, fat-covered common bile duct and **new colours** (`contexto_vesicula_color` changes the gallbladder colour; didactic references only with `contexto_ayuda: on`). **Tissue physics (Block D, phase F1), all off by default:** XPBD damping (`sim3d_gpu.amort`), local support (`sim3d_gpu.soporte`), per-zone stiffness (`sim3d_gpu.zonas_rigidez`) and grasp **slip** on over-stretch (`grasp.slip`).

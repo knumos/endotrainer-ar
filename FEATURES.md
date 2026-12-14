@@ -40,6 +40,18 @@
 - Colon: anastomosis termino-terminal de colon. Nudo de cirujano en todas las anastomosis.
 
 
+## 1.3.61 (sobre 1.3.60) — Bloque D F2 (vasos vivos)
+
+Todo lo nuevo va APAGADO por defecto: con `sim3d_gpu.vaso_proc.on: false` la física es la de la 1.3.60 bit a bit (mismos hashes de posiciones que los tests de F1) y el golden con el contexto apagado no cambia.
+
+**Bloque D, fase F2 (spec de Phys `SPEC_BLOQUE_D.md` `F2), `endotrainer/sim3d/vaso_proc.py`:**
+- `sim3d_gpu.vaso_proc` (`on` false, `legacy` true) y `sim3d_gpu.vaso` (`prestretch` 1,2 recortado a 1,1–1,5; `damping` 0,15; `nodos` 10; `compliance` 2,5; `masa_efectiva_kg` 0,03; `sub_seg` 4; `separacion_corte_mm` 6). También desde `config.yaml` (`sim3d_gpu.vaso_proc` / `sim3d_gpu.vaso`).
+- Cada estructura ligable (ligate y no crítica: cístico y A. cística en la colecistectomía) es una `CurveXPBD` con los extremos fijos y pretensión L = L0/λ; la estructura se remuestrea a `nodos` puntos y sus nodos se escriben cada frame en `solver.sa/sb/sr` (ns fijo; `xpbd.seg_ini` guarda el primer segmento de cada estructura). Cortar enmascara la arista (radio 1e-5 en el solver) y los cabos se retraen ≈ (1 − 1/λ)·L_cabo: con un corte en la zona media (cabos de 4 aristas) el cabo llega al 90 % en ~0,37 s con overshoot ~6 %; cabos de ≤ 3 aristas llegan antes con overshoot de hasta ~15 %.
+- Sellado y corte con `VesselEnergyModel.update` (1.3.51) y los roles de `app3d.instr`, con un constructor desde polilínea (`VesselPoly`): bipolar cerrada + energía sella (T_SELLO 1,0/1,5 s, aplanamiento 0,55, SELLADO_OK 0,95), tijera corta. Corte entre sellos separados ≥ 6 mm = `vaso_corte_limpio` (+ `vaso_ligado` si hay CVS; sin CVS cuenta como ligadura antes de CVS: la compuerta sigue intacta); sin sellar = `vaso_sangrado_arterial` y el sangrado entra en `tissue.bleeds` (se coagula como siempre, sincronizado en los dos sentidos). `legacy` mantiene la ligadura aproximada (`_ligate`) hasta validar. Informe: `report()["vasos_proc"]`.
+- Zonas de clip/corte de Anat (P1, `spec_col_lapmentor.md` `3d) en `sim3d_contexto.json` → `nucleo.zonas_clip`: invisibles y solo con el contexto encendido; clasifican cada sello (el bipolar hace de clip: no hay rol de clip) y cada corte por mm de arco (`sello_zona_prohibida`).
+- Render: el tubo del vaso se reconstruye (trozos entre cortes, radio y color por nodo de `VesselSegment.color()`); en el shader realista `uniform vec4 segS[MAX_SEG]` = (sealed, charred, r/r0, cut), color rojo → blanco → carbón y halo blanqueado ≤ 3 mm (solo se inyecta con `vaso_proc.on`). El aplanamiento se hace en la CPU (radio por nodo), no elíptico en el VS.
+- No hecho en F2: columnas CSV (el orden de la spec empieza por `sangre_ml` de F3), normalizar el estiramiento por λ en `_check_tear`/`tension_map` (la pretensión vive en la curva, no en los tets), sombras del vaso vivo (el mapa de sombras usa el tubo de reposo) y `colision_csr` (las listas CSR se construyen con la posición de reposo: con `vaso_proc` y `colision_csr` a la vez la colisión del cabo retraído es aproximada).
+
 ## 1.3.60 (sobre 1.3.59) — Bloque D F1 (física) y colecistectomía tipo LAP Mentor (P0 de Anat)
 
 Dos commits. Todo lo nuevo es opcional o va solo con el contexto encendido: con las claves por defecto y `contexto: off` la escena, la física (hash de posiciones) y la imagen (golden) son las de la 1.3.59.

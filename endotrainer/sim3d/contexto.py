@@ -451,3 +451,5 @@ def _aplicar_nucleo(c, cfg, nu):
         c["contacts_intended"] = list(cfg.get("contacts_intended", [])) + [list(x) for x in nu["contacts_intended_extra"]]
     if nu.get("realista"):
         c["realista_contexto"] = nu["realista"]
+    if nu.get("zonas_clip"):                   # 1.3.61 F2 (Anat P1): zonas invisibles de clip/corte (vaso_proc)
+        c["vaso_zonas"] = nu["zonas_clip"]

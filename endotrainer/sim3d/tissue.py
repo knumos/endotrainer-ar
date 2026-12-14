@@ -36,6 +36,8 @@ class Tissue3D:
     contexto = ctx_contacto = None             # 1.3.44 (solo con el contexto encendido)
 
     def __init__(self, cfg, preset="media", substeps=None):
+        from . import vaso_proc as VP              # 1.3.61 F2: OFF -> cfg intacto (mismo objeto)
+        cfg = VP.preparar_cfg(cfg)
         self.cfg = cfg; self.timers = timers_cfg(cfg)
         t0 = time.perf_counter()
         self.scene = Scene(cfg, preset)
@@ -113,6 +115,10 @@ class Tissue3D:
         self._last_clear = {}; self.t = 0.0; self.sim_ms = []; self._t_last = None
         self.exposed_at = {}
         self.vasos_ligados = {}; self._ligation_hold = {}
+        self.vasos_proc = None
+        from . import vaso_proc as VP              # 1.3.61 F2 (OFF por defecto: ningun objeto nuevo)
+        if VP.vaso_proc_on(self.cfg):
+            self.vasos_proc = VP.VasosProc(self, self.cfg)
         self.cvs_at = None; self.cvs_blocked = 0; self._last_cvs_block = {}          # G5
         self.keep_fat_hits = 0; self._last_keep = {}                                  # G7
         if getattr(self, "ctx_contacto", None) is not None:
@@ -547,7 +553,8 @@ class Tissue3D:
                     tips[h] = p + np.array([0, 0, gc["lift_m"] * a]) - g["anchor"] + g["center"]
                 else:
                     tips[h] = p; tr[h] = 0.0012   # la punta empuja el tejido (radio de mordaza)
-                self._ligate(hand, p, bool(tl.get("cautery")), now, tdt)
+                if self.vasos_proc is None or self.vasos_proc.legacy:      # 1.3.61: vaso_proc.legacy
+                    self._ligate(hand, p, bool(tl.get("cautery")), now, tdt)
                 th0 = self.thermal
                 self._clear_and_energy(hand, p, jaw, bool(tl.get("cautery")), now, dt)
                 self._alerts(hand, p, now)
@@ -569,6 +576,8 @@ class Tissue3D:
         for hand in list(self._ligation_hold):
             if hand not in tools or tools[hand].get("pos") is None:
                 self._ligation_hold.pop(hand, None)
+        if self.vasos_proc is not None:                 # 1.3.61 F2: vasos vivos (escribe sa/sb/sr antes del solver)
+            self.vasos_proc.update(now, tools, dt)
         paso_solver(self, dt, tips, tr, owners)          # sim_ms (con solape_gpu: al sincronizar)
         if self.grab:
             self._check_tear(now)
@@ -972,4 +981,5 @@ class Tissue3D:
                 **({"grasa_preservar_avisos": self.keep_fat_hits, "grasa_preservar_retirada_pct": self.keep_fat_pcts()}
                    if self.keep_zones else {}),
                 **({"contexto": self.ctx_contacto.report()} if getattr(self, "ctx_contacto", None) is not None else {}),
+                **({"vasos_proc": self.vasos_proc.report()} if getattr(self, "vasos_proc", None) is not None else {}),
                 "eventos": self.events[-50:]}

@@ -257,6 +257,32 @@ def con_ao(fs):
     return fs.replace(A_AO_EXTRA, "cav *= aof;                                                    // F3a AO (render_d.ao)", 1)
 
 
+GLSL_VASO_UNI = "uniform vec4 segS[%(N)d]; uniform float vaso_on;" % {"N": MAX_SEG}
+GLSL_VASO = """  if (vaso_on > 0.5 && real_on > 0.5) {         // 1.3.61 F2: segS = (sealed, charred, r/r0, cut) por capsula
+    float bestd = 1e9; vec4 sS = vec4(0.0); float halo = 0.0;
+    for (int i = 0; i < %(N)d; i++) { if (i >= nseg) break;
+      vec4 q = segS[i]; if (q.x < 0.01 && q.y < 0.01) continue;
+      vec3 a = segA[i].xyz, ab = segB[i].xyz - a; float t = clamp(dot(wp - a, ab) / max(dot(ab, ab), 1e-12), 0.0, 1.0);
+      float d = length(wp - (a + ab * t));
+      if (abs(segB[i].w - self_id) < 0.5) { if (d < bestd) { bestd = d; sS = q; } }
+      else { float r = max(segA[i].w, 0.0005); halo = max(halo, q.x * (1.0 - smoothstep(r, r + 0.003, d))); }
+    }
+    if (bestd < 1e8) {                            // VesselSegment.color(): rojo -> blanco (sellado) -> carbon
+      vec3 cs = mix(vec3(0.72, 0.10, 0.10), vec3(0.93, 0.90, 0.86), sS.x); cs = mix(cs, vec3(0.12, 0.10, 0.09), sS.y);
+      base = mix(base, cs * (0.90 + 0.15 * fbm(wp * 160.0)), clamp(max(sS.x, sS.y), 0.0, 1.0));
+    }
+    base = mix(base, vec3(0.88, 0.85, 0.80), 0.45 * halo);   // halo blanqueado <= 3 mm alrededor del sello
+  }
+""" % {"N": MAX_SEG}
+A_SEG_UNI = "uniform vec4 segA[%(N)d]; uniform vec4 segB[%(N)d];" % {"N": MAX_SEG}
+
+
+def inject_vaso(fs):
+    """1.3.61 F2 (solo con vaso_proc.on): sobre el FS ya realista, color del sello por capsula (segS) y halo blanqueado."""
+    assert fs.count(A_SEG_UNI) == 1 and fs.count(A_FS_BASE) == 1, "FS realista cambio: revisar inject_vaso"
+    return fs.replace(A_SEG_UNI, A_SEG_UNI + " " + GLSL_VASO_UNI).replace(A_FS_BASE, GLSL_VASO + A_FS_BASE)
+
+
 def inject_post(fs_post):
     assert fs_post.count(A_POST_TONE) == 1 and fs_post.count(A_FS_MAIN) == 1, "FS_POST cambio: revisar shader_realista"
     head, sep, tail = fs_post.partition(A_FS_MAIN)

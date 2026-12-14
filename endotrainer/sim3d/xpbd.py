@@ -49,7 +49,9 @@ class XPBDSolver:
         self.vol = ti.field(ti.f32, m); self.mu = ti.field(ti.f32, m); self.lam = ti.field(ti.f32, m)
         self.active = ti.field(ti.i32, m); self.stretch = ti.field(ti.f32, m)
         segs = [((-9.0, -9.0, -9.0), (-9.0, -9.0, -8.9), 1e-5)]   # segmento ficticio: campo nunca vacio
-        for st in scene.structures:
+        self.seg_ini = {}                      # 1.3.61 (vaso_proc): indice de estructura -> (primer segmento, n)
+        for si_, st in enumerate(scene.structures):
+            n0_ = len(segs)
             if st.get("radii") is not None:    # 1.3.60: radio variable -> sub-segmentos de radio medio (<= 1 mm de salto)
                 P = np.asarray(st["pts"], float); R = np.asarray(st["radii"], float)
                 for i in range(len(P) - 1):
@@ -57,9 +59,11 @@ class XPBDSolver:
                     for j in range(k):
                         t0, t1 = j / k, (j + 1) / k
                         segs.append((P[i] + t0 * (P[i + 1] - P[i]), P[i] + t1 * (P[i + 1] - P[i]), R[i] + 0.5 * (t0 + t1) * (R[i + 1] - R[i])))
+                self.seg_ini[si_] = (n0_, len(segs) - n0_)
                 continue
             for i in range(len(st["pts"]) - 1):
                 segs.append((st["pts"][i], st["pts"][i + 1], st["radius"]))
+            self.seg_ini[si_] = (n0_, len(segs) - n0_)
         self.ns = len(segs)
         self.sa = ti.Vector.field(3, ti.f32, self.ns); self.sb = ti.Vector.field(3, ti.f32, self.ns)
         self.sr = ti.field(ti.f32, self.ns)

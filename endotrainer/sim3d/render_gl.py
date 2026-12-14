@@ -279,6 +279,8 @@ class LapRenderer:
         import moderngl
         self.mgl = moderngl
         self.t, self.cfg, self.rc = tissue, cfg, cfg["render"]
+        self._vp = getattr(tissue, "vasos_proc", None); self._vp_cache = {}     # 1.3.61 F2 (None con vaso_proc OFF)
+        self._vp_col = {}
         self.w, self.h = w, h
         # 1.3.43: ctx externo = contexto de la ventana GLFW (salida GPU opcional); None = standalone propio (como siempre)
         self._owns_ctx = ctx is None
@@ -367,6 +369,8 @@ class LapRenderer:
         for s in tissue.scene.structures:
             V, N, F = tube_mesh(s["pts"], s["radii"] if s.get("radii") is not None else s["radius"])
             c = np.array(colors.get(s["kind"], (0.8, 0.8, 0.8)), np.float32)
+            if self._vp is not None:
+                self._vp_col[s["name"]] = c
             vao, bufs = self._mesh_vao(V, N, np.tile(c, (len(V), 1)), np.zeros(len(V), np.float32), F)
             self.static.append(vao); self._static_bufs.extend(bufs)
             if s.get("ligate"):
@@ -557,6 +561,8 @@ class LapRenderer:
         if getattr(self, "realista", False):  # 1.3.54: primero (solo inserta; las anclas de los demas siguen unicas)
             from . import shader_realista as SR
             vs = SR.inject_vs(vs); fs = SR.inject_fs(fs)
+            if getattr(self, "_vp", None) is not None:
+                fs = SR.inject_vaso(fs)        # 1.3.61 F2: segS (solo con vaso_proc.on)
         if self.detalle is not None:
             from . import detalle_normal as DN
             vs = DN.inject_vs(vs); fs = DN.inject_fs(fs, self._det_gmax)
@@ -803,6 +809,29 @@ class LapRenderer:
             self.bl_pool.write(sv.charco.textura().tobytes()); sv.charco_cambio = False
         return trel
 
+    def _vaso_vaos(self, i_):
+        """1.3.61 F2: VAOs del vaso vivo i_ (se reconstruyen solo si cambian nodos, radios o colores)."""
+        pz = self._vp.piezas(i_) or []
+        key = b"".join(np.ascontiguousarray(q, np.float32).tobytes() for p_ in pz for q in p_)
+        old = self._vp_cache.get(i_)
+        if old is not None and old[0] == key:
+            return old[1]
+        if old is not None:
+            for b_ in old[2]:
+                b_.release()
+            for v_ in old[1]:
+                v_.release()
+        vaos, bufs = [], []
+        kc = self._vp_col.get(self.t.scene.structures[i_]["name"], np.array((0.8, 0.8, 0.8), np.float32))
+        for P_, R_, C_, W_ in pz:
+            V, N, F = tube_mesh(P_, R_)
+            nn_ = np.argmin(np.linalg.norm(V[:, None, :] - P_[None, :, :].astype(np.float32), axis=2), axis=1)
+            col = (kc[None, :] * (1.0 - W_[nn_, None]) + C_[nn_] * W_[nn_, None]).astype(np.float32)   # color del tipo -> sello
+            vao, b_ = self._mesh_vao(V, N, col, np.zeros(len(V), np.float32), F)
+            vaos.append(vao); bufs.extend(b_)
+        self._vp_cache[i_] = (key, vaos, bufs)
+        return vaos
+
     def _mesh_vao(self, V, N, C, B, F):
         ctx = self.ctx
         bufs = [(ctx.buffer(V.astype(np.float32).tobytes()), "3f", "pos"), (ctx.buffer(N.astype(np.float32).tobytes()), "3f", "nrm"),
@@ -941,15 +970,24 @@ class LapRenderer:
                 _u(pm, k_, v_)
         if self.detalle is not None:           # F2: unidades 4/5 (0/1 = post, 2/3 = sangrado)
             self.det_tex.use(4); self.det_cap.use(5); _u(pm, "det_tex", 4); _u(pm, "det_cap", 5)
+        if self._vp is not None and self.realista:     # 1.3.61 F2: capsulas vivas + estado del sello por capsula
+            from . import shader_realista as SR
+            n_, A_, B_, S_ = self._vp.estado_gl(t.scene.structures, SR.MAX_SEG)
+            _u(pm, "nseg", int(n_)); _u(pm, "segA", A_); _u(pm, "segB", B_); _u(pm, "segS", S_); _u(pm, "vaso_on", 1.0)
         with tm.pase("estaticas"):
             for i_, (s, vao) in enumerate(zip(t.scene.structures, self.static)):
-                if s["name"] in getattr(t, "vasos_ligados", {}):
+                vpi = self._vp is not None and i_ in self._vp.idx
+                if s["name"] in getattr(t, "vasos_ligados", {}) and not vpi:
                     vao = self.static_done.get(s["name"], vao)
                 if not self._ayuda and s.get("kind") == "referencia":
                     continue                   # 1.3.60: capa de ayuda apagada (contexto encendido)
                 if self.realista:              # 1.3.54: material por tipo de estructura (ligada = gris didactico)
-                    ligada = s["name"] in getattr(t, "vasos_ligados", {})
+                    ligada = s["name"] in getattr(t, "vasos_ligados", {}) and not vpi
                     _u(pm, "mid", 10.0 if ligada else self._smid[i_]); _u(pm, "self_id", float(i_))
+                if vpi:                        # 1.3.61 F2: tubo vivo (trozos entre cortes, radio y color por nodo)
+                    for vao_ in self._vaso_vaos(i_):
+                        vao_.render()
+                    continue
                 vao.render()
         if self.ctxgl is not None:             # 1.3.44: organos de contexto (programa propio, un draw call)
             with tm.pase("contexto"):

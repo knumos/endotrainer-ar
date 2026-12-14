@@ -623,6 +623,10 @@ class Sim3D:
         self.c["fisica_perf"], _fpa = fisica_perf_cfg((local_cfg.get("sim3d_gpu") or {}).get("fisica_perf"))
         for _m in _fpa:
             print("[aviso]", _m)
+        for _k in ("vaso_proc", "vaso"):          # 1.3.61 F2: config.yaml sim3d_gpu.vaso_proc / vaso (OFF por defecto)
+            _lv = (local_cfg.get("sim3d_gpu") or {}).get(_k)
+            if isinstance(_lv, dict):
+                self.c[_k] = {**(self.c.get(_k) or {}), **_lv}
         # 1.3.44: contexto anatomico (organos alrededor del campo, contacto que puntua, aspecto realista, halo). APAGADO por
         # defecto (--contexto on / config.yaml contexto: on). Apagado: self.c intacto (imagen y puntaje de v1.3.43).
         from . import contexto as _cx
