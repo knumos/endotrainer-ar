@@ -284,5 +284,29 @@ class PuntuacionPerforacion(unittest.TestCase):
         self.assertEqual(SC.vesicula_penalizacion(1, d), (5.0, 1))            # fuga independiente: cada una cuenta
 
 
+@unittest.skipUnless(HAS_TI, "taichi")
+class FusionGPU(unittest.TestCase):
+    """1.3.68: kernel fusionado de GPU (CUDA) y subidas minimas; en CPU nada cambia (el kernel serial de siempre)."""
+    def test_parametro_defecto(self):
+        self.assertTrue(VS.parametros({})["fusion_gpu"]); self.assertFalse(VS.parametros({"vesicula": {"fusion_gpu": False}})["fusion_gpu"] is True)
+
+    def test_cpu_sin_fusion_y_kin_solo_si_cambia(self):
+        backend.init(["cpu"])
+        from endotrainer.sim3d.tissue import Tissue3D, OPEN, CLOSED
+        t = Tissue3D(cfg_colecisto({"vesicula": {"on": True}}), "test"); v = t.vesicula
+        self.assertFalse(v._fus); self.assertIsNone(v.K.get("gpu1"))
+        pts, rad = VS.cadena_vesicula(t.cfg); p0 = pts[-1].astype(float); now = 0.0
+        for i in range(10):
+            now += DT; t.step(DT, {}, now)
+        ids = []
+        for k in range(30):
+            now += DT; t.step(DT, {"R": {"pos": p0, "jaw": OPEN if k < 3 else CLOSED, "cautery": False}}, now)
+            if v._kin_up is not None and (not ids or ids[-1] != id(v._kin_up)):
+                ids.append(id(v._kin_up))                          # una subida de kin = un objeto nuevo
+        self.assertTrue(v.tiene_agarre("R"))
+        self.assertLessEqual(len(ids), 2)                      # agarre (1) y a lo sumo un ajuste; antes: una por cuadro con agarre
+        self.assertTrue(np.array_equal(v._kin_up, v.kin))
+
+
 if __name__ == "__main__":
     unittest.main()

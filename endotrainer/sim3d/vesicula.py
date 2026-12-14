@@ -25,8 +25,9 @@ VESICULA_DEFECTO = {
     "union_mm": 2.5, "union_u": [0.15, 0.9], "union_stretch": 1.5, "union_energia_s": 0.2, "union_energia_mm": 3.0,
     "cuello_u": 0.08, "cuello_alpha": 100.0, "iter_dist": 1, "agarre_radio_mm": 8.0, "agarre_max": 10, "agarre_max_paso_mm": 12.0,
     "perf_stretch": 1.8, "perf_stretch_s": 0.1, "perf_energia_s": 0.5, "perf_energia_mm": 2.5, "dormir": True,
-    "pretension": 1.0, "color": None,
+    "pretension": 1.0, "color": None, "fusion_gpu": True,
 }
+BD_GPU = 512         # hilos del UNICO bloque del kernel fusionado de GPU (1.3.68)
 NC_MAX = 14          # colores maximos de aristas / bisagras (el icosaedro subdividido usa 7-9)
 
 
@@ -302,8 +303,125 @@ def _kernels():
                 f_colision(x, w, ca, cb, cr, cm, ex, margen)
                 f_vel(x, xp, v, w, kin, h)
 
+    @ti.kernel
+    def k_frame_gpu(x: V3, xp: V3, v: V3, w: F1, kin: I1, tgt: V3, aon: I1, apos: V3, alen: F1, ea: I1, eb: I1, erest: F1, eon: I1, eidx: I2,
+                    ha: I1, hb: I1, hrest: F1, hon: I1, hidx: I2, F: I2, gradf: F1, scr: F1, par: F1, ca: V3, cb: V3, cr: F1, cm: I1, ex: I2,
+                    non: I1, npos: V3, nlen: F1,
+                    nsub: ti.i32, nit: ti.i32, h: ti.f32, g: ti.f32, damp: ti.f32, a_d: ti.f32, a_b: ti.f32, a_u: ti.f32, a_n: ti.f32, margen: ti.f32):
+        """1.3.68 GPU (CUDA): todo el cuadro (nsub subpasos) en UN kernel de UN solo bloque de BD_GPU hilos con ti.simt.block.sync() entre
+        etapas (el camino por kernels sueltos eran ~136 lanzamientos por cuadro, ~9 ms en la LOQ; los colores de aristas son
+        independientes dentro de cada color, asi que el orden de Gauss-Seidel es el mismo). Volumen: reducciones con atomicos
+        (el orden de la suma cambia en el ultimo bit de float: la GPU no es determinista bit a bit, la CPU si)."""
+        n = x.shape[0]; nf = F.shape[0]; ncap = ca.shape[0]; ne = eidx.shape[1]; nh = hidx.shape[1]
+        nvj = (n + BD_GPU - 1) // BD_GPU; nfj = (nf + BD_GPU - 1) // BD_GPU; nej = (ne + BD_GPU - 1) // BD_GPU; nhj = (nh + BD_GPU - 1) // BD_GPU
+        ti.loop_config(block_dim=BD_GPU)
+        for tid in range(BD_GPU):
+            for s in range(nsub):
+                for j in range(nvj):
+                    i = tid + j * BD_GPU
+                    if i < n:
+                        xp[i] = x[i]
+                        if kin[i] != 0:
+                            x[i] = tgt[i]; v[i] = ti.Vector([0.0, 0.0, 0.0])
+                        elif w[i] > 0.0:
+                            v[i] = (v[i] + ti.Vector([0.0, 0.0, -g]) * h) * ti.exp(-damp * h)
+                            x[i] += v[i] * h
+                        if aon[i] != 0 and w[i] > 0.0:
+                            d = x[i] - apos[i]; ln = d.norm()
+                            if ln > 1e-9:
+                                x[i] += -(ln - alen[i]) / (1.0 + a_u) * d / ln
+                        if non[i] != 0 and w[i] > 0.0:
+                            d = x[i] - npos[i]; ln = d.norm()
+                            if ln > 1e-9:
+                                x[i] += -(ln - nlen[i]) / (1.0 + a_n) * d / ln
+                ti.simt.block.sync()
+                for it in range(nit):
+                    for c in ti.static(range(NC_MAX)):
+                        for j in range(nej):
+                            k = tid + j * BD_GPU
+                            if k < ne:
+                                e = eidx[c, k]
+                                if e >= 0 and eon[e] != 0:
+                                    _dist(x, w, ea[e], eb[e], erest[e], a_d)
+                        ti.simt.block.sync()
+                    for c in ti.static(range(NC_MAX)):
+                        for j in range(nhj):
+                            k = tid + j * BD_GPU
+                            if k < nh:
+                                e = hidx[c, k]
+                                if e >= 0 and hon[e] != 0:
+                                    _dist(x, w, ha[e], hb[e], hrest[e], a_b)
+                        ti.simt.block.sync()
+                # volumen global: centro, volumen y gradiente por reducciones atomicas
+                if tid == 0:
+                    for q in ti.static(range(8)):
+                        scr[q] = 0.0
+                for j in range(nvj):
+                    i = tid + j * BD_GPU
+                    if i < n:
+                        for q in ti.static(range(3)):
+                            gradf[3 * i + q] = 0.0
+                ti.simt.block.sync()
+                sx = ti.Vector([0.0, 0.0, 0.0])
+                for j in range(nvj):
+                    i = tid + j * BD_GPU
+                    if i < n:
+                        sx += x[i]
+                for q in ti.static(range(3)):
+                    ti.atomic_add(scr[q], sx[q])
+                ti.simt.block.sync()
+                c0 = ti.Vector([scr[0], scr[1], scr[2]]) / n
+                vl = 0.0
+                for j in range(nfj):
+                    f = tid + j * BD_GPU
+                    if f < nf:
+                        i0 = F[f, 0]; i1 = F[f, 1]; i2 = F[f, 2]
+                        a = x[i0] - c0; b = x[i1] - c0; d = x[i2] - c0
+                        vl += a.dot(b.cross(d)) / 6.0
+                        g0 = b.cross(d) / 6.0; g1 = d.cross(a) / 6.0; g2 = a.cross(b) / 6.0
+                        for q in ti.static(range(3)):
+                            ti.atomic_add(gradf[3 * i0 + q], g0[q]); ti.atomic_add(gradf[3 * i1 + q], g1[q]); ti.atomic_add(gradf[3 * i2 + q], g2[q])
+                ti.atomic_add(scr[3], vl)
+                ti.simt.block.sync()
+                vol = scr[3]
+                if tid == 0:
+                    par[3] = vol
+                if par[2] > 0.5:
+                    sw = 0.0
+                    for j in range(nvj):
+                        i = tid + j * BD_GPU
+                        if i < n:
+                            gv = ti.Vector([gradf[3 * i], gradf[3 * i + 1], gradf[3 * i + 2]])
+                            sw += w[i] * gv.dot(gv)
+                    ti.atomic_add(scr[4], sw)
+                    ti.simt.block.sync()
+                    swt = scr[4]
+                    if swt > 1e-30:
+                        lam = -(vol - par[0]) / (swt * (1.0 + par[1]))
+                        for j in range(nvj):
+                            i = tid + j * BD_GPU
+                            if i < n:
+                                x[i] += w[i] * lam * ti.Vector([gradf[3 * i], gradf[3 * i + 1], gradf[3 * i + 2]])
+                # colision unidireccional y velocidades (por vertice: sin sincronizacion)
+                for j in range(nvj):
+                    i = tid + j * BD_GPU
+                    if i < n:
+                        if w[i] > 0.0:
+                            p = x[i]
+                            for sc in range(ncap):
+                                if cm[sc] != 0 and ex[i, sc] == 0:
+                                    a = ca[sc]; ab = cb[sc] - a; t = ab.dot(p - a) / ti.max(ab.dot(ab), 1e-12)
+                                    t = ti.min(1.0, ti.max(0.0, t)); q = a + t * ab; d = p - q; ln = d.norm(); r = cr[sc] + margen
+                                    if ln < r and ln > 1e-9:
+                                        p += d / ln * (r - ln)
+                            x[i] = p
+                        if kin[i] == 0 and w[i] > 0.0:
+                            v[i] = (x[i] - xp[i]) / h
+                ti.simt.block.sync()
+
     cpu = impl.current_cfg().arch in (ti.x64, ti.arm64)
-    _K.update(cpu=cpu, pred=k_pred, union=k_union, edges=k_edges, vol=k_vol, col=k_col, vel=k_vel, frame=k_frame)
+    gpu1 = k_frame_gpu if impl.current_cfg().arch == ti.cuda else None
+    _K.update(cpu=cpu, pred=k_pred, union=k_union, edges=k_edges, vol=k_vol, col=k_col, vel=k_vel, frame=k_frame, gpu1=gpu1)
     return _K
 
 
@@ -381,6 +499,9 @@ class Vesicula:
         self.g_ca, self.g_cb = vec(self.ca), vec(self.cb); self.g_cr = sca(self.cr, f32)
         self.par = np.array([self.v0, p["alpha_vol"], 1.0, self.v0], np.float32); self.g_par = sca(self.par, f32)
         self.K = _kernels()
+        self._fus = bool(self.K.get("gpu1") is not None and p.get("fusion_gpu", True)); self._kin_up = None
+        if self._fus:                                    # 1.3.68: gradiente plano y escalares de reduccion del kernel fusionado de GPU
+            self.g_gradf = sca(np.zeros(3 * n), f32); self.g_scr = sca(np.zeros(8), f32)
         self.grabs = {}; self.dormida = False; self._quieto = 0; self._t_ant = None
         self.F_vis = self.F; self._vis_ver = 0
         self.max_stretch = 1.0; self.tgt = self.x.copy()
@@ -426,6 +547,17 @@ class Vesicula:
                        float(p["gravedad_m_s2"]), float(p["amortiguamiento_1_s"]), float(p["alpha_dist"]), float(p["alpha_flex"]),
                        float(p["alpha_union"]), float(p["cuello_alpha"]), mg)
             return
+        if self._fus:
+            try:
+                K["gpu1"](self.g_x, self.g_xp, self.g_v, self.g_w, self.g_kin, self.g_tgt, self.g_aon, self.g_apos, self.g_alen, self.g_ea, self.g_eb,
+                          self.g_erest, self.g_eon, self.g_eidx, self.g_ha, self.g_hb, self.g_hrest, self.g_hon, self.g_hidx, self.g_F, self.g_gradf,
+                          self.g_scr, self.g_par, self.g_ca, self.g_cb, self.g_cr, self.g_cm, self.g_ex, self.g_non, self.g_npos, self.g_nlen, ns,
+                          int(p["iter_dist"]), h, float(p["gravedad_m_s2"]), float(p["amortiguamiento_1_s"]), float(p["alpha_dist"]),
+                          float(p["alpha_flex"]), float(p["alpha_union"]), float(p["cuello_alpha"]), mg)
+                return
+            except Exception as e:                       # el kernel fusionado no compilo / no lanzo: kernels sueltos (como 1.3.67)
+                self._fus = False; self.fusion_error = repr(e)[:300]
+                print("[aviso] vesicula: kernel fusionado de GPU no disponible, kernels sueltos:", self.fusion_error)
         for _ in range(ns):
             K["pred"](self.g_x, self.g_xp, self.g_v, self.g_w, self.g_kin, self.g_tgt, h, float(p["gravedad_m_s2"]), float(p["amortiguamiento_1_s"]))
             K["union"](self.g_x, self.g_w, self.g_aon, self.g_apos, self.g_alen, float(p["alpha_union"]))
@@ -448,7 +580,9 @@ class Vesicula:
             self.cm = cm; self.g_cm.from_numpy(cm)
 
     def _subir_kin(self):
-        self.g_kin.from_numpy(self.kin); self.g_tgt.from_numpy(self.tgt.astype(np.float32))
+        if self._kin_up is None or not np.array_equal(self._kin_up, self.kin):       # 1.3.68: kin solo si cambia (una subida menos por cuadro)
+            self.g_kin.from_numpy(self.kin); self._kin_up = self.kin.copy()
+        self.g_tgt.from_numpy(self.tgt.astype(np.float32))
 
     # ------------------------------------------------------------ agarre (fondo o Hartmann)
     def try_grasp(self, hand, p, now):
@@ -588,7 +722,7 @@ class Vesicula:
         self._quieto = self._quieto + 1 if (mov < 2e-6 and not self.grabs) else 0
         if self._quieto >= 20 and pr["dormir"]:
             self.dormida = True
-        self.par = self.par; self.volumen = float(self.g_par.to_numpy()[3])
+        self.volumen = volumen(self.x, self.F) if self._fus else float(self.g_par.to_numpy()[3])   # GPU fusionada: sin lectura extra de par
         self._stretch(now)
         self.ms.append((_t.perf_counter() - t0) * 1000.0)
 
