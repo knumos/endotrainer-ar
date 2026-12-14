@@ -150,6 +150,14 @@ class Tissue3D:
         self.solver.home_desconectar(self.scene.T, self.active)     # 1.3.61 (Phys): cabos sueltos sin home
         return len(tets)
 
+    def calentar(self):
+        """1.3.64 (Phys): pre-calienta lo que el primer agarre / primera diseccion compilaria o construiria en pleno juego
+        (kernels de from_numpy de active, w, grab, goff, sa/sb/sr; frontera rapida; centroides). No cambia el estado."""
+        sv = self.solver
+        for f in (sv.active, sv.w, sv.grab, sv.goff, sv.sa, sv.sb, sv.sr):
+            f.from_numpy(f.to_numpy())
+        self.surface(); self._surface_verts(); self._centroids()
+
     def _surface_verts(self):
         """1.3.42: vertices unicos de la superficie cacheados por topologia (evita np.unique en cada agarre/diseccion)."""
         sv = self._surf_verts

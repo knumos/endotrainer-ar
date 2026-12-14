@@ -227,6 +227,14 @@ class VesselEnergyModel:
         d = sg.p1 - sg.p0; d = d / max(float(np.linalg.norm(d)), 1e-12)
         c = {"vaso": v.name, "s_mm": round(1000 * s, 1), "a_mm": round(1000 * ks[0] * L, 2), "b_mm": round(1000 * (ks[-1] + 1) * L, 2),
              "k": ks[len(ks) // 2], "dir": d, "t": round(float(now), 3)}
+        if self.p.get("control_estricto"):             # 1.3.64 (Phys): un clip a <= 3 mm del cabo que sangra lo controla (spec F3: clip o bipolar)
+            for b in self.bleeds:
+                if b.active() and b.vessel is v and abs((b.k + 0.5) * L - s) <= self.clip_half + 0.003:
+                    b.controlled_t = float(now)
+                    for cp_ in self.complicaciones:
+                        if cp_["vaso"] == v.name and cp_["controlado_t"] is None:
+                            cp_["controlado_t"] = round(float(now), 2); break
+                    self._event("sangrado_controlado", now, vaso=v.name, ml=round(b.pool_ml, 2), como="clip")
         self.clips.append(c); self.version += 1
         self._event("clip", now, vaso=v.name, s_mm=c["s_mm"], a_mm=c["a_mm"], b_mm=c["b_mm"])
         return c
@@ -259,7 +267,7 @@ class VesselEnergyModel:
                 for b in self.bleeds:
                     if b.active() and float(np.linalg.norm(b.pos[:2] - pos[:2])) <= self.r_ctrl:
                         if estricto:
-                            b.sello_s = getattr(b, "sello_s", 0.0) + dt
+                            b.sello_s = getattr(b, "sello_s", 0.0) + dt; b.sello_t = now
                             if b.sello_s < T_SELLO.get(mode, T_SELLO["Max"]) * SELLADO_OK:
                                 continue
                         b.controlled_t = now; sg = b.vessel.segs[b.k]
@@ -323,6 +331,8 @@ class VesselEnergyModel:
                 self._sealed_at.pop(h, None)
         for b in self.bleeds:
             b.update(now)
+            if getattr(b, "sello_s", 0.0) > 0.0 and now - getattr(b, "sello_t", now) > 0.3:
+                b.sello_s = 0.0                              # 1.3.64 (Phys): el sellado exige contacto continuo (reinicio tras 0,3 s)
         return out
 
     # --- resumen

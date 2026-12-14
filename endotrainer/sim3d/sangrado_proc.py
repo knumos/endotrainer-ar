@@ -213,7 +213,11 @@ class FluidoProc:
                 r = float(s["r_menor_mm" if tipo == "menor" else "r_venoso_mm"]) / 1000.0
             F = self.t.surface(); vs = np.unique(np.asarray(F).ravel()) if len(F) else np.arange(len(x))
             vi = int(vs[int(np.argmin(np.linalg.norm(x[vs] - np.asarray(b["p"], float), axis=1)))])
-        b["tipo_proc"] = tipo
+        ov = b.get("fluido")                                  # 1.3.64 API de fuentes (F4): {"tipo": "venoso"|"arterial"|"menor"|"bilis", "r_mm": x}
+        if isinstance(ov, dict):
+            tipo = ov.get("tipo", tipo); r = float(ov["r_mm"]) / 1000.0 if "r_mm" in ov else r
+        if self.sangra:
+            b["tipo_proc"] = tipo                            # 1.3.64: solo con sangrado_proc.on (si no, el monopolar sigue coagulando)
         Q = caudal(r, s) if tipo in SANGRE else 0.0
         if tipo in SANGRE and self.sangra:
             self.t._event("sangrado_proc", self.t.t, clase=tipo, q_ml_s=round(Q, 3), r_mm=round(r * 1000, 2),
@@ -239,7 +243,7 @@ class FluidoProc:
             self._parar(f, b["coag"], "vaso_sellado" if b.get("vaso") else "coagulacion"); return 0.0
         if f["tipo"] != "arterial" and now - float(b["t0"]) >= float(s["venoso_coag_s"]):
             self._parar(f, now, "coagulo_espontaneo"); return 0.0
-        rp = float(s["presion_radio_mm"]) / 1000.0; pres = False
+        rp = float(s["presion_radio_mm"]) / 1000.0; pres = False; sell = False
         for h, tl in self._tools.items():
             q = tl.get("pos")
             if q is None or tl.get("role") == "succion" or tl.get("jaw") != "CERRADA":
@@ -248,13 +252,15 @@ class FluidoProc:
             if d <= rp:
                 pres = True
                 if (f["tipo"] == "arterial" and b.get("vaso") is None and tl.get("role") == "bipolar" and tl.get("cautery")):
-                    f["sello"] += dt
+                    f["sello"] += dt; sell = True; f["sello_t"] = float(now)
                     if f["sello"] >= T_SELLO.get(tl.get("modo_energia") or "Max", 1.0) * SELLADO_OK:
                         self._parar(f, now, "bipolar"); return 0.0
+        if not sell and f["sello"] > 0.0 and now - f.get("sello_t", now) > float(s.get("sello_reinicio_s", 0.3)):
+            f["sello"] = 0.0                                # 1.3.64 (Phys): el sellado exige contacto continuo (no se acumula a trozos)
         tgt = float(s["presion_factor"]) if pres else 1.0
         f["k"] += (tgt - f["k"]) * (1.0 - math.exp(-dt / max(1e-3, float(s["presion_tau_s"]))))
         q = pulso(f["Q"], now - float(b["t0"]), s) if f["tipo"] == "arterial" else f["Q"]
-        return q * f["k"]
+        return q * f["k"] * float(b.get("q_mult", 1.0))      # 1.3.64: F4 (rezumado de grapas, etc.) escala el caudal desde fuera
 
     # --- alturas (heightmap exacto, como SangradoVis)
     def _altura(self, P):
@@ -329,13 +335,19 @@ class FluidoProc:
                 celdas.append(self.charco.celda(p))
             if f["tipo"] == "arterial":
                 rate = float(self.s["gotas_s"]) * q / max(f["Q"], 1e-9)
-                n = int(rate * dt + 0.5)
+                f["gacc"] = f.get("gacc", 0.0) + rate * dt        # 1.3.64 (Phys): acumulador (antes int(rate dt + 0.5): dependia del fps)
+                n = int(f["gacc"]); f["gacc"] -= n
                 if n > 0:
                     nl = len(self.gotas.d)
                     self.gotas.emitir(p, "arterial", n, vol / n, zlib.crc32(f"p{i}:{round(now * 1000)}".encode()))
                     lo, hi = self.s["chorro_v_m_s"]
                     if len(self.gotas.d) > nl:
-                        self.gotas.d[nl:, 5] = np.clip(self.gotas.d[nl:, 5], lo, hi)
+                        vz = self.gotas.d[nl:, 5]
+                        if str(self.s.get("chorro_pulso", False)).strip().lower() in ("1", "true", "on", "yes"):
+                            fase = float(np.clip((q / max(f["Q"], 1e-9) - float(self.s["pulso_base"])) / max(float(self.s["pulso_amp"]), 1e-9), 0.0, 1.0))
+                            u = np.clip((vz - 0.5) / 0.4, 0.0, 1.0)             # dispersion de la propia gota
+                            vz = lo + (hi - lo) * (0.6 * fase + 0.4 * u)        # sistole = chorro alto, diastole = bajo
+                        self.gotas.d[nl:, 5] = np.clip(vz, lo, hi)
                     vol -= float(self.gotas.vol[nl:].sum())
             if vol > 1e-18:
                 self._verter(p, vol, False)

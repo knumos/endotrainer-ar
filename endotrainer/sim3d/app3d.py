@@ -658,6 +658,10 @@ class Sim3D:
             self.level_hud = "Calentamiento · " + self.tissue.drill.tier.capitalize() + " · "
         else:   # disección: pelvis, VATS, TAMIS (mismo motor, anatomia del JSON)
             self.tissue = Tissue3D(self.c, self.preset)
+            try:                                       # 1.3.64 (Phys): pre-calienta kernels/caches (baja el pico del primer sello)
+                self.tissue.calentar()
+            except Exception as e:  # noqa  (solo optimizacion: nunca impide abrir la sesion)
+                print("[aviso] calentar:", repr(e))
         self.title = self.c.get("title", procedure)
         self.hints = list(self.c.get("hints", [])); self.hint_i = 0
         self.port = self.c.get("port"); self.port_hits = 0; self.port_conflict_s = 0.0; self._port_in = False; self._port_last_hit = -1e9; self.port_min_mm = None
