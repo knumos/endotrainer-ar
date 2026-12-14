@@ -30,7 +30,7 @@ class AlumnoCSV(unittest.TestCase):
         from endotrainer.sim3d.metricas_uniformes import COLUMNAS
         i = scoring.COLUMNS.index("alumno")
         self.assertEqual(scoring.COLUMNS[i - 1], "siguiente_recomendado")
-        self.assertEqual(scoring.COLUMNS[i + 1:], COLUMNAS)
+        self.assertEqual(scoring.COLUMNS[i + 1:], COLUMNAS + [c for c in scoring.COLUMNS if c.startswith("p1_")])   # 1.3.64: p1_* (Anat) tambien al final
         self.assertIn("alumno", scoring.LEVEL_COLUMNS)
 
     def test_filter_history(self):

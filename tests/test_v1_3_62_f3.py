@@ -53,8 +53,9 @@ class Parametros(unittest.TestCase):
     def test_columnas_csv_al_final(self):
         from endotrainer.sim3d import scoring, entrenamiento
         self.assertEqual(MU.COLUMNAS_V1362, V1362); self.assertEqual(MU.COLUMNAS[-8:], V1362)
-        self.assertEqual(scoring.COLUMNS[-8:], V1362); self.assertEqual(entrenamiento.COLUMNS[-8:], V1362)
-        i = scoring.COLUMNS.index("grapados"); self.assertEqual(scoring.COLUMNS[i + 1:], V1362)
+        self.assertEqual([c for c in scoring.COLUMNS if c in V1362], V1362); self.assertEqual(scoring.COLUMNS.index(V1362[0]), scoring.COLUMNS.index("grapados") + 1)   # 1.3.64: p1_* (Anat) despues, al final
+        self.assertEqual(entrenamiento.COLUMNS[-8:], V1362)
+        i = scoring.COLUMNS.index("grapados"); self.assertEqual(scoring.COLUMNS[i + 1:i + 9], V1362)
 
     def test_version(self):
         import endotrainer
@@ -106,7 +107,7 @@ class Fluido(unittest.TestCase):
     def test_off_bit_a_bit(self):
         from tests.test_v1_3_60_f1 import guion
         for proc in ("pelvis", "colecistectomia"):
-            t = self.tissue(proc, {"sangrado_proc": {"on": False}, "succion": {"on": False}, "grasp": {"lift_pausa_aviso": False}}, "test")
+            t = self.tissue(proc, {"sangrado_proc": {"on": False}, "succion": {"on": False}, "grasp": {"lift_pausa_aviso": False}, "amort": {"on": False}, "soporte": {"on": False}, "retorno": {"on": False}}, "test")
             self.assertIsNone(getattr(t, "fluido", None))
             self.assertEqual(guion(t), REF[proc], proc)
 

@@ -147,7 +147,8 @@ class TestGraspSlotStable(unittest.TestCase):
         previous = T.positions()
         T.reset()
         self.assertIsNot(T.positions(), previous)
-        np.testing.assert_allclose(T.positions(), T.scene.X, atol=1e-7)
+        ref = T.solver.xh.to_numpy() if hasattr(T.scene, "home_k") else T.scene.X     # 1.3.64: soporte ON asienta el reposo en reset
+        np.testing.assert_allclose(T.positions(), ref, atol=1e-7)
 
 
 if __name__ == "__main__":

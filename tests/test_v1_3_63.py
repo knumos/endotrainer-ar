@@ -42,7 +42,7 @@ class Datos(unittest.TestCase):
         self.assertTrue(d["grasp"]["lift_pausa_aviso"]); self.assertFalse(d["grasp"]["slip"])   # 1.3.64: ON (Oswaldo)
         self.assertFalse(d["clip"]["on"]); self.assertEqual(d["clip"]["ancho_mm"], 2.0)
         for k in ("amort", "retorno", "soporte"):
-            self.assertFalse(d[k]["on"], k)
+            self.assertTrue(d[k]["on"], k)               # 1.3.64: ENCENDIDOS por defecto (Oswaldo, 14 dic 05:42)
 
     def test_contexto_anat(self):
         from endotrainer.sim3d import contexto as CX
@@ -147,7 +147,7 @@ class Tejido(unittest.TestCase):
     def test_off_bit_a_bit(self):
         from tests.test_v1_3_60_f1 import guion
         for proc in ("pelvis", "colecistectomia"):
-            self.assertEqual(guion(self.tissue(proc, {"grasp": {"lift_pausa_aviso": False}}, "test")), REF[proc], proc)   # 1.3.64: lift_pausa_aviso ON por defecto
+            self.assertEqual(guion(self.tissue(proc, {"grasp": {"lift_pausa_aviso": False}, "amort": {"on": False}, "soporte": {"on": False}, "retorno": {"on": False}}, "test")), REF[proc], proc)   # 1.3.64: defaults ON (lift_pausa, amort, soporte, retorno)
 
     def test_vaso_clips_proximales_conducto_y_fuga(self):
         from tests.test_v1_3_61_f2 import tools, punto
@@ -178,7 +178,7 @@ class Tejido(unittest.TestCase):
 
     def test_asentar_cache_y_home_incremental(self):
         import time
-        self.tissue("pelvis", {"soporte": {"on": True}, "amort": {"on": True}}, "test")   # otra cfg: no debe servir su cache
+        self.tissue("pelvis", {"soporte": {"on": True}, "amort": {"on": False}}, "test")   # otra cfg: no debe servir su cache (1.3.64: amort ON por defecto)
         ov = {"soporte": {"on": True}}
         from endotrainer.sim3d import xpbd as XP
         n0 = len(XP._XH_CACHE)
@@ -186,7 +186,7 @@ class Tejido(unittest.TestCase):
         a = time.perf_counter(); t2 = self.tissue("pelvis", ov, "test"); t_b = time.perf_counter() - a
         self.assertTrue(np.array_equal(t1.solver.xh.to_numpy(), t2.solver.xh.to_numpy()))
         self.assertTrue(np.array_equal(t1.positions(), t2.positions())); self.assertEqual(len(XP._XH_CACHE), n0 + 1)
-        t3 = self.tissue("pelvis", {"soporte": {"on": True}, "amort": {"on": True}}, "test")
+        t3 = self.tissue("pelvis", {"soporte": {"on": True}, "amort": {"on": False}}, "test")
         self.assertFalse(np.array_equal(t3.solver.xh.to_numpy(), t1.solver.xh.to_numpy()))
         sv = t2.solver; T = np.asarray(t2.scene.T); act = t2.active.copy()
         r0 = sv.home_desconectar(T, act)

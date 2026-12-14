@@ -15,8 +15,9 @@ DT = 1 / 60
 # sha256[:16] de las posiciones (float32) tras el guion _guion() con el codigo de 1.3.59 (= 1.3.58 en fisica),
 # medido en x86_64 / taichi CPU el 13-dic-2026 (diag_20261213/v1360/ref_hash.py con CODE=worktree de 6a84db9)
 REF = {"pelvis": "008b0298d50f5091", "colecistectomia": "f2538be87efe4b90"}
-PRE_1364 = {"grasp": {"lift_pausa_aviso": False}}
-ALL_OFF = {"amort": {"on": False}, "soporte": {"on": False}, "zonas_rigidez": [], "grasp": {"slip": False, "lift_pausa_aviso": False}}
+PRE_1364 = {"grasp": {"lift_pausa_aviso": False}, "amort": {"on": False}, "soporte": {"on": False}, "retorno": {"on": False}}
+ALL_OFF = {"amort": {"on": False}, "soporte": {"on": False}, "zonas_rigidez": [], "grasp": {"slip": False, "lift_pausa_aviso": False},
+           "retorno": {"on": False}}   # 1.3.64: amort/soporte/retorno/lift_pausa ON por defecto (Oswaldo); la referencia 1.3.59 los pide OFF
 
 
 def tissue(proc, preset, over=None):
@@ -63,8 +64,8 @@ def lift_release(t):
 class Defectos(unittest.TestCase):
     def test_json_off(self):
         c = app3d.cfg3d()
-        self.assertFalse(c["amort"]["on"]); self.assertEqual(c["amort"]["tau_s"], 0.004)
-        self.assertFalse(c["soporte"]["on"])
+        self.assertTrue(c["amort"]["on"]); self.assertEqual(c["amort"]["tau_s"], 0.004)      # 1.3.64: ON (Oswaldo)
+        self.assertTrue(c["soporte"]["on"])
         self.assertEqual(c["soporte"]["tau_home_s"], {"fascia_hilio": 0.25, "grasa": 1.5, "bordes": 4.0})
         self.assertEqual(c["zonas_rigidez"], [])
         g = c["grasp"]
@@ -91,9 +92,11 @@ class OffBitABit(unittest.TestCase):
                 self.assertEqual(a, REF[proc], proc)
 
     def test_off_sin_home_k_en_escena(self):
-        t = tissue("pelvis", "test")
+        t = tissue("pelvis", "test", ALL_OFF)
         self.assertFalse(hasattr(t.scene, "home_k")); self.assertIsNone(t.solver._home_tau)
         self.assertFalse(t.solver.amort_on)
+        t = tissue("pelvis", "test")                       # 1.3.64: por defecto ON
+        self.assertTrue(hasattr(t.scene, "home_k")); self.assertTrue(t.solver.amort_on); self.assertTrue(t.solver.rel_on)
 
 
 @unittest.skipUnless(HAVE, "taichi no disponible")
@@ -122,8 +125,11 @@ class Amortiguamiento(unittest.TestCase):
         Medido en la caja (preset media, pelvis): OFF undershoot 1,52 mm / rebote 2,13 mm; tau 0,004: 1,30 / 1,69;
         tau 0,01: 0,85 / 1,34. El objetivo de la spec (< 0,3 mm, 90 % de retorno en 0,25-0,6 s) NO se alcanza con
         tau en 0,002-0,01: el retorno es de 1 frame (ver informe para Phys)."""
+        # 1.3.64: retorno y soporte vienen ON por defecto; para medir solo amort se apagan (como cuando se escribio la prueba)
+        AISLA_AMORT = {"retorno": {"on": False}, "soporte": {"on": False}}
         res = {}
-        for name, over in (("off", {}), ("on", {"amort": {"on": True}}), ("max", {"amort": {"on": True, "tau_s": 0.01}})):
+        for name, over in (("off", {**AISLA_AMORT, "amort": {"on": False}}), ("on", {**AISLA_AMORT, "amort": {"on": True}}),
+             ("max", {**AISLA_AMORT, "amort": {"on": True, "tau_s": 0.01}})):
             dz0, d2, d4, zs = lift_release(tissue("pelvis", "media", over))
             imin = int(np.argmin(zs)); res[name] = (-zs.min(), zs[imin:].max() - zs[imin])
             self.assertTrue(np.isfinite(zs).all()); self.assertLess(abs(zs[-1]), 0.5)

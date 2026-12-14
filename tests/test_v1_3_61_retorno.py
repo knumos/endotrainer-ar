@@ -36,8 +36,9 @@ def soltar_y_medir(t, retira=True, n=60):
 class Retorno(unittest.TestCase):
     def test_defecto_off(self):
         c = app3d.cfg3d()["retorno"]
-        self.assertEqual((c["on"], c["tau_s"], c["fin_frac"]), (False, 0.12, 0.012))
-        t = tissue("pelvis", "test"); self.assertFalse(t.solver.rel_on)
+        self.assertEqual((c["on"], c["tau_s"], c["fin_frac"]), (True, 0.12, 0.012))      # 1.3.64: ON por defecto (Oswaldo)
+        t = tissue("pelvis", "test"); self.assertTrue(t.solver.rel_on)
+        self.assertFalse(tissue("pelvis", "test", {"retorno": {"on": False}}).solver.rel_on)
         a = tissue("pelvis", "test", {"retorno": {"on": True, "tau_s": 9, "fin_frac": 0}}).solver
         self.assertEqual((a.rel_tau, a.rel_fin), (0.4, 0.002))
 
@@ -46,7 +47,7 @@ class Retorno(unittest.TestCase):
             a = guion(tissue(proc, "test", {**ALL_OFF, "retorno": {"on": False}}))
             if platform.machine() in ("x86_64", "AMD64"):
                 self.assertEqual(a, REF[proc], proc)
-            self.assertEqual(a, guion(tissue(proc, "test", {"grasp": {"lift_pausa_aviso": False}})), proc)   # 1.3.64: lift_pausa_aviso ON por defecto
+            self.assertEqual(a, guion(tissue(proc, "test", {"grasp": {"lift_pausa_aviso": False}, "amort": {"on": False}, "soporte": {"on": False}, "retorno": {"on": False}})), proc)   # 1.3.64: defaults ON (lift_pausa, amort, soporte, retorno)
 
     def test_undershoot_y_t90(self):
         """Spec Phys: undershoot < 0,3 mm y 90 % de retorno en 0,25-0,6 s (punta retirada). OFF: ~1,2 mm en 1 frame."""
@@ -60,7 +61,7 @@ class Retorno(unittest.TestCase):
 
     def test_tienda_local_igual(self):
         """d2r/d4r (con la pinza cerrada) no cambian con retorno ON (solo actua tras soltar)."""
-        a = lift_release(tissue("pelvis", "media", {"amort": {"on": True}, "soporte": {"on": True}}))
+        a = lift_release(tissue("pelvis", "media", {"amort": {"on": True}, "soporte": {"on": True}, "retorno": {"on": False}}))
         b = lift_release(tissue("pelvis", "media", {"amort": {"on": True}, "soporte": {"on": True}, **RET}))
         self.assertAlmostEqual(a[0], b[0], places=6); self.assertAlmostEqual(a[1], b[1], places=6); self.assertAlmostEqual(a[2], b[2], places=6)
 
@@ -105,14 +106,14 @@ class Retorno(unittest.TestCase):
 class HomePhys(unittest.TestCase):
     def test_ancla_reposo_asentado(self):
         """El ancla de home es el reposo asentado (sin home), no x0: en reposo no hay deriva hacia x0."""
-        t = tissue("pelvis", "media", {"soporte": {"on": True}})
+        t = tissue("pelvis", "media", {"soporte": {"on": True}, "retorno": {"on": False}, "amort": {"on": False}})   # 1.3.64: aisla soporte
         xh = t.solver.xh.to_numpy(); x0 = t.solver.x0.to_numpy(); free = ~t.scene.pinned
         self.assertLess(float((xh[free, 2] - x0[free, 2]).mean()), 0.0)          # asentado por debajo de x0
         run(t, None, None, 90)
         self.assertLess(float(np.abs(t.positions() - xh)[free].max()), 1e-4)
 
     def test_off_xh_es_x0(self):
-        s = tissue("pelvis", "test").solver
+        s = tissue("pelvis", "test", {"soporte": {"on": False}}).solver      # 1.3.64: soporte ON por defecto
         self.assertIs(s.xh, s.x0)
 
     def test_cabos_sueltos_sin_home(self):

@@ -51,9 +51,19 @@ class Shaders(unittest.TestCase):
             self.assertEqual(render_gl.FS_MESH.count(a), 1, a)
 
 
+PHYS_OFF = {"amort": {"on": False}, "retorno": {"on": False}, "soporte": {"on": False}}
+
+
+def _golden_cfg(lc):
+    """1.3.64: el golden de v1.3.29 es con el contexto apagado y la fisica F1 (amort/retorno/soporte) apagada."""
+    lc = {"contexto": "off", **(lc or {})}
+    lc["sim3d_gpu"] = {**PHYS_OFF, **(lc.get("sim3d_gpu") or {})}
+    return lc
+
+
 def _scene(lc=None, proc="pelvis", frames=3):
     from endotrainer.sim3d import app3d
-    lc = {"contexto": "off", **(lc or {})}       # 1.3.64: contexto ON por defecto; el golden es con el contexto apagado
+    lc = _golden_cfg(lc)       # 1.3.64: contexto, amort, retorno y soporte ON por defecto; el golden es con todo apagado
     sim = app3d.Sim3D(320, 180, "test", "cpu", local_cfg=lc, verbose=False, procedure=proc)
     R0, t0 = sim.scope.pose(); raw = app3d.synthetic_box_frame(sim, R0, t0, 320, 180)
     W, Hh = sim.tissue.cfg["field_m"]
@@ -66,7 +76,7 @@ def _scene(lc=None, proc="pelvis", frames=3):
 def _live(lc=None, n=12):
     """Frames completos (fisica + render) con guion fijo; devuelve hashes del render y el informe."""
     from endotrainer.sim3d import app3d
-    lc = {"contexto": "off", **(lc or {})}       # 1.3.64: contexto ON por defecto (solo afecta a la colecistectomia)
+    lc = _golden_cfg(lc)       # 1.3.64: contexto, amort, retorno y soporte ON por defecto
     sim = app3d.Sim3D(320, 180, "test", "cpu", local_cfg=lc, verbose=False)
     hs = []; orig = sim.renderer.render
     def spy(*a, **k):

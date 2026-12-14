@@ -136,7 +136,7 @@ class F4Tejido(unittest.TestCase):
     def test_off_bit_a_bit(self):
         from tests.test_v1_3_60_f1 import guion
         for proc in ("pelvis", "colecistectomia"):
-            t = self.tissue(proc, {"grasp": {"lift_pausa_aviso": False}})   # 1.3.64: lift_pausa_aviso ON por defecto (Oswaldo)
+            t = self.tissue(proc, {"grasp": {"lift_pausa_aviso": False}, "amort": {"on": False}, "soporte": {"on": False}, "retorno": {"on": False}})   # 1.3.64: defaults ON (lift_pausa, amort, soporte, retorno) (Oswaldo)
             self.assertIsNone(t.grapado); self.assertIsNone(t.vloop); self.assertIsNotNone(t.contra)
             self.assertEqual(guion(t), REF[proc], proc)            # contratraccion.on (metrica) no cambia la fisica
             self.assertFalse(np.any(t.solver.push.to_numpy()))
@@ -386,3 +386,33 @@ class PenalizacionesP1Anat1364(unittest.TestCase):
         p, c, _ = p1_penalizacion(vp.report())
         self.assertEqual(c["p1_sellos_prohibidos"], 1); self.assertEqual(c["p1_fugas_biliares"], 1); self.assertEqual(c["p1_cortes_fuera_zona"], 1)
         self.assertEqual(p, 10 + 5 + 4)
+
+
+class FisicaF1PorDefecto1364(unittest.TestCase):
+    """1.3.64 (Oswaldo, 14 dic 05:42): amort, retorno y soporte ENCENDIDOS por defecto; config.yaml viejo / OFF explicito."""
+
+    def test_json_y_config_yaml(self):
+        import copy
+        from endotrainer import shared
+        from endotrainer.sim3d.app3d import overrides_sim3d_gpu
+        base = lambda: copy.deepcopy(shared.data()["sim3d_gpu"])
+        d = base()
+        for k in ("amort", "retorno", "soporte"):
+            self.assertTrue(d[k]["on"], k)
+        self.assertFalse(d["grasp"]["slip"]); self.assertFalse(d["vaso_proc"]["on"]); self.assertFalse(d["sangrado_proc"]["on"])
+        self.assertFalse(d["succion"]["on"]); self.assertEqual(d["zonas_rigidez"], [])
+        for viejo in ({}, None, {"sim3d_gpu": {"amort": {"tau_s": 0.006}}}, {"sim3d_gpu": {"soporte": {"tau_home_s": {"grasa": 2.0}}}}):
+            c = overrides_sim3d_gpu(base(), viejo)
+            for k in ("amort", "retorno", "soporte"):
+                self.assertTrue(c[k]["on"], (k, viejo))
+        c = overrides_sim3d_gpu(base(), {"sim3d_gpu": {"amort": {"on": False}, "retorno": {"on": False}, "soporte": {"on": False}}})
+        for k in ("amort", "retorno", "soporte"):
+            self.assertFalse(c[k]["on"], k)
+        self.assertEqual(c["amort"]["tau_s"], 0.004)
+
+    def test_tejido_por_defecto_y_off_explicito(self):
+        from endotrainer.sim3d.tissue import Tissue3D
+        t = Tissue3D(app3d.proc_cfg("pelvis"), "test")
+        self.assertTrue(t.solver.amort_on and t.solver.rel_on); self.assertTrue(hasattr(t.scene, "home_k"))
+        t = Tissue3D(app3d._merge(app3d.proc_cfg("pelvis"), {"amort": {"on": False}, "retorno": {"on": False}, "soporte": {"on": False}}), "test")
+        self.assertFalse(t.solver.amort_on or t.solver.rel_on); self.assertFalse(hasattr(t.scene, "home_k"))
