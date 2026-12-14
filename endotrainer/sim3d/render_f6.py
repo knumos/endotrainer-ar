@@ -130,7 +130,7 @@ def inject_fs(fs, act, c):
 VS_HUMO = """#version 330
 uniform mat4 mvp; uniform float scale; uniform float life; in vec3 pos; in float age; out float va; out float vz; out float vs;
 void main(){ vec4 c = mvp * vec4(pos, 1.0); gl_Position = c; va = age; vz = c.w; vs = float(gl_VertexID % 97);
-  float g = age / life; gl_PointSize = scale * (0.5 + 1.6 * g) / max(c.w, 0.01); }"""
+  float g = age / life; gl_PointSize = scale * (0.5 + 1.1 * g) / max(c.w, 0.01); }"""
 FS_HUMO = """#version 330
 uniform float life; uniform sampler2D dep; uniform float znear; uniform float zfar; uniform float suave;
 in float va; in float vz; in float vs; out vec4 o;
