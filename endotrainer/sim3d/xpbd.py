@@ -8,6 +8,18 @@ import numpy as np
 import taichi as ti
 
 
+def _on(v):
+    return v if isinstance(v, bool) else str(v).strip().lower() in ("1", "true", "on", "yes", "si", "sí")
+
+
+def home_k(tau, h):
+    """1.3.60 F1 1.2: atraccion por subpaso a la forma de reposo, k_sub = 1 - exp(-h / tau_home) (tau inf -> 0)."""
+    tau = np.asarray(tau, np.float64)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        k = np.where(np.isfinite(tau) & (tau > 0), 1.0 - np.exp(-float(h) / np.where(tau > 0, tau, 1.0)), 0.0)
+    return k.astype(np.float32)
+
+
 @ti.data_oriented
 class XPBDSolver:
     def __init__(self, scene, cfg, csr=None):
@@ -23,6 +35,16 @@ class XPBDSolver:
         self.push = ti.Vector.field(3, ti.f32, n)
         self.home = ti.field(ti.f32, n)   # atraccion suave a la forma de reposo por subpaso (soporte de mesenterio/puntos de apoyo)
         self.home.from_numpy(np.asarray(getattr(scene, "home_k", np.zeros(n)), np.float32))   # desplazamiento externo por subpaso (p.ej. tension del hilo)
+        # 1.3.60 Bloque D F1 (Phys). 1.1 amortiguamiento XPBD por restriccion (Macklin et al. 2016, ec. 26):
+        # dl = (-C - gamma grad C.(x - x_prev)) / ((1 + gamma) sum w|grad C|^2 + alpha~), gamma = tau_d / h.
+        # amort.on = false (defecto): ti.static elimina el termino y el kernel es el de 1.3.58 bit a bit.
+        am = cfg.get("amort") or {}
+        self.amort_on = _on(am.get("on", False))
+        self.amort_tau = float(min(0.01, max(0.002, float(am.get("tau_s", 0.004)))))
+        # 1.2 soporte local (scene.tau_home por vertice; home_k = 1 - exp(-h / tau) se recalcula si cambia h)
+        tau = getattr(scene, "tau_home", None)
+        self._home_tau = np.asarray(tau, np.float64) if tau is not None else None
+        self._home_h = None
         self.tet = ti.Vector.field(4, ti.i32, m); self.Dmi = ti.Matrix.field(3, 3, ti.f32, m)
         self.vol = ti.field(ti.f32, m); self.mu = ti.field(ti.f32, m); self.lam = ti.field(ti.f32, m)
         self.active = ti.field(ti.i32, m); self.stretch = ti.field(ti.f32, m)
@@ -133,10 +155,20 @@ class XPBDSolver:
             H = dF @ Dmi.transpose()
             g1 = ti.Vector([H[0, 0], H[1, 0], H[2, 0]]); g2 = ti.Vector([H[0, 1], H[1, 1], H[2, 1]])
             g3 = ti.Vector([H[0, 2], H[1, 2], H[2, 2]]); g0 = -(g1 + g2 + g3)
-            den = w0 * g0.norm_sqr() + w1 * g1.norm_sqr() + w2 * g2.norm_sqr() + w3 * g3.norm_sqr() + alpha
-            if den > 1e-12:
-                dl = -C / den
-                x0 += w0 * dl * g0; x1 += w1 * dl * g1; x2 += w2 * dl * g2; x3 += w3 * dl * g3
+            if ti.static(self.amort_on):
+                gam = self.amort_tau / ti.sqrt(dt2)
+                sw = w0 * g0.norm_sqr() + w1 * g1.norm_sqr() + w2 * g2.norm_sqr() + w3 * g3.norm_sqr()
+                den = (1.0 + gam) * sw + alpha
+                if den > 1e-12:
+                    gv = (g0.dot(x0 - self.xp[idx[0]]) + g1.dot(x1 - self.xp[idx[1]]) + g2.dot(x2 - self.xp[idx[2]])
+                          + g3.dot(x3 - self.xp[idx[3]]))
+                    dl = (-C - gam * gv) / den
+                    x0 += w0 * dl * g0; x1 += w1 * dl * g1; x2 += w2 * dl * g2; x3 += w3 * dl * g3
+            else:
+                den = w0 * g0.norm_sqr() + w1 * g1.norm_sqr() + w2 * g2.norm_sqr() + w3 * g3.norm_sqr() + alpha
+                if den > 1e-12:
+                    dl = -C / den
+                    x0 += w0 * dl * g0; x1 += w1 * dl * g1; x2 += w2 * dl * g2; x3 += w3 * dl * g3
         self.x[idx[0]] = x0; self.x[idx[1]] = x1; self.x[idx[2]] = x2; self.x[idx[3]] = x3
 
     @ti.kernel
@@ -299,6 +331,8 @@ class XPBDSolver:
             self.tip_prev.from_numpy(tp); self.tip.from_numpy(cur)
             self.tip_r.from_numpy(rr)
         h = dt / substeps
+        if self._home_tau is not None and h != self._home_h:      # 1.3.60 F1 1.2: k_sub = 1 - exp(-h / tau_home)
+            self.home.from_numpy(home_k(self._home_tau, h)); self._home_h = h
         g, damp = float(self.cfg["gravity"]), float(self.cfg["damping"]) ** (1.0 / substeps * 10)
         for s in range(substeps):
             a = (s + 1) / substeps

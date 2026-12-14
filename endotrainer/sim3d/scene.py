@@ -119,6 +119,10 @@ class Scene:
         for ly in cfg.get("layers", []):
             sel = (self.mat == 0) & (cent[:, 2] > fat_top(cent[:, 0], cent[:, 1], cfg) - ly["depth_m"])
             self.mat[sel] = ly["mat"]; E = np.where(sel, ly["E"], E); nu = np.where(sel, ly["nu"], nu); rho = np.where(sel, ly["rho"], rho)
+        # 1.3.60 F1 1.3 (Phys): rigidez por zona, E x mult en los tets cuyo centroide cae en la zona (AABB min/max o
+        # esfera c/r; "mat" opcional: grasa | ganglio | capa). Lista vacia (defecto) = materiales de siempre.
+        for z in cfg.get("zonas_rigidez") or []:
+            E = np.where(zona_mask(cent, z, self.mat), E * float(z.get("mult", 1.0)), E)
         self.mu = E / (2 * (1 + nu)); self.lam = E * nu / ((1 + nu) * (1 - 2 * nu))
         mass = np.zeros(len(self.X))
         np.add.at(mass, self.T.ravel(), np.repeat(rho * self.vol / 4, 4))
@@ -129,6 +133,12 @@ class Scene:
         edge = (self.X[:, 0] < 1e-9) | (self.X[:, 0] > W - 1e-9) | (self.X[:, 1] < 1e-9) | (self.X[:, 1] > H - 1e-9)
         self.pinned = zb | (edge & ((self.X[:, 2] < 0.5 * cfg["fat_thickness_m"]) | bool(cfg.get("tubular"))))
         self.inv_mass = np.where(self.pinned, 0.0, 1.0 / np.maximum(mass, 1e-12))
+        # 1.3.60 F1 1.2 (Phys): soporte local. soporte.on = false (defecto): sin home_k (como 1.3.58).
+        so = cfg.get("soporte") or {}
+        if str(so.get("on", False)).strip().lower() in ("1", "true", "on", "yes", "si", "sí"):
+            self.tau_home = soporte_tau(self, cfg)
+            sub = int(cfg["presets"][preset]["substeps"]); h = float(cfg.get("dt", 1 / 60)) / max(1, sub)
+            self.home_k = (1.0 - np.exp(-h / self.tau_home)).astype(np.float32)
         # luz tubular (TAMIS): la pared se curva como un canal concavo hacia la optica (vista desde la luz rectal).
         # Isometrico en el eje x = cx (lesion); el reposo (Dm_inv, vol) se recalcula en la forma curvada.
         tub = cfg.get("tubular")
@@ -174,6 +184,40 @@ class Scene:
     @property
     def n_tets(self):
         return len(self.T)
+
+
+SOPORTE_TAU_DEFECTO = {"fascia_hilio": 0.25, "grasa": 1.5, "bordes": 4.0}
+
+
+def zona_mask(cent, z, mat=None):
+    """1.3.60: centroides dentro de la zona: AABB ("min"/"max", 2 o 3 componentes) o esfera ("c"/"r"); "mat" filtra."""
+    cent = np.asarray(cent, float)
+    if "c" in z:
+        c = np.asarray(z["c"], float); m = np.linalg.norm(cent[:, :len(c)] - c, axis=1) <= float(z["r"])
+    else:
+        lo, hi = np.asarray(z["min"], float), np.asarray(z["max"], float); k = len(lo)
+        m = np.all((cent[:, :k] >= lo) & (cent[:, :k] <= hi), axis=1)
+    if z.get("mat") is not None and mat is not None:
+        code = {"grasa": 0, "ganglio": 1}.get(z["mat"])
+        m &= (mat == code) if code is not None else (mat >= 2)
+    return m
+
+
+def soporte_tau(sc, cfg):
+    """1.3.60 F1 1.2: tau_home (s) por vertice. fascia_hilio: a <= r + 1,5 celdas de una estructura o en una capa
+    (mat >= 2); bordes: a <= 1,5 celdas del borde del campo; grasa: el resto. Fijos: inf (no se usa)."""
+    t = {**SOPORTE_TAU_DEFECTO, **((cfg.get("soporte") or {}).get("tau_home_s") or {})}
+    X = sc.X; W, H = cfg["field_m"]; m = 1.5 * sc.spacing
+    tau = np.full(len(X), float(t["grasa"]))
+    edge = (X[:, 0] < m) | (X[:, 0] > W - m) | (X[:, 1] < m) | (X[:, 1] > H - m)
+    tau[edge] = float(t["bordes"])
+    near = np.zeros(len(X), bool)
+    for st in sc.structures:
+        near |= poly_dist(X, st["pts"]) <= st["radius"] + m
+    lay = np.zeros(len(X), bool); lay[np.unique(sc.T[sc.mat >= 2].ravel())] = True
+    tau[near | lay] = float(t["fascia_hilio"])
+    tau[sc.pinned] = np.inf
+    return tau
 
 
 def bend_tubular(X, tub):

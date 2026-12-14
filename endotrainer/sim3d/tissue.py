@@ -643,17 +643,51 @@ class Tissue3D:
             else:
                 g.pop("over_t0", None)
             if m > tc["stretch"] and now - g["over_t0"] >= tc.get("hold_s", 0.15):
-                k = int(np.argmax(np.where(near, st, 0)))
-                rip = np.nonzero(self.active & (np.linalg.norm(cent - cent[k], axis=1) < tc["radius"]) & self.fat)[0]
-                self._deactivate(rip); self._release(hand)
-                self.tears += 1
-                name, dist = self.nearest_critical(cent[k])
-                crit = dist < tc["near_structure_m"]
-                self.tears_critical += int(crit)
-                self.bleeds.append({"p": cent[k].copy(), "t0": now, "coag": None, "critica": crit})
-                self._event("desgarro", now, estiramiento=round(m, 2), estructura_cercana=name,
-                            dist_estructura_mm=round(dist * 1000, 1), cerca_estructura_critica=crit)
-                self._banner("DESGARRO" + (f" JUNTO A {name.upper()}" if crit else "") + " · SANGRADO", now, 2.5)
+                self._tear_at(hand, g, m, st, near, cent, now)
+                continue
+            self._slip(hand, g, m, x, now)
+
+    def _slip(self, hand, g, m, x, now):
+        """1.3.60 F1 1.4 (Phys): agarre que RESBALA. Con grasp.slip ON, si el estiramiento cerca del agarre supera
+        grasp.slip_stretch (1,45) durante grasp.slip_s (0,3 s) se sueltan las slip_frac (30 %) particulas agarradas mas
+        lejanas del centro y salta fx.force. El desgarro (tear.*) no cambia: se evalua antes y tiene prioridad."""
+        gc = self.cfg["grasp"]
+        if not str(gc.get("slip", False)).strip().lower() in ("1", "true", "on", "yes", "si", "sí"):
+            return
+        if m > float(gc.get("slip_stretch", 1.45)):
+            g.setdefault("slip_t0", now)
+        else:
+            g.pop("slip_t0", None); return
+        if now - g["slip_t0"] < float(gc.get("slip_s", 0.3)):
+            return
+        g.pop("slip_t0", None)
+        idx = g["idx"]; c = x[idx].mean(0)
+        k = int(round(float(gc.get("slip_frac", 0.3)) * len(idx)))
+        k = max(1, min(len(idx), k))
+        far = idx[np.argsort(-np.linalg.norm(x[idx] - c, axis=1), kind="stable")[:k]]
+        self.slips = getattr(self, "slips", 0) + 1
+        fx = getattr(self, "fx", None)
+        if fx is not None:
+            fx.force(c, now, hand)
+        self._event("resbalon", now, estiramiento=round(m, 2), soltadas=int(k))
+        if k >= len(idx):
+            self._release(hand); return
+        grab = self.solver.grab.to_numpy(); grab[far] = 0; self.solver.grab.from_numpy(grab)
+        g["idx"] = np.setdiff1d(idx, far)
+
+    def _tear_at(self, hand, g, m, st, near, cent, now):
+        tc = self.cfg["tear"]
+        k = int(np.argmax(np.where(near, st, 0)))
+        rip = np.nonzero(self.active & (np.linalg.norm(cent - cent[k], axis=1) < tc["radius"]) & self.fat)[0]
+        self._deactivate(rip); self._release(hand)
+        self.tears += 1
+        name, dist = self.nearest_critical(cent[k])
+        crit = dist < tc["near_structure_m"]
+        self.tears_critical += int(crit)
+        self.bleeds.append({"p": cent[k].copy(), "t0": now, "coag": None, "critica": crit})
+        self._event("desgarro", now, estiramiento=round(m, 2), estructura_cercana=name,
+                    dist_estructura_mm=round(dist * 1000, 1), cerca_estructura_critica=crit)
+        self._banner("DESGARRO" + (f" JUNTO A {name.upper()}" if crit else "") + " · SANGRADO", now, 2.5)
 
     def _ligate(self, hand, p, cautery, now, dt):
         """APROXIMADO: contacto sostenido de energía, no clips ni sección real.

@@ -1898,6 +1898,21 @@
   "dt": 0.016666,
   "gravity": -9.81,
   "damping": 0.985,
+  "amort": {
+   "on": false,
+   "tau_s": 0.004,
+   "_nota": "1.3.60 Bloque D F1 (Phys): amortiguamiento XPBD por restriccion (Macklin 2016, ec. 26), gamma = tau_s / h; rango 0.002-0.01. OFF = kernel de 1.3.58 bit a bit"
+  },
+  "soporte": {
+   "on": false,
+   "tau_home_s": {
+    "fascia_hilio": 0.25,
+    "grasa": 1.5,
+    "bordes": 4.0
+   },
+   "_nota": "1.3.60 F1: soporte local hacia la forma de reposo, home_k = 1 - exp(-h / tau_home) por vertice"
+  },
+  "zonas_rigidez": [],
   "materials": {
    "grasa": {
     "E": 3000.0,
@@ -2151,7 +2166,11 @@
    "radius": 0.004,
    "max_particles": 24,
    "lift_m": 0.008,
-   "lift_time": 0.8
+   "lift_time": 0.8,
+   "slip": false,
+   "slip_stretch": 1.45,
+   "slip_s": 0.3,
+   "slip_frac": 0.3
   },
   "tear": {
    "stretch": 2.0,
