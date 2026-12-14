@@ -108,6 +108,7 @@ class Engrapadora:
         self.disparo_prematuro = False      # 1.3.64 F4 (grapado.on): el pedal dispara tambien durante la compresion
         self.espera_s = None                # 1.3.64 F4: espera 10 s vascular / 15 s parenquima (None = compresion_s)
         self.dibujar_grapas = True          # 1.3.64 F4: con grapado.on las grapas las dibuja el tejido (ancladas)
+        self.dibujar_banda = False          # 1.3.65: la banda verde AR (silueta del cartucho) ya NO se dibuja nunca
         self.reset()
 
     def reset(self):
@@ -259,7 +260,7 @@ class Engrapadora:
             if px is not None:
                 q = np.round(px).astype(np.int32)
                 cv2.line(img, tuple(int(v) for v in q[0]), tuple(int(v) for v in q[1]), self._c(COL_CORTE, rgba), 1, cv2.LINE_AA)
-        if self.banda is not None:
+        if self.banda is not None and self.dibujar_banda:   # 1.3.65: regla de Oswaldo, ningun instrumento virtual dibujado
             a, b, st = self.banda[0], self.banda[1], self.banda[2]
             u = _unit(b - a); w = _unit(np.cross([0.0, 0.0, 1.0], u), fb=(0.0, 1.0, 0.0))
             hw = (CARTUCHOS[self.cartucho]["sep_filas_mm"] + 1.5) / 1000.0

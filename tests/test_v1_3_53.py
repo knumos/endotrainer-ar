@@ -433,7 +433,7 @@ class EngrapadoraTest(unittest.TestCase):
         self.assertEqual(tick("ABIERTA", n=2), [])
         self.assertEqual(g.banda[2], "dentro")                                            # banda VERDE
         img = np.zeros((480, 680, 3), np.uint8); g.draw(img, PROJ)
-        self.assertGreater(int(((img[..., 1] > 60) & (img[..., 2] < 60)).sum()), 100)
+        self.assertEqual(int(img.sum()), 0)                                               # 1.3.65: sin banda AR (instrumento virtual)
         ev = tick("CERRADA", n=60)
         self.assertEqual(g.estado, "compresion"); self.assertAlmostEqual(g.progreso, 59 / 60 / 3.0, places=2)
         hud = np.zeros((720, 1280, 3), np.uint8); self.assertEqual(g.draw_hud(hud), 1); self.assertIn("COMPRESION", g.hud_text())
@@ -575,8 +575,8 @@ class VersionYDocs(unittest.TestCase):
 
     def test_version_y_docs(self):
         import endotrainer
-        self.assertEqual(endotrainer.__version__, "1.3.64")
-        self.assertEqual(json.load(open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8"))["version"], "1.3.64")
+        self.assertEqual(endotrainer.__version__, "1.3.65")
+        self.assertEqual(json.load(open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8"))["version"], "1.3.65")
         for rel in ("README.md", "FEATURES.md"):
             txt = self._read(rel)
             self.assertIn("1.3.53", txt, rel)
