@@ -228,7 +228,8 @@ class MetricasUniformesTest(unittest.TestCase):
         self.assertEqual(set(cj["pesos"]), {"drill_energia", "drill_esponja"})
 
     def test_columnas_al_final_de_los_csv(self):
-        self.assertEqual(scoring.COLUMNS[-len(COLUMNAS):], COLUMNAS); self.assertEqual(ent.COLUMNS[-len(COLUMNAS):], COLUMNAS)
+        P1 = [c for c in scoring.COLUMNS if c.startswith("p1_")]   # 1.3.64: p1_* (Anat) despues, al final
+        self.assertEqual(scoring.COLUMNS[-len(COLUMNAS) - len(P1):-len(P1) or None], COLUMNAS); self.assertEqual(ent.COLUMNS[-len(COLUMNAS):], COLUMNAS)
         self.assertEqual(scoring.COLUMNS[:30][-1], "fps"); self.assertEqual(ent.COLUMNS[16], "version")
 
     def test_csv_entrenamiento_antiguo_se_actualiza_sin_descolocar(self):

@@ -536,7 +536,8 @@ class IntegracionTest(unittest.TestCase):
         from endotrainer.sim3d import scoring
         from endotrainer.sim3d.metricas_uniformes import COLUMNAS_V1362          # 1.3.62: Bloque D detras
         self.assertEqual(COLUMNAS[-len(COLUMNAS_V1353) - len(COLUMNAS_V1362):-len(COLUMNAS_V1362)], COLUMNAS_V1353)
-        self.assertEqual(scoring.COLUMNS[-len(COLUMNAS):], COLUMNAS); self.assertEqual(ent.COLUMNS[-len(COLUMNAS):], COLUMNAS)
+        P1 = [c for c in scoring.COLUMNS if c.startswith("p1_")]   # 1.3.64: p1_* (Anat) despues, al final
+        self.assertEqual(scoring.COLUMNS[-len(COLUMNAS) - len(P1):-len(P1)], COLUMNAS); self.assertEqual(ent.COLUMNS[-len(COLUMNAS):], COLUMNAS)
         self.assertEqual(ent.COLUMNS[-1 - len(COLUMNAS_V1362)], "grapados"); self.assertEqual(ent.COLUMNS[-1], "vesicula_perforaciones")
         m = MetricasUniformes("drill_ring_tower", field_m=FIELD)
         m.extra.update(anillos_colocados=3, flexion_excesiva_eventos=2, grapados=1)
