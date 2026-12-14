@@ -99,7 +99,13 @@ class CharcoMezcla(CharcoMundo):
         finally:
             self.a = a0
 
+    ITER = 12                                         # sub-iteraciones de nivelado por paso (la sangre se nivela en < 1 s)
+
     def paso(self, dt):
+        for _ in range(self.ITER):
+            self._paso1(dt)
+
+    def _paso1(self, dt):
         A = self.a + self.aw
         m = A > 0
         if not m.any():
