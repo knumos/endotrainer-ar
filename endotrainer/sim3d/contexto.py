@@ -464,7 +464,10 @@ def aplicar(cfg, procedure, local_cfg=None):
     ves = vesicula_color(cc, local_cfg)
     cc["vesicula_color_efectivo"] = ves
     c["contexto"] = [_con_color_vesicula(o, ves) for o in c["contexto"]]
-    if _on((cfg.get("vesicula") or {}).get("on", False)):     # 1.3.67 F5: la vesicula deformable sustituye al dibujo de la pieza
+    lv_ = ((local_cfg or {}).get("sim3d_gpu") or {}).get("vesicula")
+    if not (isinstance(lv_, dict) and "on" in lv_) and _on(cc.get("vesicula_contexto_defecto", False)):
+        c["vesicula"] = {**(c.get("vesicula") or {}), "on": True}   # 1.3.68 (2) (Oswaldo): vesicula deformable ON por defecto SOLO con el contexto
+    if _on((c.get("vesicula") or {}).get("on", False)):      # 1.3.67 F5: la vesicula deformable sustituye al dibujo de la pieza
         c["contexto"] = [({**o, "dibujar": False} if o.get("material") == "vesicula" else o) for o in c["contexto"]]
     c["contexto_activo"] = True
     return c
@@ -477,7 +480,12 @@ def anat_p1(cc, local_cfg=None):
     """1.3.68: banderas de Anat P1/P2, TODAS apagadas por defecto. contexto_cfg.anat_p1 (JSON) y config.yaml contexto_anat
     ({clave: true}) las encienden. Claves desconocidas se ignoran."""
     f = {k: False for k in ANAT_P1_CLAVES}
-    for src in ((cc or {}).get("anat_p1"), (local_cfg or {}).get("contexto_anat")):
+    src0 = (cc or {}).get("anat_p1")
+    if isinstance(src0, dict):
+        for k, v in src0.items():
+            if k in f:
+                f[k] = _on(v)
+    for src in ((local_cfg or {}).get("contexto_anat"),):
         if isinstance(src, dict):
             for k, v in src.items():
                 if k in f:

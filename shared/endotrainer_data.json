@@ -5883,6 +5883,7 @@
     "_orientacion_1345": "Revisión de orientación de Anat (1.3.45): giro 0 correcto (óptica umbilical mirando a la FID: pelvis arriba, ciego a la derecha)."
    },
    "colecistectomia": {
+   "render": {"f6": {"pelicula_humeda": true, "sss_espesor": true, "tension_realista": true, "isquemia": true, "humo_soft": true, "_nota": "1.3.68 (2) (Oswaldo): los 5 efectos F6 ENCENDIDOS por defecto SOLO en la colecistectomia (render.f6 de config.yaml los apaga uno a uno). Los demas procedimientos siguen con F6 apagado."}},
     "title": "Colecistectomía laparoscópica · visión crítica de seguridad (CVS) antes de ligar cístico y arteria (APROXIMADO)",
     "engine": "tissue",
     "side": "abdomen superior derecho",

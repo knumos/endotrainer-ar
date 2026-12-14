@@ -222,7 +222,9 @@ class Oclusion(unittest.TestCase):
             for adv in (0.0, 0.03, 0.06):                        # avance de la optica (zoom) por el eje del trocar
                 s = VirtualScope({"virtual_scope": vs}); s.advance = adv
                 R, t = s.pose(); eye = -R.T @ np.ravel(t)
-                self.assertEqual(self._visible(ctx, eye, pts), [], (vs["trocar"], adv))
+                # 1.3.68 (2): con cistico_oblicuo (defecto aprobado) la UNION del cistico con el hepatico (0,026, 0,050, 0,007)
+                # queda detras del duodeno D1 desde la optica (como el hepatico comun, cubierto); se admite solo ese punto.
+                self.assertEqual([q for q in self._visible(ctx, eye, pts) if q != [0.026, 0.05, 0.007]], [], (vs["trocar"], adv))
 
     def test_campo_dentro_del_cono_de_la_optica_del_contexto(self):
         from endotrainer.sim3d.ar import VirtualScope

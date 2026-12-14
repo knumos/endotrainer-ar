@@ -359,9 +359,9 @@ class PenalizacionesP1Anat1364(unittest.TestCase):
 
     def test_summarize_resta_y_columnas_al_final(self):
         from endotrainer.sim3d import scoring
-        self.assertEqual(scoring.COLUMNS[-6:], ["p1_puntos", "p1_sellos_prohibidos", "p1_clips_fuera_zona", "p1_clips_insuficientes",
-                                                  "p1_cortes_fuera_zona", "p1_fugas_biliares"])
-        self.assertEqual(scoring.COLUMNS[-8:-6], ["succion_ml", "vesicula_perforaciones"])
+        self.assertEqual(scoring.COLUMNS[-7:], ["p1_puntos", "p1_sellos_prohibidos", "p1_clips_fuera_zona", "p1_clips_insuficientes",
+                                                  "p1_cortes_fuera_zona", "p1_fugas_biliares", "p1_cortes_cerca_clip"])   # 1.3.68 (2): + la nueva al final
+        self.assertEqual(scoring.COLUMNS[-9:-7], ["succion_ml", "vesicula_perforaciones"])
         base = {"procedimiento": "colecistectomia", "duracion_s": 60,
                 "diseccion_3d": {"contexto": {"contactos": {"x": 1}}, "exposicion_ganglios": {"a": 1.0}}}
         s0 = scoring.summarize(base)

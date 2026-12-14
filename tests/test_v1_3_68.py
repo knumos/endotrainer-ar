@@ -16,19 +16,41 @@ except Exception:  # pragma: no cover
 CIST = "Conducto cístico (ligar tras CVS)"
 
 
+ALL_OFF = {"cistico_oblicuo": False, "peritoneo": False, "duodeno_grasa": False, "alerta_traccion": False, "modo_tarea": False,
+           "lecho": False, "fondo_fijo": False}          # 1.3.68 (2): las banderas aprobadas estan ENCENDIDAS por defecto; OFF = todas apagadas
+
+
 def cfg_ctx(anat=None, extra=None, local=None):
+    """anat: dict de banderas que se mezcla SOBRE todas apagadas (None = todas apagadas)."""
     cfg = app3d._merge(app3d.proc_cfg("colecistectomia"), extra or {})
     lc = dict(local or {})
-    if anat:
-        lc["contexto_anat"] = anat
-    return CX.aplicar(cfg, "colecistectomia", lc or None)
+    lc["contexto_anat"] = {**ALL_OFF, **(anat or {})}
+    return CX.aplicar(cfg, "colecistectomia", lc)
+
+
+def cfg_def(local=None):
+    """Configuracion con los defectos de 1.3.68 (2)."""
+    return CX.aplicar(app3d.proc_cfg("colecistectomia"), "colecistectomia", local)
 
 
 class Banderas(unittest.TestCase):
-    def test_todas_apagadas_por_defecto(self):
+    def test_defectos_aprobados_por_oswaldo(self):
+        # 1.3.68 (2) (Oswaldo: "Dejalos encendidos para probarlos"): encendidas todas menos modo_tarea
+        c = cfg_def()
+        self.assertEqual(c["contexto_cfg"]["anat_p1_efectivo"], {**{k: True for k in CX.ANAT_P1_CLAVES}, "modo_tarea": False})
+        self.assertTrue(c.get("layers")); self.assertIn("stretch_capa", c["tear"])
+        self.assertTrue(c["vesicula"]["on"]); self.assertTrue(c["vesicula"]["fondo_fijo"])
+
+    def test_todas_apagadas_explicito(self):
         c = cfg_ctx()
         self.assertEqual(c["contexto_cfg"]["anat_p1_efectivo"], {k: False for k in CX.ANAT_P1_CLAVES})
         self.assertFalse(c.get("layers")); self.assertNotIn("stretch_capa", c["tear"])
+
+    def test_vesicula_apagada_explicita_y_contexto_off(self):
+        c = cfg_def({"sim3d_gpu": {"vesicula": {"on": False}}})
+        self.assertFalse(c["vesicula"]["on"])                                   # config.yaml explicito manda
+        base = app3d.proc_cfg("colecistectomia")
+        self.assertFalse(base["vesicula"]["on"])                                # sin contexto (golden): vesicula apagada
 
     def test_apagadas_cfg_identica(self):
         a = cfg_ctx(); b = cfg_ctx({"cistico_oblicuo": False, "peritoneo": "off", "claves_raras": True})
@@ -85,15 +107,45 @@ class CorteCercaClip(unittest.TestCase):
           "cortes": [{"vaso": "c", "limpio": True, "proximales_ok": True, "zona": "corte", "s_mm": 16.0, "biliar": True}]}
 
     def test_peso_cero_no_cambia(self):
-        pz = {"corte_fuera_zona": 4}
+        pz = {"corte_fuera_zona": 4, "corte_cerca_clip": 0}
         pts, cols, tips = scoring.p1_penalizacion(self.VP, pz)
-        self.assertEqual(pts, 0.0); self.assertNotIn("p1_cortes_cerca_clip", cols)
+        self.assertEqual(pts, 0.0); self.assertEqual(cols["p1_cortes_cerca_clip"], 0)
+
+    def test_defecto_peso_3_y_columna_al_final(self):
+        from endotrainer.sim3d import contexto as CX2
+        self.assertEqual(CX2.datos()["contexto_cfg"]["penalizaciones_p1"]["corte_cerca_clip"], 3)
+        pts, cols, tips = scoring.p1_penalizacion(self.VP)
+        self.assertEqual(pts, 3.0); self.assertEqual(cols["p1_cortes_cerca_clip"], 1)
+        self.assertEqual(scoring.COLUMNS[-1], "p1_cortes_cerca_clip"); self.assertEqual(list(cols)[-1], "p1_cortes_cerca_clip")
 
     def test_corte_pegado_al_clip(self):
         pz = {"corte_cerca_clip": 5, "corte_cerca_clip_mm": 2.0}
         pts, cols, tips = scoring.p1_penalizacion(self.VP, pz)
         self.assertEqual(pts, 5.0); self.assertEqual(cols["p1_cortes_cerca_clip"], 1); self.assertTrue(any("clip" in t for t in tips))
         self.assertEqual(list(cols)[-1], "p1_cortes_cerca_clip")                       # columna al final
+
+    def test_sin_doble_conteo_con_corte_fuera_de_zona(self):
+        vp = copy.deepcopy(self.VP); vp["cortes"][0]["zona"] = "proximal2"          # fuera de zona (-4) y pegado al clip
+        pts, cols, _ = scoring.p1_penalizacion(vp)
+        self.assertEqual(pts, 4.0); self.assertEqual(cols["p1_cortes_fuera_zona"], 1); self.assertEqual(cols["p1_cortes_cerca_clip"], 0)
+
+    def test_sin_doble_conteo_con_clips_insuficientes(self):
+        vp = copy.deepcopy(self.VP); vp["cortes"][0]["proximales_ok"] = False        # < 2 clips proximales (-5) y pegado al clip
+        pts, cols, _ = scoring.p1_penalizacion(vp)
+        self.assertEqual(pts, 5.0); self.assertEqual(cols["p1_clips_insuficientes"], 1); self.assertEqual(cols["p1_cortes_cerca_clip"], 0)
+        vp["cortes"][0]["zona"] = "proximal2"                                       # las dos reglas de corte: -5 y -4, sin -3
+        pts, cols, _ = scoring.p1_penalizacion(vp)
+        self.assertEqual(pts, 9.0); self.assertEqual(cols["p1_cortes_cerca_clip"], 0)
+
+    def test_sin_doble_conteo_con_fuga_biliar(self):
+        vp = copy.deepcopy(self.VP); vp["cortes"][0].update(limpio=False, fuga=True)
+        pts, cols, _ = scoring.p1_penalizacion(vp)
+        self.assertEqual(pts, 5.0); self.assertEqual(cols["p1_cortes_cerca_clip"], 0)
+
+    def test_cada_regla_una_vez_por_corte(self):
+        vp = copy.deepcopy(self.VP); vp["cortes"] = [dict(vp["cortes"][0]), dict(vp["cortes"][0], s_mm=16.2)]
+        pts, cols, _ = scoring.p1_penalizacion(vp)
+        self.assertEqual(pts, 6.0); self.assertEqual(cols["p1_cortes_cerca_clip"], 2)   # dos cortes distintos: -3 cada uno
 
     def test_corte_a_3_mm_no_penaliza(self):
         vp = copy.deepcopy(self.VP); vp["cortes"][0]["s_mm"] = 18.6
@@ -165,6 +217,12 @@ class Practica(unittest.TestCase):
         t = _tissue(None, {"vesicula": {"on": True}})
         self.assertIsNone(t.p1); self.assertNotIn("practica_p1", t.report()); self.assertIsNone(t.vesicula.fondo)
 
+    def test_defectos_crean_practica(self):
+        from endotrainer.sim3d.tissue import Tissue3D
+        t = Tissue3D(cfg_def(), "test")
+        self.assertIsNotNone(t.p1); self.assertIsNotNone(t.vesicula); self.assertIsNotNone(t.vesicula.fondo)
+        self.assertFalse(t.p1.tarea)
+
     def test_modo_tarea_cvs_hecha(self):
         from endotrainer.sim3d.tissue import Tissue3D
         t0 = _tissue(None); t1 = _tissue({"modo_tarea": True})
@@ -233,13 +291,13 @@ class Practica(unittest.TestCase):
         self.assertTrue(any(e["tipo"] == "vesicula_cuello_liberado" for e in t.events))
 
     def test_cuello_sigue_sin_bandera(self):
-        t = _tissue(None, {"vesicula": {"on": True}}); t.vasos_ligados["Conducto cístico (ligar tras CVS)"] = 1.0
+        t = _tissue({"lecho": False}, {"vesicula": {"on": True}}); t.vasos_ligados["Conducto cístico (ligar tras CVS)"] = 1.0
         t.step(1 / 60.0, {}, 0.1); self.assertTrue(t.vesicula.non.any())
 
     def test_fondo_fijo(self):
         d = {}
         for fijo in (False, True):
-            t = _tissue({"fondo_fijo": True} if fijo else None, {"vesicula": {"on": True}}); v = t.vesicula
+            t = _tissue({"fondo_fijo": fijo}, {"vesicula": {"on": True}}); v = t.vesicula
             self._agarrar_y_llevar(t, [0.0, -0.02, 0.0])
             f = np.nonzero(v.u > 0.93)[0]; d[fijo] = float(np.linalg.norm(v.x[f] - v.x0[f], axis=1).max())
             if fijo:

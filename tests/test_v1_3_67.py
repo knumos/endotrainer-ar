@@ -144,8 +144,10 @@ class Integracion(unittest.TestCase):
         backend.init(["cpu"])
 
     def tejido(self, on):
+        # 1.3.68 (2): la vesicula esta ENCENDIDA por defecto con el contexto; aqui se fuerza on/off en la cfg DESPUES de aplicar
         from endotrainer.sim3d.tissue import Tissue3D
-        return Tissue3D(cfg_colecisto({"vesicula": {"on": on}}), "test")
+        cfg = cfg_colecisto(); cfg["vesicula"] = {**(cfg.get("vesicula") or {}), "on": on}
+        return Tissue3D(cfg, "test")
 
     def test_off_no_crea_objeto_y_defecto_json_off(self):
         from endotrainer.sim3d import app3d
@@ -155,13 +157,16 @@ class Integracion(unittest.TestCase):
     def test_off_bit_a_bit_posiciones(self):
         a = self.tejido(False)
         from endotrainer.sim3d.tissue import Tissue3D
-        b = Tissue3D(cfg_colecisto(), "test")
+        cfg = cfg_colecisto(); cfg["vesicula"] = {**cfg["vesicula"], "on": False}
+        b = Tissue3D(cfg, "test")
         for i in range(30):
             a.step(DT, {}, (i + 1) * DT); b.step(DT, {}, (i + 1) * DT)
         self.assertTrue(np.array_equal(a.positions(), b.positions()))
 
     def test_on_crea_vesicula_y_agarra_el_fondo_con_la_pinza(self):
         t = self.tejido(True); v = t.vesicula
+        # 1.3.68 (2): fondo_fijo esta ENCENDIDO por defecto (el fondo no se desplaza); aqui se prueba el agarre libre
+        v.fondo = None; v.kin[np.nonzero(v.u > 0.93)[0]] = 0; v._subir_kin()
         self.assertIsNotNone(v)
         i0 = int(np.argmax(v.u)); p0 = v.x[i0].astype(float); now = 0.0
         for k in range(30):
@@ -178,7 +183,9 @@ class Integracion(unittest.TestCase):
 
     def test_contexto_no_dibuja_la_pieza_con_vesicula_on(self):
         from endotrainer.sim3d import contexto as CX
-        c0 = cfg_colecisto(); c1 = cfg_colecisto({"vesicula": {"on": True}})
+        c0 = cfg_colecisto({"vesicula": {"on": False}}); c0["vesicula"] = {**c0["vesicula"], "on": False}
+        c0 = CX.aplicar(c0, "colecistectomia", {"sim3d_gpu": {"vesicula": {"on": False}}})
+        c1 = cfg_colecisto({"vesicula": {"on": True}})
         ves0 = [o for o in c0["contexto"] if o.get("material") == "vesicula"]; ves1 = [o for o in c1["contexto"] if o.get("material") == "vesicula"]
         self.assertTrue(ves0 and ves1)
         self.assertTrue(all(o.get("dibujar", True) is not False for o in ves0)); self.assertTrue(all(o.get("dibujar") is False for o in ves1))
@@ -193,7 +200,7 @@ class Integracion(unittest.TestCase):
             self.assertEqual(sim.metricas.extra.get("vesicula_perforaciones"), 2)
         finally:
             sim.renderer.release()
-        sim = app3d.Sim3D(320, 180, "test", "cpu", local_cfg={}, verbose=False, procedure="colecistectomia")
+        sim = app3d.Sim3D(320, 180, "test", "cpu", local_cfg={"sim3d_gpu": {"vesicula": {"on": False}}}, verbose=False, procedure="colecistectomia")
         try:
             self.assertIsNone(sim.tissue.vesicula)
         finally:
@@ -203,8 +210,7 @@ class Integracion(unittest.TestCase):
 def _sim_ves(on, w=320, h=180, extra=None):
     from endotrainer.sim3d import app3d
     lc = {"render": {"realista_procs": "todos"}, **(extra or {})}
-    if on is not None:
-        lc["sim3d_gpu"] = {"vesicula": {"on": on}}
+    lc["sim3d_gpu"] = {"vesicula": {"on": bool(on)}}          # 1.3.68 (2): por defecto ON con el contexto; None/False = OFF explicito
     return app3d.Sim3D(w, h, "test", "cpu", local_cfg=lc, verbose=False, procedure="colecistectomia")
 
 
@@ -272,7 +278,7 @@ class PuntuacionPerforacion(unittest.TestCase):
         b = SC.summarize(self.rep(vesicula={"perforaciones": 1}, eventos=[{"t": 3.0, "tipo": "vesicula_perforada", "bilis": True}]))
         c = SC.summarize(self.rep(vesicula={"perforaciones": 2}, eventos=[{"t": 3.0, "tipo": "vesicula_perforada"}, {"t": 9.0, "tipo": "vesicula_perforada"}]))
         self.assertEqual(a["seguridad"] - b["seguridad"], 5); self.assertEqual(a["seguridad"] - c["seguridad"], 10)
-        self.assertEqual(SC.COLUMNS[-1], "p1_fugas_biliares")                 # sin columnas nuevas
+        self.assertEqual(SC.COLUMNS[-2:], ["p1_fugas_biliares", "p1_cortes_cerca_clip"])   # 1.3.68 (2): la nueva al final
 
     def test_sin_doble_conteo_con_fuga_biliar(self):
         from endotrainer.sim3d import scoring as SC

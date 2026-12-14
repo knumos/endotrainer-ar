@@ -338,8 +338,9 @@ entrenamiento:
   #     comun: {insercion_mm: 10, ancho_zona_mm: 10, zona_incision: 0.38, mano_tijera: derecha, largo_cateter_mm: 60,
   #             radio_lazo_mm: 6}
 
-# 1.3.68 (Anat P1/P2, spec_col_lapmentor.md; SOLO con el contexto de la colecistectomia encendido). TODAS apagadas por defecto (apagado = 1.3.67 bit a bit):
+# 1.3.68 (Anat P1/P2, spec_col_lapmentor.md; SOLO con el contexto de la colecistectomia encendido). 1.3.68 (3): ENCENDIDAS por defecto (Oswaldo) todas menos modo_tarea (apagado = 1.3.67 bit a bit):
 #   contexto_anat: {cistico_oblicuo: false, peritoneo: false, duodeno_grasa: false, alerta_traccion: false, modo_tarea: false}
 #   cistico_oblicuo: conducto cistico mas oblicuo (34 mm) y zonas CVS del hepatocistico ampliadas | peritoneo: lamina rasgable (capa superficial, E x10, desgarro a stretch 1,5)
 #   duodeno_grasa: D1 mas apagado y lamina de grasa por delante (solo dibujo) | alerta_traccion y modo_tarea: ver RESUMEN de la 1.3.68
-# Peso propuesto (NO aprobado, 0 = apagado): shared/sim3d_contexto.json contexto_cfg.penalizaciones_p1.corte_cerca_clip (-5 a < 2 mm del borde de un clip).
+# corte_cerca_clip: -3 APROBADO por Oswaldo y encendido por defecto con el resto de P1 (peso 0 = apagado). Si el mismo corte ya se penalizo por clips insuficientes, fuera de zona o fuga, no se suma.
+# 1.3.68 (3): vesicula deformable y los 5 efectos F6 ENCENDIDOS por defecto solo en la colecistectomia con el contexto encendido (contexto apagado = golden). sim3d_gpu.vesicula.on / render.f6 explicitos mandan.

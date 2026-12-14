@@ -653,6 +653,13 @@ class Sim3D:
             print("[aviso]", self.contexto_aviso)
         if self.contexto_on:
             self.c = _cx.aplicar(self.c, procedure, local_cfg)
+        elif isinstance((self.c.get("render") or {}).get("f6"), dict):
+            # 1.3.68 (2): los efectos F6 por defecto de la colecistectomia solo con el contexto encendido; contexto apagado = golden.
+            # render.f6 explicito en config.yaml se respeta.
+            _lf6 = (local_cfg.get("render") or {}).get("f6") if isinstance(local_cfg.get("render"), dict) else None
+            _lf6 = _lf6 if isinstance(_lf6, dict) else {}
+            self.c["render"] = {**self.c["render"], "f6": {**{k: (v if (k.startswith("_") or k in _lf6) else False)
+                                                            for k, v in self.c["render"]["f6"].items()}, **_lf6}}
         self.active = backend.init([backend_name] if backend_name else self.c["backend_order"], verbose=verbose)
         from .tissue import Tissue3D
         from .render_gl import LapRenderer

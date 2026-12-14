@@ -152,7 +152,11 @@ class Grasa(unittest.TestCase):
         ti = next(z for z in zs if z["hud"] == "tercio inferior")
         self.assertEqual(ti["min"], [0.054, 0.012, 0.006]); self.assertEqual(ti["max"], [0.076, 0.034, 0.012])
         z0 = next(z for z in off()["mobilization"] if z["hud"] == "anterior")
-        self.assertEqual(next(z for z in zs if z["hud"] == "anterior"), z0)
+        # 1.3.68 (2): cistico_oblicuo ENCENDIDO por defecto (Oswaldo) amplia la zona anterior; apagado = la de 1.3.60
+        za = next(z for z in zs if z["hud"] == "anterior")
+        self.assertEqual((za["min"], za["max"]), ([0.03, 0.008, 0.0115], [0.06, 0.046, 0.03]))
+        c_off = on({"contexto_anat": {"cistico_oblicuo": False}})
+        self.assertEqual(next(z for z in c_off["mobilization"] if z["hud"] == "anterior"), z0)
 
 
 class Higado(unittest.TestCase):

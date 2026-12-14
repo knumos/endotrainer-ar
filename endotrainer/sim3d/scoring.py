@@ -25,7 +25,9 @@ COLUMNS = ["fecha", "procedimiento", "duracion_s", "puntuacion", "seguridad", "p
            "contratraccion_pct", "succion_ml", "vesicula_perforaciones",
            # 1.3.64: penalizaciones P1 de Anat (colecistectomia con contexto y vaso_proc), tambien AL FINAL
            "p1_puntos", "p1_sellos_prohibidos", "p1_clips_fuera_zona", "p1_clips_insuficientes", "p1_cortes_fuera_zona",
-           "p1_fugas_biliares"]
+           "p1_fugas_biliares",
+           # 1.3.68 (2): corte a < 2 mm de un clip (-3, aprobado por Oswaldo), tambien AL FINAL
+           "p1_cortes_cerca_clip"]
 LEVEL_COLUMNS = COLUMNS[COLUMNS.index("nivel"):]
 
 
@@ -224,22 +226,24 @@ def p1_penalizacion(vp, pz=None):
         elif zona == "fuera":
             fuera += 1
     pts += min(fuera * g("clip_fuera_zona"), g("clip_fuera_zona_max", 3.0))
-    cerca = 0                                                # 1.3.68 (propuesta de Anat; peso 0 = apagado): corte pegado a un clip
-    if g("corte_cerca_clip") > 0:
-        for ct in cortes:
-            if ct.get("limpio") and ct.get("s_mm") is not None:
-                s_ = float(ct["s_mm"])
-                ds = [max(float(q.get("a_mm", q.get("s_mm", 1e9)) ) - s_, s_ - float(q.get("b_mm", q.get("s_mm", -1e9))), 0.0)
-                      for q in sellos if q.get("vaso") == ct.get("vaso") and (q.get("a_mm") is not None or q.get("s_mm") is not None)]
-                if ds and min(ds) < g("corte_cerca_clip_mm", 2.0):
-                    pts += g("corte_cerca_clip"); cerca += 1
+    cerca = 0                                                # 1.3.68 (2) (Oswaldo): corte pegado a un clip, -3 por defecto
+    def _cerca_de_clip(ct):
+        if not (ct.get("limpio") and ct.get("s_mm") is not None):
+            return False
+        s_ = float(ct["s_mm"])
+        ds = [max(float(q.get("a_mm", q.get("s_mm", 1e9))) - s_, s_ - float(q.get("b_mm", q.get("s_mm", -1e9))), 0.0)
+              for q in sellos if q.get("vaso") == ct.get("vaso") and (q.get("a_mm") is not None or q.get("s_mm") is not None)]
+        return bool(ds) and min(ds) < g("corte_cerca_clip_mm", 2.0)
     for ct in cortes:
+        otra = False                                         # el corte ya penalizado por otra regla de corte no suma el -3 (sin doble conteo)
         if ct.get("fuga") or (ct.get("biliar") and not ct.get("limpio")):
-            pts += g("fuga_biliar"); fugas += 1
+            pts += g("fuga_biliar"); fugas += 1; otra = True
         elif ct.get("limpio") and not ct.get("proximales_ok", True) and ct.get("vaso") not in vasos_prohib:
-            pts += g("clips_proximales_insuficientes"); insuf += 1
+            pts += g("clips_proximales_insuficientes"); insuf += 1; otra = True
         if ct.get("zona") not in (None, "corte"):
-            pts += g("corte_fuera_zona"); cfuera += 1
+            pts += g("corte_fuera_zona"); cfuera += 1; otra = True
+        if g("corte_cerca_clip") > 0 and not otra and _cerca_de_clip(ct):
+            pts += g("corte_cerca_clip"); cerca += 1
     if prohib:
         tips.append(f"{prohib} sello(s)/clip(s) en zona prohibida o con energía sobre el conducto cístico: clipa el conducto lejos del colédoco, no uses bipolar.")
     if insuf:
@@ -252,8 +256,7 @@ def p1_penalizacion(vp, pz=None):
         tips.append(f"{cerca} corte(s) a menos de {g('corte_cerca_clip_mm', 2.0):g} mm de un clip: deja un muñón de 2-4 mm más allá del clip proximal.")
     cols = {"p1_puntos": round(pts, 1), "p1_sellos_prohibidos": prohib, "p1_clips_fuera_zona": fuera,
             "p1_clips_insuficientes": insuf, "p1_cortes_fuera_zona": cfuera, "p1_fugas_biliares": fugas}
-    if g("corte_cerca_clip") > 0:
-        cols["p1_cortes_cerca_clip"] = cerca                 # 1.3.68: al final; solo con el peso encendido
+    cols["p1_cortes_cerca_clip"] = cerca                     # 1.3.68 (2): al final (0 con el peso 0)
     return pts, cols, tips
 
 
