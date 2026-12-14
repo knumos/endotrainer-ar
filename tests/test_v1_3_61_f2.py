@@ -178,7 +178,7 @@ class TestTejido(unittest.TestCase):
     def test_off_bit_a_bit(self):
         from tests.test_v1_3_60_f1 import guion
         for proc in ("pelvis", "colecistectomia"):
-            t = self.tissue(proc, None, "test")
+            t = self.tissue(proc, {"grasp": {"lift_pausa_aviso": False}}, "test")   # 1.3.64: lift_pausa_aviso ON por defecto
             self.assertIsNone(t.vasos_proc)
             self.assertEqual(guion(t), REF[proc], proc)
 

@@ -15,7 +15,8 @@ DT = 1 / 60
 # sha256[:16] de las posiciones (float32) tras el guion _guion() con el codigo de 1.3.59 (= 1.3.58 en fisica),
 # medido en x86_64 / taichi CPU el 13-dic-2026 (diag_20261213/v1360/ref_hash.py con CODE=worktree de 6a84db9)
 REF = {"pelvis": "008b0298d50f5091", "colecistectomia": "f2538be87efe4b90"}
-ALL_OFF = {"amort": {"on": False}, "soporte": {"on": False}, "zonas_rigidez": [], "grasp": {"slip": False}}
+PRE_1364 = {"grasp": {"lift_pausa_aviso": False}}
+ALL_OFF = {"amort": {"on": False}, "soporte": {"on": False}, "zonas_rigidez": [], "grasp": {"slip": False, "lift_pausa_aviso": False}}
 
 
 def tissue(proc, preset, over=None):
@@ -67,7 +68,7 @@ class Defectos(unittest.TestCase):
         self.assertEqual(c["soporte"]["tau_home_s"], {"fascia_hilio": 0.25, "grasa": 1.5, "bordes": 4.0})
         self.assertEqual(c["zonas_rigidez"], [])
         g = c["grasp"]
-        self.assertFalse(g["slip"]); self.assertEqual((g["slip_stretch"], g["slip_s"], g["slip_frac"]), (1.45, 0.3, 0.3))
+        self.assertFalse(g["slip"]); self.assertEqual((g["slip_stretch"], g["slip_s"], g["slip_frac"]), (1.65, 0.3, 0.3))
         self.assertEqual(c["tear"]["stretch"], 2.0)                    # el desgarro no cambia
 
     def test_home_k(self):
@@ -82,7 +83,9 @@ class Defectos(unittest.TestCase):
 class OffBitABit(unittest.TestCase):
     def test_todo_off_igual_que_1_3_59(self):
         for proc in ("pelvis", "colecistectomia"):
-            a = guion(tissue(proc, "test")); b = guion(tissue(proc, "test", ALL_OFF))
+            # 1.3.64: lift_pausa_aviso pasa a ON por defecto (aprobado por Oswaldo); el guion levanta 10 mm y la pausa actua,
+            # asi que la referencia de 1.3.59 se compara con el flag explicito en OFF.
+            a = guion(tissue(proc, "test", PRE_1364)); b = guion(tissue(proc, "test", ALL_OFF))
             self.assertEqual(a, b, proc)
             if platform.machine() in ("x86_64", "AMD64"):
                 self.assertEqual(a, REF[proc], proc)

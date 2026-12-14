@@ -136,7 +136,7 @@ class F4Tejido(unittest.TestCase):
     def test_off_bit_a_bit(self):
         from tests.test_v1_3_60_f1 import guion
         for proc in ("pelvis", "colecistectomia"):
-            t = self.tissue(proc)
+            t = self.tissue(proc, {"grasp": {"lift_pausa_aviso": False}})   # 1.3.64: lift_pausa_aviso ON por defecto (Oswaldo)
             self.assertIsNone(t.grapado); self.assertIsNone(t.vloop); self.assertIsNotNone(t.contra)
             self.assertEqual(guion(t), REF[proc], proc)            # contratraccion.on (metrica) no cambia la fisica
             self.assertFalse(np.any(t.solver.push.to_numpy()))
@@ -243,3 +243,27 @@ class F4Tejido(unittest.TestCase):
         t.fluido.update(6.0 + DT, DT); f = t.fluido.fuentes[-1]
         self.assertEqual(f["tipo"], "menor"); self.assertGreater(t.fluido.emitido_ml, 0.0)
         self.assertTrue(np.isfinite(t.fluido.charco.h).any())
+
+
+class DefectosOswaldo1364(unittest.TestCase):
+    """1.3.64: defaults aprobados por Oswaldo (14 dic 05:42): grasp.lift_pausa_aviso ON y grasp.slip_stretch 1,65."""
+
+    def test_defaults_json(self):
+        from endotrainer import shared
+        g = shared.data()["sim3d_gpu"]["grasp"]
+        self.assertTrue(g["lift_pausa_aviso"]); self.assertFalse(g["slip"])
+        self.assertEqual(g["slip_stretch"], 1.65)
+        self.assertGreater(g["slip_stretch"], shared.data()["sim3d_gpu"]["tear"]["warn_stretch"])
+
+    def test_config_yaml_viejo_y_explicito(self):
+        import copy
+        from endotrainer import shared
+        from endotrainer.sim3d.app3d import overrides_sim3d_gpu
+        base = lambda: copy.deepcopy(shared.data()["sim3d_gpu"])
+        for viejo in ({}, None, {"sim3d_gpu": None}, {"sim3d_gpu": {"amort": {"on": False}}}, {"sim3d_gpu": {"grasp": {"slip": False}}}):
+            c = overrides_sim3d_gpu(base(), viejo)
+            self.assertTrue(c["grasp"]["lift_pausa_aviso"]); self.assertEqual(c["grasp"]["slip_stretch"], 1.65)
+            self.assertEqual(c["grasp"]["lift_m"], 0.008)
+        c = overrides_sim3d_gpu(base(), {"sim3d_gpu": {"grasp": {"lift_pausa_aviso": False, "slip_stretch": 1.45}}})
+        self.assertFalse(c["grasp"]["lift_pausa_aviso"]); self.assertEqual(c["grasp"]["slip_stretch"], 1.45)
+        self.assertEqual(c["grasp"]["radius"], 0.004)

@@ -2234,9 +2234,9 @@
    "max_particles": 24,
    "lift_m": 0.008,
    "lift_time": 0.8,
-   "lift_pausa_aviso": false,
+   "lift_pausa_aviso": true,
    "slip": false,
-   "slip_stretch": 1.45,
+   "slip_stretch": 1.65,
    "slip_s": 0.3,
    "slip_frac": 0.3
   },

@@ -39,7 +39,7 @@ def en_arco(v, s_mm):
 class Datos(unittest.TestCase):
     def test_defectos_off(self):
         d = json.load(open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8"))["sim3d_gpu"]
-        self.assertFalse(d["grasp"]["lift_pausa_aviso"]); self.assertFalse(d["grasp"]["slip"])
+        self.assertTrue(d["grasp"]["lift_pausa_aviso"]); self.assertFalse(d["grasp"]["slip"])   # 1.3.64: ON (Oswaldo)
         self.assertFalse(d["clip"]["on"]); self.assertEqual(d["clip"]["ancho_mm"], 2.0)
         for k in ("amort", "retorno", "soporte"):
             self.assertFalse(d[k]["on"], k)
@@ -147,7 +147,7 @@ class Tejido(unittest.TestCase):
     def test_off_bit_a_bit(self):
         from tests.test_v1_3_60_f1 import guion
         for proc in ("pelvis", "colecistectomia"):
-            self.assertEqual(guion(self.tissue(proc, None, "test")), REF[proc], proc)
+            self.assertEqual(guion(self.tissue(proc, {"grasp": {"lift_pausa_aviso": False}}, "test")), REF[proc], proc)   # 1.3.64: lift_pausa_aviso ON por defecto
 
     def test_vaso_clips_proximales_conducto_y_fuga(self):
         from tests.test_v1_3_61_f2 import tools, punto

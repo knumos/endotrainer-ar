@@ -46,7 +46,7 @@ class Retorno(unittest.TestCase):
             a = guion(tissue(proc, "test", {**ALL_OFF, "retorno": {"on": False}}))
             if platform.machine() in ("x86_64", "AMD64"):
                 self.assertEqual(a, REF[proc], proc)
-            self.assertEqual(a, guion(tissue(proc, "test")), proc)
+            self.assertEqual(a, guion(tissue(proc, "test", {"grasp": {"lift_pausa_aviso": False}})), proc)   # 1.3.64: lift_pausa_aviso ON por defecto
 
     def test_undershoot_y_t90(self):
         """Spec Phys: undershoot < 0,3 mm y 90 % de retorno en 0,25-0,6 s (punta retirada). OFF: ~1,2 mm en 1 frame."""

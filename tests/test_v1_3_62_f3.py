@@ -106,7 +106,7 @@ class Fluido(unittest.TestCase):
     def test_off_bit_a_bit(self):
         from tests.test_v1_3_60_f1 import guion
         for proc in ("pelvis", "colecistectomia"):
-            t = self.tissue(proc, {"sangrado_proc": {"on": False}, "succion": {"on": False}}, "test")
+            t = self.tissue(proc, {"sangrado_proc": {"on": False}, "succion": {"on": False}, "grasp": {"lift_pausa_aviso": False}}, "test")
             self.assertIsNone(getattr(t, "fluido", None))
             self.assertEqual(guion(t), REF[proc], proc)
 

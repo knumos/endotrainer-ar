@@ -12,9 +12,9 @@ OPEN, CLOSED = "ABIERTA", "CERRADA"
 
 
 def _lift_pausa(gc):
-    """1.3.62 (Phys): grasp.lift_pausa_aviso (OFF por defecto). ON: la rampa de lift_m avanza solo mientras el estiramiento
+    """1.3.62 (Phys): grasp.lift_pausa_aviso (ON por defecto desde la 1.3.64, aprobado por Oswaldo). ON: la rampa de lift_m avanza solo mientras el estiramiento
     junto al agarre es <= tear.warn_stretch (el auto-levantado no lleva el tejido al desgarro sin que el usuario se mueva)."""
-    return str(gc.get("lift_pausa_aviso", False)).strip().lower() in ("1", "true", "on", "yes", "si", "sí")
+    return str(gc.get("lift_pausa_aviso", True)).strip().lower() in ("1", "true", "on", "yes", "si", "sí")
 
 
 def _zones(spec):
@@ -712,12 +712,12 @@ class Tissue3D:
 
     def _slip(self, hand, g, m, x, now):
         """1.3.60 F1 1.4 (Phys): agarre que RESBALA. Con grasp.slip ON, si el estiramiento cerca del agarre supera
-        grasp.slip_stretch (1,45) durante grasp.slip_s (0,3 s) se sueltan las slip_frac (30 %) particulas agarradas mas
+        grasp.slip_stretch (1,65 desde la 1.3.64; antes 1,45) durante grasp.slip_s (0,3 s) se sueltan las slip_frac (30 %) particulas agarradas mas
         lejanas del centro y salta fx.force. El desgarro (tear.*) no cambia: se evalua antes y tiene prioridad."""
         gc = self.cfg["grasp"]
         if not str(gc.get("slip", False)).strip().lower() in ("1", "true", "on", "yes", "si", "sí"):
             return
-        if m > float(gc.get("slip_stretch", 1.45)):
+        if m > float(gc.get("slip_stretch", 1.65)):
             g.setdefault("slip_t0", now)
         else:
             g.pop("slip_t0", None); return

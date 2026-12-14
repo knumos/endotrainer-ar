@@ -596,6 +596,20 @@ class _GLFrame:
 GL_FRAME = _GLFrame()
 
 
+OVERRIDES_SIM3D_GPU = ("vaso_proc", "vaso", "retorno", "amort", "soporte", "sangrado_proc", "sangrado", "succion", "clip", "grasp")
+
+
+def overrides_sim3d_gpu(c, local_cfg):
+    """config.yaml sim3d_gpu.<bloque> mezcla clave a clave sobre el JSON: un config.yaml viejo sin la clave toma el
+    defecto del JSON y una clave explicita (p. ej. grasp.lift_pausa_aviso: false) se respeta. 1.3.64: + grasp."""
+    loc = (local_cfg or {}).get("sim3d_gpu") or {}
+    for k in OVERRIDES_SIM3D_GPU:
+        lv = loc.get(k)
+        if isinstance(lv, dict):
+            c[k] = {**(c.get(k) or {}), **lv}
+    return c
+
+
 class Sim3D:
     # 1.3.48: valores por defecto de clase (instancias creadas con __new__ en pruebas/guiones no pasan por __init__)
     pose_ar = False; jcal = None; pinza_virtual_ar = False; pinza_virtual = False; pinza_sombra_ar = False; cal_path = None; cal_cfg = {}
@@ -623,10 +637,7 @@ class Sim3D:
         self.c["fisica_perf"], _fpa = fisica_perf_cfg((local_cfg.get("sim3d_gpu") or {}).get("fisica_perf"))
         for _m in _fpa:
             print("[aviso]", _m)
-        for _k in ("vaso_proc", "vaso", "retorno", "amort", "soporte", "sangrado_proc", "sangrado", "succion", "clip"):   # 1.3.61: overrides de config.yaml sim3d_gpu (OFF por defecto)
-            _lv = (local_cfg.get("sim3d_gpu") or {}).get(_k)
-            if isinstance(_lv, dict):
-                self.c[_k] = {**(self.c.get(_k) or {}), **_lv}
+        self.c = overrides_sim3d_gpu(self.c, local_cfg)   # 1.3.61: overrides de config.yaml sim3d_gpu (1.3.64: + grasp)
         # 1.3.44: contexto anatomico (organos alrededor del campo, contacto que puntua, aspecto realista, halo). APAGADO por
         # defecto (--contexto on / config.yaml contexto: on). Apagado: self.c intacto (imagen y puntaje de v1.3.43).
         from . import contexto as _cx
