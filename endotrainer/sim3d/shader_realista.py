@@ -53,16 +53,41 @@ def mat_tejido(tissue):
     return 3.0 if float(getattr(tissue, "procedural", 1.0)) > 0.5 and not hasattr(tissue, "vertex_colors") else 7.0
 
 
+REALISTA_CONTEXTO_DEFECTO = {"higado": [0.52, 0.20, 0.15], "lecho": [0.664, 0.408, 0.36], "grasa_oro": [1.00, 0.80, 0.52],
+                             "arteria": [0.62, 0.14, 0.10], "arteria_rim": 0.2, "conducto": [0.70, 0.66, 0.50],
+                             "grasa_cuello": [0.84, 0.50, 0.26], "cuello_c": [0.058, 0.033, 0.014], "cuello_r_m": 0.010}
+
+
+def uniforms_contexto(cfg):
+    """1.3.60 (Anat §2): uniforms de color del shader realista con el contexto encendido; {} sin contexto (col_ctx = 0:
+    formulas de 1.3.54 tal cual). La placa/lecho (kind nogo, material 1) usa el color de lecho (higado mas palido)."""
+    if not cfg.get("contexto_activo"):
+        return {}
+    rc = {**REALISTA_CONTEXTO_DEFECTO, **(cfg.get("realista_contexto") or {})}
+    v = (cfg.get("contexto_cfg") or {}).get("vesicula_color_efectivo")
+    if v is None:
+        from .contexto import vesicula_color
+        v = vesicula_color(cfg.get("contexto_cfg") or {})
+    f3 = lambda q: np.asarray(q, np.float32)
+    return {"col_ctx": 1.0, "cx_hig": f3(rc["lecho"]), "cx_oro": f3(rc["grasa_oro"]), "cx_art": f3(rc["arteria"]),
+            "cx_art_rim": float(rc["arteria_rim"]), "cx_con": f3(rc["conducto"]), "cx_ves_a": f3(v["a"]), "cx_ves_b": f3(v["b"]),
+            "cx_ves_rosa": f3(v["rosa"]), "cx_ves_fina": f3(v["pared_fina"]), "cx_ves_sss": f3(v["sss"]),
+            "cx_rosa_f": float(v["rosa_frac"]), "cx_fina_f": float(v["pared_fina_frac"]), "cx_cuello_c": f3(rc["cuello_c"]),
+            "cx_cuello_col": f3(rc["grasa_cuello"]), "cx_cuello_r": float(rc["cuello_r_m"])}
+
+
 def segmentos(structures, max_seg=MAX_SEG):
     """Capsulas de las estructuras para la oclusion de contacto: A=(xyz, radio), B=(xyz, indice de estructura)."""
     A = np.zeros((max_seg, 4), np.float32); B = np.zeros((max_seg, 4), np.float32); B[:, 3] = -99.0
     k = 0
     for i, s in enumerate(structures):
         p = np.asarray(s["pts"], float)
-        for a, b in zip(p[:-1], p[1:]):
+        rr = s.get("radii")                    # 1.3.60: radio variable -> radio medio del segmento
+        for j, (a, b) in enumerate(zip(p[:-1], p[1:])):
             if k >= max_seg:
                 break
-            A[k, :3] = a; A[k, 3] = float(s["radius"]); B[k, :3] = b; B[k, 3] = float(i); k += 1
+            r_ = float(s["radius"]) if rr is None else 0.5 * (float(rr[j]) + float(rr[j + 1]))
+            A[k, :3] = a; A[k, 3] = r_; B[k, :3] = b; B[k, 3] = float(i); k += 1
     return k, A, B
 
 
@@ -77,6 +102,9 @@ A_POST_TONE = "  s = s / (1.0 + s * 0.35); s = pow(s, vec3(0.95));"
 
 GLSL_FUN = """uniform float real_on; uniform float mid; uniform float self_id; uniform float use_rest; uniform int nseg;
 uniform vec4 segA[%(N)d]; uniform vec4 segB[%(N)d];
+uniform float col_ctx; uniform vec3 cx_hig; uniform vec3 cx_oro; uniform vec3 cx_art; uniform float cx_art_rim; uniform vec3 cx_con;
+uniform vec3 cx_ves_a; uniform vec3 cx_ves_b; uniform vec3 cx_ves_rosa; uniform vec3 cx_ves_fina; uniform vec3 cx_ves_sss;
+uniform float cx_rosa_f; uniform float cx_fina_f; uniform vec3 cx_cuello_c; uniform vec3 cx_cuello_col; uniform float cx_cuello_r;
 vec3 rh3(vec3 p){ p = vec3(dot(p, vec3(127.1, 311.7, 74.7)), dot(p, vec3(269.5, 183.3, 246.1)), dot(p, vec3(113.5, 271.9, 124.6)));
   return fract(sin(p) * 43758.5453); }
 vec3 rcellv(vec3 p, out vec3 rv){                // celular 3D: (F1, F2, id de celda); rv = vector al centro mas cercano
@@ -122,33 +150,44 @@ GLSL_MAT = """  float rS = 0.08, kS = 1.0, rB = 0.40, kB = 0.3, wrapK = 0.35, ss
       // relieve ANALITICO de los globulos (gradiente de la cupula hacia su centro: sin escalones de dFdx)
       vec3 gr = r1 * (0.0016 * 1.3 * 260.0 / dome) * surco + r2 * (0.0012 * 1.1 * 75.0 / dome2);
       vec3 nb0 = procedural > 0.5 ? n : ng; n = normalize(nb0 - (gr - nb0 * dot(gr, nb0)));
-      vec3 gold = vc * vec3(1.00, 0.95, 0.74) + vec3(0.02, 0.015, 0.0);
+      vec3 gold = vc * (col_ctx > 0.5 ? cx_oro : vec3(1.00, 0.95, 0.74)) + vec3(0.02, 0.015, 0.0);
       base = gold * (0.80 + 0.30 * c1.z) * mix(0.80, 1.0, surco) * mix(0.86, 1.0, lobulo) * (0.86 + 0.24 * fbm(P * 45.0));
       base = mix(base, vec3(1.0, 0.90, 0.62), 0.12 * dome);
       float cap = rvasos(P * 95.0); base = mix(base, vec3(0.70, 0.16, 0.10), cap * 0.50);
+      if (col_ctx > 0.5) {                       // 1.3.60 (contexto): grasa naranja alrededor del cuello vesicular
+        float kc = 1.0 - smoothstep(0.35 * cx_cuello_r, cx_cuello_r, length(P - cx_cuello_c));
+        base = mix(base, cx_cuello_col * (0.82 + 0.30 * c1.z) * mix(0.80, 1.0, surco), kc * 0.75);
+      }
       rS = 0.080; kS = 2.4; rB = 0.30; kB = 0.8; wrapK = 0.55; sssK = 0.60; sssT = vec3(1.0, 0.60, 0.20);
     } else if (m == 1) {                         // higado / lecho: parenquima rojo-marron oscuro, microlobulillos
       vec3 c1 = rcell(P * 300.0); float lob = smoothstep(0.0, 0.25, c1.y - c1.x);
-      base = vec3(0.40, 0.085, 0.060) * (0.80 + 0.30 * lob) * (0.9 + 0.2 * fbm(P * 60.0));
+      base = (col_ctx > 0.5 ? cx_hig : vec3(0.40, 0.085, 0.060)) * (0.80 + 0.30 * lob) * (0.9 + 0.2 * fbm(P * 60.0));
       rS = 0.055; kS = 1.8; rB = 0.30; kB = 0.6; wrapK = 0.25; sssK = 0.35; sssT = vec3(0.9, 0.18, 0.10);
       n = rperturb(ng, rgradf(P * 40.0) * 0.30 + rgradf(P * 300.0) * 0.05);
     } else if (m == 2) {                         // vesicula: verde oliva / rosado traslucido + capilares
       float t = fbm(P * 70.0);
+      if (col_ctx > 0.5) {                       // 1.3.60 (contexto): gris perla rosado (Anat; contexto_vesicula_color)
+        base = mix(cx_ves_a, cx_ves_b, t);
+        base = mix(base, cx_ves_rosa, cx_rosa_f * fbm(P * 35.0 + 3.0));
+        float fz = smoothstep(1.0 - cx_fina_f - 0.06, 1.0 - cx_fina_f + 0.06, fbm(P * 22.0 + 7.0));
+        base = mix(base, cx_ves_fina, fz * 0.85);          // pared fina verde-azulada (<= cx_fina_f del area)
+      } else {
       base = mix(vec3(0.26, 0.44, 0.18), vec3(0.46, 0.52, 0.30), t);
       base = mix(base, vec3(0.62, 0.46, 0.40), 0.30 * fbm(P * 35.0 + 3.0));
+      }
       float cap = rvasos(P * 230.0); float cap2 = rvasos(P * 520.0 + 4.0) * 0.7;
       base = mix(base, vec3(0.58, 0.12, 0.16), clamp(cap * 0.70 + cap2 * 0.45, 0.0, 0.80));
-      rS = 0.060; kS = 2.2; rB = 0.30; kB = 1.4; wrapK = 0.55; sssK = 0.85; sssT = vec3(0.55, 1.0, 0.30);
+      rS = 0.060; kS = 2.2; rB = 0.30; kB = 1.4; wrapK = 0.55; sssK = 0.85; sssT = col_ctx > 0.5 ? cx_ves_sss : vec3(0.55, 1.0, 0.30);
       n = rperturb(ng, rgradf(P * 45.0) * 0.38);   // abombamientos suaves de la pared tensa (brillos humedos)
     } else if (m == 4) {                         // conducto biliar: verde-amarillento, brillo tubular, silueta
-      base = mix(vec3(0.55, 0.64, 0.30), vc, 0.25) * (0.9 + 0.15 * fbm(P * 150.0));
+      base = mix(col_ctx > 0.5 ? cx_con : vec3(0.55, 0.64, 0.30), vc, 0.25) * (0.9 + 0.15 * fbm(P * 150.0));
       float cap = rvasos(P * 200.0); base = mix(base, vec3(0.62, 0.16, 0.16), cap * 0.40);
       rS = 0.045; kS = 1.5; rB = 0.30; kB = 0.3; wrapK = 0.45; sssK = 0.70; sssT = vec3(0.80, 1.0, 0.35);
       rimK = 0.45; rimC = vec3(0.85, 1.0, 0.55); n = rperturb(ng, rgradf(P * 120.0) * 0.15);
     } else if (m == 5) {                         // arteria: rojo arterial vivo + silueta
-      base = vec3(0.80, 0.15, 0.13) * (0.9 + 0.15 * fbm(P * 160.0));
+      base = (col_ctx > 0.5 ? cx_art : vec3(0.80, 0.15, 0.13)) * (0.9 + 0.15 * fbm(P * 160.0));
       rS = 0.045; kS = 1.5; rB = 0.30; kB = 0.3; wrapK = 0.40; sssK = 0.55; sssT = vec3(1.0, 0.30, 0.25);
-      rimK = 0.45; rimC = vec3(1.0, 0.45, 0.40); n = ng;
+      rimK = col_ctx > 0.5 ? cx_art_rim : 0.45; rimC = vec3(1.0, 0.45, 0.40); n = ng;
     } else if (m == 6) {                         // vena: azul-violaceo profundo
       base = vec3(0.22, 0.11, 0.30) * (0.9 + 0.15 * fbm(P * 120.0));
       rS = 0.055; kS = 1.3; wrapK = 0.35; sssK = 0.40; sssT = vec3(0.6, 0.3, 0.9); rimK = 0.30; rimC = vec3(0.55, 0.40, 0.85); n = ng;

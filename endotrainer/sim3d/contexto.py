@@ -308,9 +308,14 @@ def holguras(cfg, ctx=None):
     for s in cfg.get("structures", []):
         P = np.asarray(s["pts"], float)
         P = np.concatenate([P[i] + np.linspace(0, 1, 40)[:, None] * (P[i + 1] - P[i]) for i in range(len(P) - 1)])
+        if s.get("radii") is not None:         # 1.3.60: radio variable (interpolado igual que los puntos)
+            Rv = np.asarray(s["radii"], float)
+            R = np.concatenate([Rv[i] + np.linspace(0, 1, 40) * (Rv[i + 1] - Rv[i]) for i in range(len(Rv) - 1)])
+        else:
+            R = float(s["radius"])
         D = ctx.sdf(P)
         for k, o in enumerate(ctx.organos):
-            out.append((o["nombre"], s["name"], float(D[:, k].min() - s["radius"])))
+            out.append((o["nombre"], s["name"], float((D[:, k] - R).min())))
     return out
 
 
@@ -388,5 +393,61 @@ def aplicar(cfg, procedure, local_cfg=None):
     c["colors"] = {**cfg.get("colors", {}), **p.get("colors_realista", {})}
     if p.get("virtual_scope_contexto"):
         c["virtual_scope"] = {**cfg.get("virtual_scope", {}), **p["virtual_scope_contexto"]}
+    if local_cfg is not None and "contexto_ayuda" in local_cfg:
+        cc["ayuda_didactica"] = _on(local_cfg["contexto_ayuda"])
+    nu = p.get("nucleo")
+    if nu:
+        _aplicar_nucleo(c, cfg, nu)
+    ves = vesicula_color(cc, local_cfg)
+    cc["vesicula_color_efectivo"] = ves
+    c["contexto"] = [_con_color_vesicula(o, ves) for o in c["contexto"]]
     c["contexto_activo"] = True
     return c
+
+
+VESICULA_COLOR_DEFECTO = {"a": [0.60, 0.64, 0.58], "b": [0.72, 0.70, 0.66], "rosa": [0.78, 0.60, 0.58], "rosa_frac": 0.30,
+                          "pared_fina": [0.40, 0.55, 0.52], "pared_fina_frac": 0.25, "sss": [0.55, 0.85, 0.75]}
+
+
+def vesicula_color(cc, local_cfg=None):
+    """1.3.60 (Anat §2): color de la vesicula con el contexto encendido. contexto_cfg.vesicula_color (JSON) y config.yaml
+    contexto_vesicula_color (dict parcial o [r, g, b] = color unico) lo cambian. Defecto: el termino medio de Anat."""
+    v = {**VESICULA_COLOR_DEFECTO, **(cc.get("vesicula_color") or {})}
+    lv = (local_cfg or {}).get("contexto_vesicula_color")
+    if isinstance(lv, dict):
+        v.update(lv)
+    elif isinstance(lv, (list, tuple)) and len(lv) == 3:
+        v["a"] = v["b"] = [float(q) for q in lv]
+    for k in ("a", "b", "rosa", "pared_fina", "sss"):
+        v[k] = [float(np.clip(float(q), 0.0, 1.0)) for q in v[k]]
+    for k in ("rosa_frac", "pared_fina_frac"):
+        v[k] = float(np.clip(float(v[k]), 0.0, 1.0))
+    v["media"] = [round((0.5 * (a + b)) * (1 - 0.5 * v["rosa_frac"]) + r * 0.5 * v["rosa_frac"], 4)
+                  for a, b, r in zip(v["a"], v["b"], v["rosa"])]
+    return v
+
+
+def _con_color_vesicula(o, ves):
+    if o.get("material") != "vesicula" or o.get("color"):
+        return o
+    return {**o, "color": list(ves["media"])}
+
+
+def _aplicar_nucleo(c, cfg, nu):
+    """1.3.60 (Anat P0 1, 2, 5, 6): cambios del CAMPO solo con el contexto encendido. Estructuras por nombre (pts,
+    radius, radii), huella de la grasa, zonas CVS por hud y pares de contacto intencionados extra. Copias: no muta cfg."""
+    rep = nu.get("estructuras") or {}
+    sts = []
+    for s in cfg.get("structures", []):
+        ov = rep.get(s["name"])
+        sts.append({**s, **ov} if ov else s)
+    c["structures"] = sts
+    if nu.get("fat_huella"):
+        c["fat_huella"] = nu["fat_huella"]
+    zr = nu.get("zonas_cvs") or {}
+    if zr and cfg.get("mobilization"):
+        c["mobilization"] = [({**z, **zr[z.get("hud")]} if z.get("hud") in zr else z) for z in cfg["mobilization"]]
+    if nu.get("contacts_intended_extra"):
+        c["contacts_intended"] = list(cfg.get("contacts_intended", [])) + [list(x) for x in nu["contacts_intended_extra"]]
+    if nu.get("realista"):
+        c["realista_contexto"] = nu["realista"]

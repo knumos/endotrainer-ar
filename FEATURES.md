@@ -40,6 +40,26 @@
 - Colon: anastomosis termino-terminal de colon. Nudo de cirujano en todas las anastomosis.
 
 
+## 1.3.60 (sobre 1.3.59) — Bloque D F1 (física) y colecistectomía tipo LAP Mentor (P0 de Anat)
+
+Dos commits. Todo lo nuevo es opcional o va solo con el contexto encendido: con las claves por defecto y `contexto: off` la escena, la física (hash de posiciones) y la imagen (golden) son las de la 1.3.59.
+
+**(1/2) Bloque D, fase F1 (spec de Phys `SPEC_BLOQUE_D.md`), todo APAGADO por defecto:**
+- `sim3d_gpu.amort` (`on`, `tau_s` 0,004, recortado a 0,002–0,01): amortiguamiento XPBD de Macklin et al. 2016 (ec. 26) en las restricciones deviatórica e hidrostática (`xpbd._project`, rama `ti.static`).
+- `sim3d_gpu.soporte` (`on`, `tau_home_s` {fascia_hilio 0,25, grasa 1,5, bordes 4,0}): soporte local por vértice, `home_k = 1 − exp(−h/τ)` recalculado si cambia h. Los fijos no se tocan.
+- `sim3d_gpu.zonas_rigidez` (lista vacía): E × `mult` en los tets de la zona (AABB `min`/`max` o esfera `c`/`r`, `mat` opcional).
+- `grasp.slip` (false), `slip_stretch` 1,45, `slip_s` 0,3, `slip_frac` 0,3: si el estiramiento del agarre supera 1,45 durante 0,3 s se suelta el 30 % de las partículas más alejadas (evento `resbalon`, `fx.force`); el desgarro (2,0) tiene prioridad.
+- El objetivo de retorno de la spec (rebote < 0,3 mm, 90 % en 0,25–0,6 s, sin segundo pico) NO se alcanza con τ 0,002–0,01: los tests comprueban mejora y estabilidad, y los números quedan en `docs/REFERENCES.md` para Phys.
+
+**(2/2) Colecistectomía, P0 1–6 de Anat (`spec_col_lapmentor.md`), solo con el contexto encendido** (`shared/sim3d_contexto.json` → `procedures.colecistectomia.nucleo`, aplicado en `contexto.aplicar`):
+- **Vesícula en pera:** estructuras con radio por punto (`radii`; `radius` = el máximo para el resto de consumidores): cuello r 3,5→8 mm, Hartmann r 9 mm (abombamiento), cuerpo r 8→16 mm; el fondo sigue en el contexto (r 16→17→15→9 mm sobre S4b/S5). `radii` se respeta en el tallado y la proyección de la malla, la colisión XPBD (sub-segmentos con ≤ 1 mm de salto de radio), `tube_mesh`, las sombras, la oclusión de contacto y las holguras.
+- **Grasa con huella poligonal** (fila 9) y rampa sin caras verticales (`fat_huella`): 18,5 mm en el centro (no 12–14: el cístico está a z 12 mm y el ganglio cístico llega a 17,5 mm; así quedan 2–4 mm sobre el cístico y la arteria), 1,5 mm en el borde (el filtro de volumen deja ~2–3 mm en «media»). Colédoco/hepático común y hepático derecho **cubiertos** (≥ 2–2,5 mm). Tejido areolar bajo la vesícula hasta la placa: la zona CVS 2 («tercio inferior») pasa a min (0,054, 0,012, 0,006) max (0,076, 0,034, 0,012) (fila 10); las zonas anterior y posterior no cambian (el cístico no se mueve: la fila 2 es P1). La compuerta CVS sigue igual (3 zonas, 90 %).
+- **Falda continua del hígado** (fila 11a) detrás del triángulo, clase sólido: c (0,06, 0,010, −0,002), r (0,12, 0,050, 0,0035), con el techo a 1,5 mm (Anat: c z 0, r z 8 mm) para que la disección de la zona CVS posterior no puntúe como contacto hepático, el origen de la A. cística siga visible y la malla coincida con el SDF (≤ 1,5 mm).
+- **Placa cística y lecho** (fila 6): la placa crítica sigue la fosa bajo la vesícula nueva; lecho visual de 26 mm, hígado pálido (pieza, no puntúa).
+- **Colores (`2):** hígado 0,52/0,20/0,15; serosa de duodeno/estómago y colon 0,74/0,50/0,44; ganglio 0,70/0,48/0,40; arteria 0,62/0,14/0,10. En el shader realista (uniforms; `col_ctx` = 0 sin contexto): vesícula gris perla con tinte rosado y pared fina verde-azulada, grasa dorada vc·(1,00, 0,80, 0,52) y naranja (0,84, 0,50, 0,26) junto al cuello, arteria con `rimK` 0,2, conductos 0,70/0,66/0,50, lecho pálido. **Color de la vesícula configurable** (`contexto_cfg.vesicula_color`; en `config.yaml`, `contexto_vesicula_color`), pendiente del visto bueno de Oswaldo.
+- **Capa de ayuda didáctica** (`contexto_cfg.ayuda_didactica` / `config.yaml` `contexto_ayuda`), apagada: con el contexto encendido las referencias R4U/surco de Rouvière no se dibujan.
+- No hecho: P0-7 (encuadre de la óptica: los tests 1.3.45 fijan la óptica umbilical y las poses ingenuas de Anat no sirvieron), fila 11b (sombra de contacto bajo el borde libre), P1 y P2.
+
 ## 1.3.59 (sobre 1.3.58) — Freeze con reagarre, Hide UI, drills Recorrer intestino e Inserción de catéter
 
 Fase 1 de las ideas de los videos de referencia (LapSim / LAP Mentor), 13-dic. Módulo nuevo `endotrainer/sim3d/drills_v1359.py` (NumPy, sin Taichi; reutiliza `CurveXPBD` y `blandos_drill.VasoBlando`; paso fijo dt = 1/60).

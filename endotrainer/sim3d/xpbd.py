@@ -50,6 +50,14 @@ class XPBDSolver:
         self.active = ti.field(ti.i32, m); self.stretch = ti.field(ti.f32, m)
         segs = [((-9.0, -9.0, -9.0), (-9.0, -9.0, -8.9), 1e-5)]   # segmento ficticio: campo nunca vacio
         for st in scene.structures:
+            if st.get("radii") is not None:    # 1.3.60: radio variable -> sub-segmentos de radio medio (<= 1 mm de salto)
+                P = np.asarray(st["pts"], float); R = np.asarray(st["radii"], float)
+                for i in range(len(P) - 1):
+                    k = int(min(8, max(1, np.ceil(abs(R[i + 1] - R[i]) / 0.001))))
+                    for j in range(k):
+                        t0, t1 = j / k, (j + 1) / k
+                        segs.append((P[i] + t0 * (P[i + 1] - P[i]), P[i] + t1 * (P[i + 1] - P[i]), R[i] + 0.5 * (t0 + t1) * (R[i + 1] - R[i])))
+                continue
             for i in range(len(st["pts"]) - 1):
                 segs.append((st["pts"][i], st["pts"][i + 1], st["radius"]))
         self.ns = len(segs)

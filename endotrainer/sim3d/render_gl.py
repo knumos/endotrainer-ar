@@ -115,12 +115,17 @@ def _u(prog, name, val):
 
 
 def tube_mesh(pts, r, seg=18, rings_per_seg=10):
+    """r escalar (de siempre) o 1.3.60: un radio por punto (vesicula en pera), interpolado por anillo."""
     pts = np.asarray(pts, float)
-    P = []
+    P = []; Rr = None if np.ndim(r) == 0 else []
     for i in range(len(pts) - 1):
         for t in np.linspace(0, 1, rings_per_seg, endpoint=False):
             P.append(pts[i] * (1 - t) + pts[i + 1] * t)
+            if Rr is not None:
+                Rr.append(r[i] * (1 - t) + r[i + 1] * t)
     P.append(pts[-1]); P = np.array(P)
+    if Rr is not None:
+        Rr.append(r[-1])
     V, N = [], []
     for i, c in enumerate(P):
         tng = P[min(i + 1, len(P) - 1)] - P[max(i - 1, 0)]
@@ -129,7 +134,7 @@ def tube_mesh(pts, r, seg=18, rings_per_seg=10):
         a = np.cross(tng, up); a /= max(np.linalg.norm(a), 1e-12); b = np.cross(tng, a)
         for k in range(seg):
             th = 2 * np.pi * k / seg; n = np.cos(th) * a + np.sin(th) * b
-            V.append(c + n * r); N.append(n)
+            V.append(c + n * (r if Rr is None else Rr[i])); N.append(n)
     F = []
     for i in range(len(P) - 1):
         for k in range(seg):
@@ -139,6 +144,15 @@ def tube_mesh(pts, r, seg=18, rings_per_seg=10):
 
 
 _TUBE_TABLES = {}
+
+
+def _ayuda_didactica(cfg):
+    """1.3.60: con el contexto encendido las referencias didacticas (kind referencia: R4U, surco) solo se dibujan con la
+    capa de ayuda (contexto_cfg.ayuda_didactica, apagada por defecto). Sin contexto: siempre (como antes)."""
+    if not cfg.get("contexto_activo"):
+        return True
+    v = (cfg.get("contexto_cfg") or {}).get("ayuda_didactica", False)
+    return str(v).strip().lower() in ("1", "true", "on", "si", "sí", "yes")
 
 
 def _tube_tables(n_pts, seg, rings_per_seg):
@@ -349,8 +363,9 @@ class LapRenderer:
             self._rb_buf = bytearray(w * h * 4); self._rb_img = np.frombuffer(self._rb_buf, np.uint8).reshape(h, w, 4)
         # estructuras estaticas
         self.static = []; self.static_done = {}; self._static_bufs = []
+        self._ayuda = _ayuda_didactica(cfg)
         for s in tissue.scene.structures:
-            V, N, F = tube_mesh(s["pts"], s["radius"])
+            V, N, F = tube_mesh(s["pts"], s["radii"] if s.get("radii") is not None else s["radius"])
             c = np.array(colors.get(s["kind"], (0.8, 0.8, 0.8)), np.float32)
             vao, bufs = self._mesh_vao(V, N, np.tile(c, (len(V), 1)), np.zeros(len(V), np.float32), F)
             self.static.append(vao); self._static_bufs.extend(bufs)
@@ -394,6 +409,9 @@ class LapRenderer:
             nseg, sA, sB = SR.segmentos(tissue.scene.structures)
             _u(self.p_mesh, "nseg", int(nseg)); _u(self.p_mesh, "segA", sA); _u(self.p_mesh, "segB", sB)
             _u(self.p_mesh, "self_id", -1.0); _u(self.p_mesh, "mid", 0.0); _u(self.p_mesh, "use_rest", 0.0)
+            self.colores_contexto = SR.uniforms_contexto(cfg)      # 1.3.60: {} sin contexto (col_ctx = 0)
+            for k_, v_ in self.colores_contexto.items():
+                _u(self.p_mesh, k_, v_)
         self.b_smoke = ctx.buffer(reserve=4 * 4 * cfg["smoke"]["max"])
         self.vao_smoke = ctx.vertex_array(self.p_pts, [(self.b_smoke, "3f 1f", "pos", "age")])
         self.tool_vaos = []
@@ -625,7 +643,7 @@ class LapRenderer:
 
     def _init_smap_estaticas(self, tissue):
         for s in tissue.scene.structures:
-            V, _, F = tube_mesh(s["pts"], s["radius"])
+            V, _, F = tube_mesh(s["pts"], s["radii"] if s.get("radii") is not None else s["radius"])
             bp = self.ctx.buffer(V.astype(np.float32).tobytes()); bi = self.ctx.buffer(F.astype(np.int32).tobytes())
             self._sm_static.append(self.ctx.vertex_array(self.p_sm, [(bp, "3f", "pos")], bi))
             self._sm_res.extend([bp, bi, self._sm_static[-1]])
@@ -927,6 +945,8 @@ class LapRenderer:
             for i_, (s, vao) in enumerate(zip(t.scene.structures, self.static)):
                 if s["name"] in getattr(t, "vasos_ligados", {}):
                     vao = self.static_done.get(s["name"], vao)
+                if not self._ayuda and s.get("kind") == "referencia":
+                    continue                   # 1.3.60: capa de ayuda apagada (contexto encendido)
                 if self.realista:              # 1.3.54: material por tipo de estructura (ligada = gris didactico)
                     ligada = s["name"] in getattr(t, "vasos_ligados", {})
                     _u(pm, "mid", 10.0 if ligada else self._smid[i_]); _u(pm, "self_id", float(i_))

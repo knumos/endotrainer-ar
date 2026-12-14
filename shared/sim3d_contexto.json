@@ -32,26 +32,55 @@
    "_penalizaciones": "1.3.45 (revision de Anat, aprobada por Oswaldo el 22 nov 2026): higado/capsula -3 mecanica y -5 energia; ligamento -1/-2; epiplon 0/-3; pared -2/-3; hueca -6/-12, la energia en hueca UNA vez por episodio (antes cada 1 s). El contacto suave no puntua. Se suman a la penalizacion de seguridad solo si el informe trae la clave contexto. APROXIMADOS (docentes, no validados)."
   },
   "materiales": {
-   "higado": {"color": [0.42, 0.12, 0.09]},
-   "serosa": {"color": [0.84, 0.52, 0.46]},
-   "colon": {"color": [0.80, 0.55, 0.45]},
+   "higado": {"color": [0.52, 0.20, 0.15]},
+   "serosa": {"color": [0.74, 0.50, 0.44]},
+   "colon": {"color": [0.74, 0.50, 0.44]},
    "epiplon": {"color": [0.90, 0.72, 0.36]},
    "peritoneo": {"color": [0.80, 0.55, 0.50]},
    "ligamento": {"color": [0.86, 0.74, 0.60]},
    "vesicula": {"color": [0.34, 0.46, 0.40]}
-  }
+  },
+  "_materiales_1360": "1.3.60 (Anat §2, spec_col_lapmentor.md): higado 0.52/0.20/0.15 (antes 0.42/0.12/0.09), serosa de duodeno/estomago y colon 0.74/0.50/0.44. El color del fondo vesicular sale de vesicula_color (no de materiales.vesicula).",
+  "vesicula_color": {"a": [0.60, 0.64, 0.58], "b": [0.72, 0.70, 0.66], "rosa": [0.78, 0.60, 0.58], "rosa_frac": 0.30,
+   "pared_fina": [0.40, 0.55, 0.52], "pared_fina_frac": 0.25, "sss": [0.55, 0.85, 0.75]},
+  "_vesicula_color": "1.3.60: color de la vesicula con el contexto encendido (termino medio de Anat: gris perla con 30 % de tinte rosado, pared fina verde-azulada en <= 25 % del area). PENDIENTE de la aprobacion de Oswaldo: config.yaml contexto_vesicula_color lo cambia (dict parcial, o [r, g, b] = color unico).",
+  "ayuda_didactica": false,
+  "_ayuda_didactica": "1.3.60: capa de ayuda didactica (referencias R4U/surco de Rouviere dibujadas con su color) con el contexto encendido. APAGADA por defecto; config.yaml contexto_ayuda: on la enciende. Sin contexto no aplica."
  },
  "procedures": {
   "colecistectomia": {
    "colors_realista": {
     "biliar": [0.70, 0.66, 0.42],
-    "vesicula": [0.34, 0.46, 0.40],
+    "vesicula": [0.678, 0.66, 0.614],
     "referencia": [0.34, 0.11, 0.08],
-    "intestino": [0.84, 0.52, 0.46],
-    "nogo": [0.42, 0.12, 0.09],
-    "arteria": [0.88, 0.64, 0.60],
+    "intestino": [0.74, 0.50, 0.44],
+    "nogo": [0.664, 0.408, 0.36],
+    "arteria": [0.62, 0.14, 0.10],
     "vena": [0.40, 0.25, 0.40],
-    "ganglio": [0.78, 0.55, 0.42]
+    "ganglio": [0.70, 0.48, 0.40]
+   },
+   "nucleo": {
+    "_nota": "1.3.60 (Anat P0 1, 2, 5 y 6; spec_col_lapmentor.md): cambios del CAMPO que se aplican SOLO con el contexto encendido (contexto.aplicar). Con el contexto apagado la escena, la imagen y el puntaje son los de 1.3.59 (golden sin tocar). APROXIMADO (docente).",
+    "estructuras": {
+     "Vesícula: cuello (pieza)": {"pts": [[0.056, 0.035, 0.012], [0.058, 0.033, 0.014], [0.062, 0.029, 0.018]], "radii": [0.0035, 0.004, 0.008], "radius": 0.008},
+     "Vesícula: bolsa de Hartmann (pieza)": {"pts": [[0.0599, 0.0311, 0.0169], [0.0601, 0.0309, 0.0171]], "radius": 0.009},
+     "Vesícula: cuerpo y fondo (pieza, tracción a craneal)": {"pts": [[0.062, 0.029, 0.018], [0.066, 0.018, 0.024], [0.068, 0.004, 0.032]], "radii": [0.008, 0.013, 0.016], "radius": 0.016},
+     "Placa cística / lecho hepático (no-go: sangra si se profundiza)": {"pts": [[0.058, 0.032, 0.004], [0.064, 0.018, 0.005], [0.067, 0.004, 0.006]]}
+    },
+    "_estructuras": "Vesicula en pera (cadena de capsulas de radio variable, 'radii'; 'radius' = el maximo para los consumidores de radio constante): cuello r 3,5-4 mm, Hartmann r 8 mm + abombamiento esferico r 9 mm, cuerpo r 13-16 mm; sigue en el contexto (fondo r 17 mm sobre S4b/S5). La placa cistica sigue la fosa bajo la vesicula nueva.",
+    "fat_huella": {"poligono": [[0.012, 0.004], [0.050, 0.004], [0.064, 0.018], [0.066, 0.036], [0.060, 0.046], [0.040, 0.060], [0.034, 0.070], [0.000, 0.070], [0.000, 0.030]],
+     "t_centro_m": 0.0185, "t_borde_m": 0.0015, "rampa_m": 0.008, "t_suelo_m": 0.0004,
+     "cubrir": [{"prefijo": "Conducto hepático común", "margen_m": 0.0025, "ancho_m": 0.004, "caida_m": 0.004},
+                {"prefijo": "Conducto hepático derecho", "margen_m": 0.002, "ancho_m": 0.003, "caida_m": 0.004}],
+     "bajo_vesicula": {"frac_radio": 0.7}},
+    "_fat_huella": "Grasa con huella poligonal (fila 9 de Anat) y rampa sin caras verticales. Centro 18,5 mm (no 12-14: el cistico esta a z 12 mm y el ganglio cistico llega a 17,5 mm; asi quedan 2-4 mm de grasa sobre el cistico y la arteria). Coledoco/hepatico comun cubiertos con >= 2,5 mm (P0-5). Bajo la vesicula queda el tejido areolar hasta la placa (zona CVS 2). Los tets casi planos del borde los descarta el filtro de volumen de siempre (borde efectivo ~2-3 mm en 'media').",
+    "zonas_cvs": {"tercio inferior": {"min": [0.054, 0.012, 0.006], "max": [0.076, 0.034, 0.012]}},
+    "_zonas_cvs": "CVS 2 (tercio inferior) entre la pared posterior de la vesicula nueva y la placa (fila 10 de Anat). Las zonas anterior y posterior no cambian (el cistico no se mueve: fila 2 es P1).",
+    "contacts_intended_extra": [["Vesícula: cuello (pieza)", "Vesícula: cuerpo y fondo (pieza, tracción a craneal)"],
+                                ["Conducto cístico (ligar tras CVS)", "Vesícula: bolsa de Hartmann (pieza)"]],
+    "realista": {"higado": [0.52, 0.20, 0.15], "lecho": [0.664, 0.408, 0.36], "grasa_oro": [1.00, 0.80, 0.52], "arteria": [0.62, 0.14, 0.10],
+                 "arteria_rim": 0.2, "conducto": [0.70, 0.66, 0.50], "grasa_cuello": [0.84, 0.50, 0.26], "cuello_c": [0.058, 0.033, 0.014], "cuello_r_m": 0.010},
+    "_realista": "Colores de Anat §2 para el shader realista (uniforms; col_ctx = 0 sin contexto: formulas de 1.3.54). lecho = higado (0.58, 0.26, 0.20) + 20 % de blanco (placa fibrosa)."
    },
    "virtual_scope_contexto": {"trocar": [0.05, 0.16, 0.15], "aim": [0.05, 0.12, -0.02], "optic_deg": 30, "phi_deg": 0, "roll_deg": 0,
     "_nota": "Optica umbilical (caudal, dentro de la huella de la caja) mirando a craneal; los trocares de trabajo siguen craneales (epigastrio / subcostal) como en quirofano. El campo queda a <= 20 grados del eje, igual que con la optica global. Solo con el contexto encendido."},
@@ -62,7 +91,14 @@
     ["Hígado: cara inferior S4b/S5 y borde libre", "Placa cística / lecho hepático (no-go: sangra si se profundiza)"],
     ["Hígado: cara inferior S4b/S5 y borde libre", "Base del segmento 4 (referencia R4U)"],
     ["Hígado: cara inferior S4b/S5 y borde libre", "Conducto hepático derecho (no-go)"],
-    ["Hígado: proceso caudado y S6 (surco de Rouvière)", "Surco de Rouvière (referencia R4U)"]
+    ["Hígado: proceso caudado y S6 (surco de Rouvière)", "Surco de Rouvière (referencia R4U)"],
+    ["Hígado: falda de la cara inferior (fondo continuo)", "Conducto hepático derecho (no-go)"],
+    ["Hígado: falda de la cara inferior (fondo continuo)", "A. hepática derecha (no-go; cruza por detrás del hepático común)"],
+    ["Hígado: falda de la cara inferior (fondo continuo)", "Vena porta (no-go, profunda)"],
+    ["Hígado: falda de la cara inferior (fondo continuo)", "A. cística (ligar tras CVS)"],
+    ["Hígado: falda de la cara inferior (fondo continuo)", "Placa cística / lecho hepático (no-go: sangra si se profundiza)"],
+    ["Hígado: cara inferior S4b/S5 y borde libre", "Vesícula: cuerpo y fondo (pieza, tracción a craneal)"],
+    ["Lecho vesicular (placa cística, pieza visual)", "Placa cística / lecho hepático (no-go: sangra si se profundiza)"]
    ],
    "contexto": [
     {"nombre": "Hígado: cara inferior S4b/S5 y borde libre", "clase": "solido", "material": "higado", "semirrigido": true,
@@ -73,12 +109,18 @@
      "primitivas": [{"tipo": "elipsoide", "c": [0.12, 0.048, -0.004], "r": [0.03, 0.025, 0.01], "corte": {"n": [0, 0, -1], "d": 0.002}}]},
     {"nombre": "Hígado: lóbulo izquierdo (S2/S3)", "clase": "solido", "material": "higado", "semirrigido": true,
      "primitivas": [{"tipo": "elipsoide", "c": [-0.058, -0.035, 0.0], "r": [0.045, 0.045, 0.022], "corte": {"n": [0, 0, -1], "d": 0.002}}]},
+    {"nombre": "Hígado: falda de la cara inferior (fondo continuo)", "clase": "solido", "material": "higado", "semirrigido": true,
+     "_nota": "1.3.60 (Anat P0 11a): une los lobulos detras del triangulo (sin suelo rosa entre ellos). c z = -0,002 y r z = 0,0035 (Anat: 0,000 y 0,008): techo a 1,5 mm y ecuador sobre el corte (malla = SDF), para que la diseccion de la zona CVS posterior (z >= 7 mm) no puntue como contacto con el higado y la optica siga viendo el origen de la A. cistica (z 2,5 mm).",
+     "primitivas": [{"tipo": "elipsoide", "c": [0.06, 0.010, -0.002], "r": [0.12, 0.050, 0.0035], "corte": {"n": [0, 0, -1], "d": 0.002}}]},
+    {"nombre": "Lecho vesicular (placa cística, pieza visual)", "clase": "pieza", "material": "higado", "color": [0.664, 0.408, 0.36],
+     "_nota": "1.3.60 (Anat P0 6): lecho de 26 mm de ancho bajo la vesicula, higado palido-blanquecino. Solo dibujo (la placa critica que puntua es la estructura del campo).",
+     "primitivas": [{"tipo": "lamina", "o": [0.0456, 0.028, 0.0045], "u": [0.0248, 0.008, 0.0], "v": [0.009, -0.028, 0.001], "e": 0.001}]},
     {"nombre": "Ligamento redondo (borde libre del falciforme)", "clase": "ligamento", "material": "ligamento",
      "primitivas": [{"tipo": "capsulas", "pts": [[-0.01, -0.004, 0.02], [-0.008, 0.008, 0.036], [-0.006, 0.018, 0.052]], "r": [0.0045, 0.005, 0.0055]}]},
     {"nombre": "Ligamento falciforme", "clase": "ligamento", "material": "peritoneo",
      "primitivas": [{"tipo": "lamina", "o": [-0.01, -0.004, 0.02], "u": [0.004, 0.022, 0.032], "v": [0.0, -0.055, 0.02], "e": 0.0012}]},
     {"nombre": "Fondo vesicular sobre el hígado (pieza)", "clase": "pieza", "material": "vesicula",
-     "primitivas": [{"tipo": "capsulas", "pts": [[0.0995, 0.0085, 0.0175], [0.112, 0.0, 0.0215], [0.124, -0.009, 0.025]], "r": [0.008, 0.0095, 0.0105]}]},
+     "primitivas": [{"tipo": "capsulas", "pts": [[0.068, 0.004, 0.032], [0.070, -0.012, 0.042], [0.071, -0.030, 0.049], [0.071, -0.042, 0.049]], "r": [0.016, 0.017, 0.015, 0.009]}]},
     {"nombre": "Duodeno D1-D2 (contexto)", "clase": "hueca", "material": "serosa",
      "primitivas": [{"tipo": "capsulas", "pts": [[0.032, 0.066, 0.0163], [0.016, 0.073, 0.018], [0.002, 0.08, 0.0185]], "r": [0.006, 0.0075, 0.0085]},
                     {"tipo": "capsulas", "pts": [[0.059, 0.07, 0.017], [0.062, 0.084, 0.0155], [0.064, 0.096, 0.0145], [0.065, 0.106, 0.0135]], "r": [0.006, 0.008, 0.009, 0.0095]}]},

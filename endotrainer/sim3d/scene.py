@@ -20,10 +20,93 @@ def poly_dist(p, pts):
     return np.min([seg_dist(p, pts[i], pts[i + 1])[0] for i in range(len(pts) - 1)], axis=0)
 
 
+def radios(st):
+    """1.3.60: radio por punto de una estructura ("radii" opcional, como las capsulas del contexto) o el radio constante."""
+    n = len(st["pts"])
+    return np.asarray(st["radii"], float) if st.get("radii") is not None else np.full(n, float(st["radius"]))
+
+
+def sdist_estructura(p, st):
+    """1.3.60: distancia con signo de p (N,3) a la pared de una estructura de radio variable (cono por segmento:
+    radio interpolado en el punto mas cercano del eje) -> (dist, punto del eje mas cercano, radio ahi)."""
+    P = np.asarray(st["pts"], float); R = radios(st)
+    best = None
+    for i in range(len(P) - 1):
+        d, t = seg_dist(p, P[i], P[i + 1]); r = R[i] + t * (R[i + 1] - R[i]); q = P[i] + t[:, None] * (P[i + 1] - P[i])
+        if best is None:
+            best = [d - r, q, r]
+        else:
+            m = (d - r) < best[0]
+            best = [np.where(m, d - r, best[0]), np.where(m[:, None], q, best[1]), np.where(m, r, best[2])]
+    return best
+
+
+def _dist_poligono(x, y, poly):
+    """Distancia con signo (positiva dentro) de (x, y) al poligono cerrado."""
+    P = np.asarray(poly, float); x = np.asarray(x, float); y = np.asarray(y, float)
+    d = np.full(np.shape(x), np.inf); dentro = np.zeros(np.shape(x), bool)
+    for i in range(len(P)):
+        a, b = P[i], P[(i + 1) % len(P)]; ab = b - a
+        t = np.clip(((x - a[0]) * ab[0] + (y - a[1]) * ab[1]) / max(float(ab @ ab), 1e-18), 0, 1)
+        d = np.minimum(d, np.hypot(x - a[0] - t * ab[0], y - a[1] - t * ab[1]))
+        cruza = ((a[1] > y) != (b[1] > y)) & (x < (b[0] - a[0]) * (y - a[1]) / np.where(b[1] - a[1] == 0, 1e-18, b[1] - a[1]) + a[0])
+        dentro ^= cruza
+    return np.where(dentro, d, -d)
+
+
+def _suave(u):
+    u = np.clip(u, 0.0, 1.0)
+    return u * u * (3 - 2 * u)
+
+
+def grosor_huella(x, y, cfg):
+    """1.3.60 (Anat P0-2, solo con el contexto encendido): grosor de la grasa con huella poligonal y rampa sin caras
+    verticales. Centro t_centro_m; borde t_borde_m; rampa de ancho rampa_m desde el borde del poligono. Ademas:
+    - cubrir: grasa >= techo + margen sobre las estructuras nombradas (coledoco/hepatico comun cubiertos);
+    - bajo_vesicula: tejido areolar entre la vesicula y la placa (la zona CVS 2 necesita tets ahi).
+    Fuera de todo, un suelo minimo (los tets que quedan casi planos los descarta el filtro de volumen)."""
+    hu = cfg["fat_huella"]; W, H = cfg["field_m"]
+    x = np.asarray(x, float); y = np.asarray(y, float)
+    tc, tb, w = float(hu.get("t_centro_m", 0.0185)), float(hu.get("t_borde_m", 0.0015)), float(hu.get("rampa_m", 0.008))
+    d = _dist_poligono(x, y, hu["poligono"])
+    t = np.where(d >= 0, tb + (tc - tb) * _suave(d / w), 0.0)
+    t = t * (1.0 + 0.02 * np.sin(7 * x / W + 3 * y / H))
+    sts = {s["name"]: s for s in cfg.get("structures", [])}
+    for cb in hu.get("cubrir", []):
+        for nm, st in sts.items():
+            if not nm.startswith(cb["prefijo"]):
+                continue
+            P = np.asarray(st["pts"], float); R = radios(st); m = float(cb.get("margen_m", 0.0025))
+            pq = np.stack([x.ravel(), y.ravel(), np.zeros(x.size)], 1)
+            for i in range(len(P) - 1):
+                a, b = P[i].copy(), P[i + 1].copy(); a[2] = b[2] = 0.0
+                dd, tt = seg_dist(pq, a, b)
+                top = (P[i, 2] + tt * (P[i + 1, 2] - P[i, 2])) + (R[i] + tt * (R[i + 1] - R[i])) + m
+                r0 = float(R[i]) + float(cb.get("ancho_m", 0.004))
+                k = 1.0 - _suave((dd - r0) / float(cb.get("caida_m", 0.004)))
+                t = np.maximum(t, (top * k).reshape(x.shape))
+    bv = hu.get("bajo_vesicula")
+    if bv:
+        frac = float(bv.get("frac_radio", 0.7)); pq = np.stack([x.ravel(), y.ravel(), np.zeros(x.size)], 1)
+        for nm, st in sts.items():
+            if st.get("kind") != "vesicula":
+                continue
+            P = np.asarray(st["pts"], float); R = radios(st)
+            for i in range(len(P) - 1):
+                a, b = P[i].copy(), P[i + 1].copy(); a[2] = b[2] = 0.0
+                dd, tt = seg_dist(pq, a, b)
+                r = R[i] + tt * (R[i + 1] - R[i]); zc = P[i, 2] + tt * (P[i + 1, 2] - P[i, 2])
+                fondo = zc - np.sqrt(np.maximum(r * r - dd * dd, 0.0))
+                t = np.maximum(t, np.where(dd < frac * r, np.maximum(fondo, 0.0), 0.0).reshape(x.shape))
+    return np.maximum(t, float(hu.get("t_suelo_m", 0.0004)))
+
+
 def fat_top(x, y, cfg):
     """Superficie superior de la grasa: algo abombada sobre la fosa, mas fina en los bordes.
     1.3.45: espejo_datos "x"/"y" (revision de orientacion de Anat) refleja tambien esta superficie procedural, asi la
     escena entera es la imagen especular exacta de la de 1.3.44 (ganglios y estructuras a la misma profundidad bajo la grasa)."""
+    if cfg.get("fat_huella"):              # 1.3.60: solo con el contexto encendido (contexto.aplicar)
+        return grosor_huella(x, y, cfg)
     W, H = cfg["field_m"]; th = cfg["fat_thickness_m"]
     u, v = x / W, y / H
     e = cfg.get("espejo_datos")
@@ -66,6 +149,12 @@ class Scene:
         self.structures = []
         near = np.zeros(len(T), np.int32)
         for s in cfg["structures"]:
+            if s.get("radii") is not None:     # 1.3.60: radio variable (vesicula en pera del contexto)
+                ds, _, rr = sdist_estructura(cent, s)
+                keep &= ds > 0.05 * rr
+                near += ds < 0.5 * self.spacing
+                self.structures.append({**s, "pts": np.asarray(s["pts"], float), "radii": np.asarray(s["radii"], float)})
+                continue
             d = poly_dist(cent, s["pts"])
             keep &= d > s["radius"] * 1.05
             near += d < s["radius"] + 0.5 * self.spacing
@@ -165,6 +254,13 @@ class Scene:
         proj = np.zeros(len(self.X), bool)
         for st in self.structures:
             P = st["pts"]
+            if st.get("radii") is not None:    # 1.3.60: radio variable
+                for _ in range(2):
+                    ds, q, rr = sdist_estructura(self.X, st); inside = ds < 0
+                    dirv = self.X[inside] - q[inside]; L = np.linalg.norm(dirv, axis=1, keepdims=True)
+                    dirv = np.where(L > 1e-9, dirv / np.maximum(L, 1e-12), np.array([0, 0, 1.0]))
+                    self.X[inside] = q[inside] + dirv * rr[inside][:, None]; proj |= inside
+                continue
             for _ in range(2):
                 best = None
                 for i in range(len(P) - 1):
@@ -213,7 +309,10 @@ def soporte_tau(sc, cfg):
     tau[edge] = float(t["bordes"])
     near = np.zeros(len(X), bool)
     for st in sc.structures:
-        near |= poly_dist(X, st["pts"]) <= st["radius"] + m
+        if st.get("radii") is not None:
+            near |= sdist_estructura(X, st)[0] <= m
+        else:
+            near |= poly_dist(X, st["pts"]) <= st["radius"] + m
     lay = np.zeros(len(X), bool); lay[np.unique(sc.T[sc.mat >= 2].ravel())] = True
     tau[near | lay] = float(t["fascia_hilio"])
     tau[sc.pinned] = np.inf

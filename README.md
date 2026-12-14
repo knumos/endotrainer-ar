@@ -4,7 +4,7 @@ Prototipo de realidad aumentada para entrenar cirugía laparoscópica y de míni
 
 An augmented-reality prototype for practicing laparoscopic and minimally invasive surgery in a box trainer, using real instruments and a USB camera.
 
-**Versión actual / Current version: 1.3.59.** Repositorio: [knumos/endotrainer-ar](https://github.com/knumos/endotrainer-ar).
+**Versión actual / Current version: 1.3.60.** Repositorio: [knumos/endotrainer-ar](https://github.com/knumos/endotrainer-ar).
 
 ---
 
@@ -131,6 +131,10 @@ La anatomía y las métricas son aproximadas. No se recogen datos de pacientes: 
 
 La carpeta [`web/`](web/) es un **simulador web anterior, congelado**. Ya no se actualiza a la par del motor 3D de escritorio.
 
+### Novedades de la 1.3.60
+- **Colecistectomía más parecida al LAP Mentor** (spec de Anat, solo con `--contexto on`; con el contexto apagado todo queda igual que en la 1.3.59): vesícula en **pera** (cuello fino, bolsa de Hartmann y fondo de ~34 mm sobre el hígado), **grasa del triángulo con huella poligonal y bordes en rampa** (sin el bloque rectangular), **hígado continuo** detrás del triángulo, placa cística bajo la vesícula, colédoco cubierto de grasa y **colores nuevos** (hígado, vesícula gris perla rosada, grasa más naranja junto al cuello, arteria). El color de la vesícula se cambia con `contexto_vesicula_color` en `config.yaml` (queda pendiente tu visto bueno). Las referencias didácticas solo se ven con `contexto_ayuda: on`.
+- **Física del tejido (Bloque D, fase F1 de Phys), todo apagado por defecto:** amortiguamiento XPBD (`sim3d_gpu.amort`), soporte local que devuelve la grasa a su sitio (`sim3d_gpu.soporte`), rigidez por zona (`sim3d_gpu.zonas_rigidez`) y agarre que **resbala** si estiras demasiado (`grasp.slip`). Apagado = 1.3.59 idéntico.
+
 ### Novedades de la 1.3.59
 **Fase 1 de las ideas de los videos de referencia (LapSim / LAP Mentor):**
 - **Freeze de la pinza asistente** (`f` = mano asistente, `F` = la otra, o el botón de la barra): congela el agarre y la tracción de esa mano. Se suelta con otra pulsación **o volviendo a agarrar con esa pinza real** (abrir y cerrar cerca del punto sujeto, `instrumentos.freeze_reagarre_mm`, 25 mm). El HUD dice qué mano está congelada y en el tejido solo aparece una **marca pequeña** (anillo con «F»); nunca una pinza virtual.
@@ -231,7 +235,7 @@ La carpeta [`web/`](web/) es un **simulador web anterior, congelado**. Ya no se 
 
 ### Versionado
 
-La versión actual del código es **1.3.59** (`endotrainer.__version__`). El historial local tiene cientos de commits acumulados (el detalle de cada entrega está en el historial de git). La idea de este repositorio es mantener esa evolución ordenada, con etiquetas de versión al publicar.
+La versión actual del código es **1.3.60** (`endotrainer.__version__`). El historial local tiene cientos de commits acumulados (el detalle de cada entrega está en el historial de git). La idea de este repositorio es mantener esa evolución ordenada, con etiquetas de versión al publicar.
 
 ### Autor
 
@@ -366,6 +370,9 @@ Anatomy and scores are approximate. The project does not collect patient data: p
 
 The [`web/`](web/) folder is a **frozen earlier web simulator**. It is no longer kept in step with the desktop 3D engine.
 
+### What's new in 1.3.60
+**Cholecystectomy closer to LAP Mentor** (Anat's spec, only with `--contexto on`; with the context off everything matches 1.3.59): **pear-shaped gallbladder** (thin neck, Hartmann pouch, ~34 mm fundus over the liver), triangle **fat with a polygonal footprint and ramped edges**, a **continuous liver** behind the triangle, cystic plate under the gallbladder, fat-covered common bile duct and **new colours** (`contexto_vesicula_color` changes the gallbladder colour; didactic references only with `contexto_ayuda: on`). **Tissue physics (Block D, phase F1), all off by default:** XPBD damping (`sim3d_gpu.amort`), local support (`sim3d_gpu.soporte`), per-zone stiffness (`sim3d_gpu.zonas_rigidez`) and grasp **slip** on over-stretch (`grasp.slip`).
+
 ### What's new in 1.3.59
 **Phase 1 of the reference-video ideas (LapSim / LAP Mentor):** assistant **Freeze** (`f` / `F`) now also releases by **re-grasping with the real forceps** near the held point (`instrumentos.freeze_reagarre_mm`), shows which hand is frozen in the HUD and a small marker on the tissue (never a virtual instrument); **Hide UI** (`H`) also hides drill success messages (errors and safety alerts stay). New drills **7 · Bowel running** (`drill_recorrer_intestino`, LapSim *Handling Intestines*: hand over hand from the yellow START band to the green TARGET, configurable length, real distance in the report) and **8 · Catheter insertion** (`drill_cateter`: real scissor snip, insert the catheter, fix it with a loop). Optional detection flags, **off** by default: `tracking.jaw_eje_suave`, `tracking.jaw_ref_persist_s`.
 
@@ -454,7 +461,7 @@ The [`web/`](web/) folder is a **frozen earlier web simulator**. It is no longer
 
 ### Versioning
 
-The current code version is **1.3.59** (`endotrainer.__version__`). Local history contains hundreds of commits; the detail of each release lives in git history. This repository is meant to keep that evolution organized, with version tags when it is published.
+The current code version is **1.3.60** (`endotrainer.__version__`). Local history contains hundreds of commits; the detail of each release lives in git history. This repository is meant to keep that evolution organized, with version tags when it is published.
 
 ### Author
 
