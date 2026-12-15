@@ -25,13 +25,19 @@ Config (config.yaml):
     profundidad: false     # 1.3.56: false = pinza real siempre delante (sin 'punta dentro del tejido')
     banda_mm: 2.0          # transicion suave de profundidad tejido/pinza (contacto)
     max_dentro_mm: 25      # con tracking.depth: profundidad maxima de la punta bajo la superficie
+    excluir_aruco: false   # 1.3.69: proyecta los 4 cuadros ArUco con la pose actual, los ensancha aruco_dilat_mm y pone a 0 el peso del oclusor dentro
+                           #   (los cuadros negros de la hoja pasaban el filtro 'pixel oscuro' y se veian a traves del modelo); ademas acorta la capsula
+                           #   del vastago a la parte que esta sobre el tejido/contexto (+ vastago_margen_mm). La colecistectomia con contexto la enciende.
+    aruco_dilat_mm: 1.5
+    vastago_margen_mm: 10
 """
 import numpy as np
 
 OCC_DEFAULTS = {"enabled": True, "radio_mm": 2.5, "dilatacion": 2.5, "mordaza_abierta_mm": 6.0,
                 "mordaza_cerrada_mm": 3.5, "punta_extra_mm": 5.0, "sin_eje_mm": 25.0, "borde": 0.35, "banda_mm": 2.0,
                 "max_dentro_mm": 25.0, "solo_pixeles_pinza": True, "profundidad": False,
-                "umbral_oscuro": 0.70, "umbral_saturacion": 0.22}
+                "umbral_oscuro": 0.70, "umbral_saturacion": 0.22,
+                "excluir_aruco": False, "aruco_dilat_mm": 1.5, "vastago_margen_mm": 10.0}
 
 # 1.3.56 (Oswaldo, 13 dic 2026: "sigo viendo las pinzas virtuales y deforman el modelo"): la sesion 12:55-12:57 dibujo
 # CERO pinzas virtuales (pinza_virtual_frames_dibujadas = {}); lo que se veia era ESTE oclusor: una capsula geometrica
@@ -90,7 +96,41 @@ def occ_cfg(v):
     return out
 
 
-def occluder_specs(tools, cfg):
+def recortar_vastago(a, b, region):
+    """Tramo del segmento a-b (m) que cae dentro de region = (xmin, xmax, ymin, ymax) (plano XY del mundo); None si no entra."""
+    a = np.asarray(a, float); b = np.asarray(b, float); d = b - a
+    t0, t1 = 0.0, 1.0
+    for k, (lo, hi) in enumerate(((region[0], region[1]), (region[2], region[3]))):
+        if abs(d[k]) < 1e-12:
+            if a[k] < lo or a[k] > hi:
+                return None
+            continue
+        u0, u1 = (lo - a[k]) / d[k], (hi - a[k]) / d[k]
+        if u0 > u1:
+            u0, u1 = u1, u0
+        t0, t1 = max(t0, u0), min(t1, u1)
+        if t0 > t1:
+            return None
+    return a + d * t0, a + d * t1
+
+
+def aruco_quads_suv(scene_cfg, PV, dilat_mm=1.5):
+    """(n,4,2) esquinas de los cuadros ArUco proyectadas con la pose actual (PV = P @ V, 4x4) en coordenadas 'suv' del postproceso
+    (0..1, y hacia arriba), ensanchadas dilat_mm en el plano de la hoja. Cuadros detras de la camara se omiten."""
+    from .ar import sheet_object_points
+    m = float(scene_cfg["aruco"]["marker_mm"]) / 1000.0
+    k = (m / 2 + float(dilat_mm) / 1000.0) / (m / 2)
+    out = []
+    for _, P in sorted(sheet_object_points(scene_cfg).items()):
+        c = P.mean(0); Q = c + (P - c) * k
+        h = np.concatenate([Q, np.ones((4, 1))], axis=1) @ np.asarray(PV, float).T
+        if np.any(h[:, 3] <= 1e-6):
+            continue
+        out.append(h[:, :2] / h[:, 3:4] * 0.5 + 0.5)
+    return np.asarray(out, float).reshape(-1, 4, 2)
+
+
+def occluder_specs(tools, cfg, region=None):
     """[(pts, radio, seg, anillos)] para tubes_fast: solo herramientas con 'occ' True. Unidades m (mundo del tejido).
     Cada pinza: capsula de mordazas (punta_extra por delante del punto medio de las cintas hasta 12 mm atras) y vastago
     hasta 'len' (eje desde la imagen) o solo sin_eje_mm (eje de trocar fijo: no sabemos por donde entra la real)."""
@@ -105,10 +145,13 @@ def occluder_specs(tools, cfg):
         ax = ax / n
         r = cfg["radio_mm"] * cfg["dilatacion"] / 1000.0
         L = float(np.clip(tl.get("len", 0.12), 0.012, 0.40)) if tl.get("occ_eje", True) else cfg["sin_eje_mm"] / 1000.0
+        seg = [p + ax * 0.008, p + ax * max(L, 0.012)]
+        if cfg.get("excluir_aruco") and region is not None:        # 1.3.69: el vastago solo donde hay modelo debajo
+            seg = recortar_vastago(seg[0], seg[1], region) or [p + ax * 0.008, p + ax * 0.012]
         rj = (cfg["mordaza_abierta_mm"] if tl.get("jaw") == "ABIERTA" else cfg["mordaza_cerrada_mm"]) / 1000.0
         ext = cfg["punta_extra_mm"] / 1000.0
         specs.append(([p - ax * ext, p + ax * 0.012], max(rj, r), 12, 2))
-        specs.append(([p + ax * 0.008, p + ax * max(L, 0.012)], r, 12, 2))
+        specs.append((list(seg), r, 12, 2))
     return specs
 
 
@@ -121,7 +164,7 @@ void main(){ float c = abs(dot(normalize(wn), normalize(eye - wp)));
   o = vec4(borde > 0.0 ? smoothstep(0.0, borde, c) : 1.0, 0.0, 0.0, 1.0); }"""
 
 
-def post_with_occlusion(fs_post):
+def post_with_occlusion(fs_post, aruco=False):
     """FS_POST + mezcla con la camara donde el oclusor (pinza real) esta delante de la escena virtual. Se mezcla
     ANTES del tonemapping: la pinza real recibe el mismo tonemapping que el fondo de camara (mismo aspecto).
     La profundidad de la escena se lee con sampler2DShadow (dep_sh): dep_tex tiene compare_func '<=' (moderngl por
@@ -146,4 +189,16 @@ def post_with_occlusion(fs_post):
             "      float g_ = occ_gate > 0.5 ? occ_peso(cc) : 1.0;\n"
             "      s = mix(s, cc * dim, oa * w_ * g_); } }\n")
     assert "  s /= wsum;\n" in src
+    if aruco:                                  # 1.3.69: peso 0 dentro de los cuadros ArUco proyectados (uniform aq: n cuadros x 4 esquinas, en suv)
+        fn = ("uniform vec2 aq[16]; uniform int aq_n;\n"
+              "float cr2(vec2 a, vec2 b){ return a.x * b.y - a.y * b.x; }\n"
+              "bool en_aruco(vec2 t){ for (int k = 0; k < aq_n; k++){ vec2 a = aq[4*k], b = aq[4*k+1], c = aq[4*k+2], d = aq[4*k+3];\n"
+              "    float s0 = cr2(b - a, t - a), s1 = cr2(c - b, t - b), s2 = cr2(d - c, t - c), s3 = cr2(a - d, t - d);\n"
+              "    if ((s0 >= 0.0 && s1 >= 0.0 && s2 >= 0.0 && s3 >= 0.0) || (s0 <= 0.0 && s1 <= 0.0 && s2 <= 0.0 && s3 <= 0.0)) return true; }\n"
+              "  return false; }\n")
+        assert "float ndc(float z)" in src
+        src = src.replace("float ndc(float z)", fn + "float ndc(float z)", 1)
+        old_ = "      s = mix(s, cc * dim, oa * w_ * g_); } }\n"
+        assert old_ in mix_
+        mix_ = mix_.replace(old_, "      if (aq_n > 0 && en_aruco(suv)) g_ = 0.0;\n" + old_)
     return src.replace("  s /= wsum;\n", mix_, 1)

@@ -26,6 +26,10 @@ VESICULA_DEFECTO = {
     "cuello_u": 0.08, "cuello_alpha": 100.0, "iter_dist": 1, "agarre_radio_mm": 8.0, "agarre_max": 10, "agarre_max_paso_mm": 12.0,
     "perf_stretch": 1.8, "perf_stretch_s": 0.1, "perf_energia_s": 0.5, "perf_energia_mm": 2.5, "dormir": True,
     "pretension": 1.0, "color": None, "fusion_gpu": True, "fondo_fijo": False, "fondo_u": 0.93,
+    # 1.3.69 (APAGADAS = 1.3.68 bit a bit; la colecistectomia con contexto las enciende): union_hold_s > 0: una union al lecho solo se rompe
+    # tras ese tiempo por encima de union_stretch (antes: al instante, 176 de 181 en 1,5 s). perf_episodio: la perforacion se cuenta UNA vez por
+    # episodio (hueco de perf_episodio_gap_s sin perforar) en vez de una por arista nueva (error de puntaje: 149 perforaciones = -745).
+    "union_hold_s": 0.0, "perf_episodio": False, "perf_episodio_gap_s": 3.0,
 }
 BD_GPU = 512         # hilos del UNICO bloque del kernel fusionado de GPU (1.3.68)
 NC_MAX = 14          # colores maximos de aristas / bisagras (el icosaedro subdividido usa 7-9)
@@ -660,7 +664,10 @@ class Vesicula:
             self.T._event("vesicula_union_rota", now, causa=causa, rotas=int(self.uniones_rotas), quedan=int((self.aon > 0).sum()))
 
     def _perforar(self, punto, now, causa, arista):
-        nueva = (now - self._perf_t > 1.0) or (self._perf_p is None) or float(np.linalg.norm(punto - self._perf_p)) > 0.015
+        if _on(self.p.get("perf_episodio", False)):      # 1.3.69: un episodio = actividad de perforacion sin huecos > perf_episodio_gap_s
+            nueva = (self._perf_p is None) or (now - self._perf_t > float(self.p.get("perf_episodio_gap_s", 3.0)))
+        else:
+            nueva = (now - self._perf_t > 1.0) or (self._perf_p is None) or float(np.linalg.norm(punto - self._perf_p)) > 0.015
         self._perf_t = now; self._perf_p = np.asarray(punto, float).copy()
         if nueva:
             self.perforaciones += 1
@@ -704,6 +711,16 @@ class Vesicula:
         if act.any():
             ln = np.linalg.norm(self.x - self.apos, axis=1) / self.alen
             rotas = np.nonzero(act & (ln > float(self.p["union_stretch"])))[0]
+            hold = float(self.p.get("union_hold_s", 0.0))
+            if hold > 0.0:                          # 1.3.69: la union aguanta union_hold_s por encima del umbral antes de romperse
+                ou = self.__dict__.get("_un_over")
+                if ou is None or len(ou) != len(ln):
+                    ou = self._un_over = np.zeros(len(ln))
+                tu = self.__dict__.get("_un_t"); self._un_t = now
+                dtu = 0.0 if tu is None else min(max(now - tu, 0.0), 0.25)
+                sobre = act & (ln > float(self.p["union_stretch"]))
+                ou[sobre] += dtu; ou[~sobre] = 0.0
+                rotas = np.nonzero(sobre & (ou >= hold))[0]
             if len(rotas):
                 self._romper_uniones(rotas, now, "stretch")
 

@@ -7,6 +7,7 @@ from .scene import Scene, poly_dist
 from .xpbd import XPBDSolver
 from .fisica_perf import paso_solver, sync_fisica
 from .timers import timers_cfg, event_dt, LEGACY_LIGATION_CAP_S, LEGACY_LIGATION_GAP_S
+from . import interaccion as IT                     # 1.3.69: banderas de interaccion (apagadas = 1.3.68 bit a bit)
 
 OPEN, CLOSED = "ABIERTA", "CERRADA"
 
@@ -119,6 +120,7 @@ class Tissue3D:
         self.active = np.ones(self.scene.n_tets, bool)
         self.topo = 0; self._surf = None; self._surf_verts = None; self._pos = None
         self.jaw = {}; self.grab = {}           # mano -> dict(idx, t0, center)
+        self._intent = {}; self.roma = None; self.blando_sueltas = 0; self.intenciones_canceladas = 0     # 1.3.69 (solo con banderas)
         self.bleeds = []; self.smoke = np.zeros((0, 7), np.float32)   # x,y,z,vx,vy,vz,edad
         self.events = []; self.banner, self.banner_until = None, -1.0
         self.grasps, self.tears, self.tears_critical, self.thermal, self.contacts = 0, 0, 0, 0, 0
@@ -595,7 +597,14 @@ class Tissue3D:
             if p is not None:
                 p = np.asarray(p, float)
                 if prev == OPEN and jaw == CLOSED and not (self.vesicula is not None and self.vesicula.try_grasp(hand, p, now)):
-                    self._try_grasp(hand, h, p, x, now)        # 1.3.67 F5: la vesicula (fondo / Hartmann) agarra primero
+                    if IT.flag(gc, "intencion"):               # 1.3.69: agarra solo si la mordaza sigue cerrada intencion_s
+                        self._intent[hand] = {"t0": now, "p": p.copy()}
+                    elif IT.es_blando(gc, tl):
+                        self._try_grasp(hand, h, p, x, now, blando=True)
+                    else:
+                        self._try_grasp(hand, h, p, x, now)        # 1.3.67 F5: la vesicula (fondo / Hartmann) agarra primero
+                if self._intent and hand in self._intent:
+                    IT.intencion_paso(self, hand, h, p, jaw, now, x, IT.es_blando(gc, tl))
                 if jaw == OPEN and self.vesicula is not None and self.vesicula.tiene_agarre(hand):
                     self.vesicula.soltar(hand)
                 if jaw == OPEN and hand in self.grab:
@@ -609,12 +618,14 @@ class Tissue3D:
                     else:
                         a = min(1.0, (now - g["t0"]) / gc["lift_time"])
                     tips[h] = p + np.array([0, 0, gc["lift_m"] * a]) - g["anchor"] + g["center"]
+                    if IT.flag(gc, "correa"):         # 1.3.69: el objetivo del agarre avanza como mucho correa_mm por paso
+                        tips[h] = IT.correa(g, tips[h], gc, g.get("m", 1.0), cfg["tear"]["warn_stretch"])
                 else:
                     tips[h] = p; tr[h] = 0.0012   # la punta empuja el tejido (radio de mordaza)
                 if self.vasos_proc is None or self.vasos_proc.legacy:      # 1.3.61: vaso_proc.legacy
                     self._ligate(hand, p, bool(tl.get("cautery")), now, tdt)
                 th0 = self.thermal
-                self._clear_and_energy(hand, p, jaw, bool(tl.get("cautery")), now, dt)
+                self._clear_and_energy(hand, p, jaw, bool(tl.get("cautery")), now, dt, tl)
                 self._alerts(hand, p, now)
                 if self.ctx_contacto is not None:
                     self._contexto(hand, p, bool(tl.get("cautery")), now, self.thermal > th0)
@@ -623,9 +634,11 @@ class Tissue3D:
                     self.ctx_contacto.salir(hand)
                 if hand in self.grab:
                     self._release(hand)
+                self._intent.pop(hand, None)
             self.jaw[hand] = jaw if p is not None else None
         for hand in list(self.jaw):
             if hand not in tools:
+                self._intent.pop(hand, None)
                 if self.ctx_contacto is not None:
                     self.ctx_contacto.salir(hand)
                 if hand in self.grab:
@@ -674,8 +687,10 @@ class Tissue3D:
                 out.append((free.pop(0), (hand, tl)))
         return sorted(out, key=lambda o: o[0])
 
-    def _try_grasp(self, hand, h, p, x, now):
+    def _try_grasp(self, hand, h, p, x, now, blando=False):
         gc = self.cfg["grasp"]
+        if blando:                       # 1.3.69: agarre suave del Maryland (menos particulas)
+            gc = IT.gc_blando(gc)
         vs = self._surface_verts(); d = np.linalg.norm(x[vs] - p, axis=1)
         sel = vs[np.argsort(d)[:gc["max_particles"]]]; sel = sel[np.linalg.norm(x[sel] - p, axis=1) < max(gc["radius"], 0.75 * self.scene.spacing)]
         w = self.solver.w.to_numpy(); sel = sel[w[sel] > 0]
@@ -689,6 +704,8 @@ class Tissue3D:
         grab[sel] = h + 1; goff[sel] = x[sel] - center
         self.solver.grab.from_numpy(grab); self.solver.goff.from_numpy(goff.astype(np.float32))
         self.grab[hand] = {"pre": dict(zip(sel.tolist(), x[sel].copy())), "idx": sel, "t0": now, "center": center, "anchor": p.copy(), "h": h}
+        if blando:
+            self.grab[hand]["blando"] = True
         if getattr(self, "fx", None) is not None:
             self.fx.grasp_ok(center, now, hand)   # 1.3.51: anillo cian-azul de pinzado correcto
         name, dist = self.nearest_critical(center)
@@ -726,6 +743,10 @@ class Tissue3D:
             g["m"] = m                          # 1.3.62: ultimo estiramiento junto al agarre (lift_pausa_aviso)
             self.max_stretch = max(self.max_stretch, m)
             fx = getattr(self, "fx", None)
+            if fx is not None and IT.flag(self.cfg["grasp"], "marcador"):    # 1.3.69: anillo persistente sobre el tejido (color = estiramiento previsto)
+                IT.marcador(fx, g, c, m, now, hand, self.cfg["grasp"], tc)
+            if g.get("blando") and IT.blando_suelta(self, hand, g, m, now):  # 1.3.69: el Maryland suelta en vez de desgarrar
+                continue
             if fx is not None and m > tc["warn_stretch"]:
                 fx.force(c, now, hand)          # 1.3.51: halo rojo de traccion excesiva
             if m > tc["warn_stretch"] and m <= tc["stretch"] and self.banner is None:
@@ -861,8 +882,11 @@ class Tissue3D:
     def keep_fat_pcts(self):
         return {lab: round(100.0 * float((~self.active & m).sum()) / max(1, int(m.sum())), 1) for lab, m in self.keep_zones}
 
-    def _clear_and_energy(self, hand, p, jaw, cautery, now, dt):
+    def _clear_and_energy(self, hand, p, jaw, cautery, now, dt, tl=None):
         cc = self.cfg["clear"]
+        if not cautery and IT.flag(cc, "diseccion_roma", IT.DEF_CLEAR):     # 1.3.69: solo con el gesto cerrada -> abre (el cauterio no cambia)
+            IT.roma_paso(self, hand, p, jaw, tl, now)
+            return
         if hand in self.grab or not (cautery or jaw == OPEN):
             return
         if now - self._last_clear.get(hand, -1e9) < cc["interval_s"]:
@@ -1056,6 +1080,16 @@ class Tissue3D:
                           "zonas": {lab: round(v, 1) for lab, v in self.cvs_zone_pcts().items()}, "bloqueos": self.cvs_blocked}
         return out
 
+    def interaccion_on(self):
+        gc = self.cfg.get("grasp") or {}; cc = self.cfg.get("clear") or {}
+        return any(IT.flag(gc, k) for k in ("correa", "marcador", "intencion", "blando_maryland")) or IT.flag(cc, "diseccion_roma", IT.DEF_CLEAR)
+
+    def interaccion_report(self):
+        R = self.roma
+        return {"agarres_correa_limitados": int(sum(g.get("lim", 0) > 0 for g in self.grab.values())),
+                "blando_sueltas": int(self.blando_sueltas), "intenciones_canceladas": int(self.intenciones_canceladas),
+                "diseccion_roma_aperturas": 0 if R is None else int(R.aperturas), "diseccion_roma_tuneles": 0 if R is None else int(R.tuneles)}
+
     def report(self):
         ms = np.array(self.sim_ms[-600:]) if self.sim_ms else np.zeros(1)
         return {"preset": self.scene.preset, "tets": int(self.scene.n_tets), "vertices": int(len(self.scene.X)),
@@ -1087,4 +1121,5 @@ class Tissue3D:
                 **({"vesicula": {"perforaciones": int(self.vesicula.perforaciones)}}
                    if getattr(self, "vesicula", None) is not None else {}),                 # 1.3.67 F5 (solo con vesicula.on)
                 **({"practica_p1": self.p1.report()} if getattr(self, "p1", None) is not None else {}),   # 1.3.68 (solo con banderas)
+                **({"interaccion": self.interaccion_report()} if self.interaccion_on() else {}),            # 1.3.69 (solo con banderas)
                 "eventos": self.events[-50:]}

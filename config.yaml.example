@@ -140,6 +140,10 @@ oclusion_pinza:          # 3D (rama feat/oclusion-pinza, APROXIMADO): la pinza R
   # profundidad: false         # true = punta 'dentro del tejido' por profundidad monocular (como 1.3.55)
   # radio_mm: 2.5        # radio del vastago real; dilatacion: 2.5 (1.3.56; antes 1.5; margen por error de pose); borde: 0.35
   # mordaza_abierta_mm: 6 · mordaza_cerrada_mm: 3.5 · punta_extra_mm: 5 · sin_eje_mm: 25 · banda_mm: 2 · max_dentro_mm: 25
+  # 1.3.69 (Oswaldo, 14 dic: "a veces deja ver la hoja con los marcadores ArUco"): ENCENDIDO por defecto solo en la colecistectomia con el contexto (apagado = 1.3.68 bit a bit).
+  # excluir_aruco: true     # proyecta los 4 cuadros ArUco con la pose actual, los ensancha aruco_dilat_mm y pone a 0 el peso del oclusor dentro; el vastago solo se muestra sobre el tejido
+  # aruco_dilat_mm: 1.5     # margen alrededor de cada cuadro (1-2 mm)
+  # vastago_margen_mm: 10   # el vastago real se recorta al campo del tejido + este margen
 aruco:                  # 3D, hoja del suelo (IDs 0-3)
   min_markers: 3        # 1.3.22: con menos marcadores vistos se conserva la ultima pose buena (2 = como 1.3.21)
   # 1.3.48: con EXACTAMENTE 2 marcadores visibles (las manos tapan los otros) la pose ya no se congela: se refina desde la
@@ -344,3 +348,17 @@ entrenamiento:
 #   duodeno_grasa: D1 mas apagado y lamina de grasa por delante (solo dibujo) | alerta_traccion y modo_tarea: ver RESUMEN de la 1.3.68
 # corte_cerca_clip: -3 APROBADO por Oswaldo y encendido por defecto con el resto de P1 (peso 0 = apagado). Si el mismo corte ya se penalizo por clips insuficientes, fuera de zona o fuga, no se suma.
 # 1.3.68 (3): vesicula deformable y los 5 efectos F6 ENCENDIDOS por defecto solo en la colecistectomia con el contexto encendido (contexto apagado = golden). sim3d_gpu.vesicula.on / render.f6 explicitos mandan.
+# 1.3.69 (interaccion con el tejido; Oswaldo 14 dic 2026, aprobado 17:26): las SEIS banderas estan ENCENDIDAS por defecto SOLO en la colecistectomia con el contexto encendido (contexto apagado = golden;
+# cada una apagada = 1.3.68 bit a bit). Una clave explicita de config.yaml manda. grasp.slip sigue APAGADO. Todo el feedback va sobre el TEJIDO; no hay pinza virtual.
+# sim3d_gpu:
+#   grasp:
+#     correa: true               # (1) el objetivo del agarre avanza como mucho correa_mm (3) por paso; correa_mm_tension (0.6) con el tejido tenso (desde correa_desde 1.3 hasta el aviso): el estiramiento sube gradual
+#     marcador: true             # (2) anillo persistente sobre el tejido en el punto de agarre: cian -> ambar -> rojo segun max(estiramiento, previsto a marcador_anticipa_s = 0.25 s por la velocidad de subida)
+#     intencion: true            # (3) agarra solo si la mordaza sigue cerrada intencion_s (0.25) y la punta no se movio mas de intencion_mov_mm (4)
+#     blando_maryland: true      # (3) el Maryland agarra con blando_radio_frac (0.6) del radio y blando_particulas_frac (0.5) de las particulas, y SUELTA (no desgarra) si pasa de blando_suelta_stretch (1.45) durante blando_suelta_s (0.1)
+#   clear:
+#     diseccion_roma: true       # (4) (tunel: 1 tetra por cierre (roma_tunel_max 1), cada roma_tunel_s 0.2, nunca en la grasa a preservar) la grasa solo se retira con el gesto cerrada -> abre con la punta en el tejido (lente proporcional a la apertura: roma_largo_mm 4.5 x roma_grosor_mm 1.5 x roma_eje_mm 2.5;
+#                                #     minimos 0.55 x espaciado de la malla), hay que volver a cerrar para repetir; empujar cerrada abre un tunel <= roma_tunel_mm (1.5); abierta e inmovil no hace nada. El cauterio no cambia.
+#   vesicula:
+#     union_hold_s: 0.3          # (5) una union al lecho solo se rompe tras 0.3 s por encima de union_stretch (0 = al instante, como 1.3.68)
+#     perf_episodio: true        # (5) CORRECCION DE PUNTAJE: la perforacion se cuenta UNA vez por episodio (hueco de perf_episodio_gap_s = 3 s sin perforar), -5 por episodio; antes una por arista nueva (149 = -745)

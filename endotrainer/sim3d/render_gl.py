@@ -525,16 +525,38 @@ class LapRenderer:
         self.occ_d.compare_func = ""           # se lee como sampler2D (valor), no como comparacion
         self.occ_fbo = ctx.framebuffer([self.occ_a], self.occ_d)
         self.p_occ = ctx.program(vertex_shader=VS_OCC, fragment_shader=FS_OCC)
-        self.p_post_occ = ctx.program(vertex_shader=VS_POST, fragment_shader=post_with_occlusion(self._fs_post()))
+        self.p_post_occ = ctx.program(vertex_shader=VS_POST, fragment_shader=post_with_occlusion(self._fs_post(), aruco=bool(self.occ_cfg.get("excluir_aruco", False))))
         self.vao_post_occ = ctx.vertex_array(self.p_post_occ, [(self.b_quad, "2f", "p")])
         self._occ_cap = (0, 0); self.b_occ_pos = self.b_occ_nrm = self.b_occ_idx = self.vao_occ = None
         self._occ_res = [self.occ_a, self.occ_d, self.occ_fbo, self.p_occ, self.p_post_occ, self.vao_post_occ]
         self.occ = True
 
+    def _aruco_quads(self, PV):
+        """1.3.69: (n,4,2) cuadros ArUco en coordenadas suv (ver oclusion.aruco_quads_suv); vacio si el tejido no tiene hoja."""
+        from .oclusion import aruco_quads_suv
+        try:
+            return aruco_quads_suv(self.t.cfg, PV, float(self.occ_cfg.get("aruco_dilat_mm", 1.5)))
+        except (KeyError, TypeError, AttributeError):
+            return np.zeros((0, 4, 2))
+
+    def _occ_region(self):
+        """1.3.69: (xmin, xmax, ymin, ymax) en m del tejido (y del contexto si lo hay) + vastago_margen_mm: el vastago real solo se muestra ahi."""
+        r = self.__dict__.get("_occ_reg")
+        if r is None:
+            X = np.asarray(self.t.scene.X, float)
+            lo, hi = X[:, :2].min(0), X[:, :2].max(0)
+            cx = getattr(self.t, "contexto", None)
+            b = cx.bbox() if cx is not None and hasattr(cx, "bbox") else None
+            if b is not None:
+                lo = np.minimum(lo, b[0][:2]); hi = np.maximum(hi, b[1][:2])
+            m = float(self.occ_cfg.get("vastago_margen_mm", 10.0)) / 1000.0
+            r = self._occ_reg = (float(lo[0] - m), float(hi[0] + m), float(lo[1] - m), float(hi[1] + m))
+        return r
+
     def _occ_pass(self, tools, mvp, eye):
         """Dibuja los oclusores de las pinzas reales en occ_fbo. Devuelve True si hay algo que mezclar en el post."""
         from .oclusion import occluder_specs
-        specs = occluder_specs(tools, self.occ_cfg)
+        specs = occluder_specs(tools, self.occ_cfg, self._occ_region() if self.occ_cfg.get("excluir_aruco") else None)
         if not specs:
             return False
         if self.occ is None:
@@ -1064,6 +1086,8 @@ class LapRenderer:
         mvp = (P @ V).astype("f4").T.copy()
         eye = (-R.T @ np.ravel(tvec)).astype("f4")
         occ_on = bool(self.occ_cfg.get("enabled", True)) and any(tl.get("occ") for tl in tools)
+        if occ_on and self.occ_cfg.get("excluir_aruco"):     # 1.3.69: cuadros ArUco proyectados con la pose actual (peso del oclusor 0 dentro)
+            self._occ_aq = self._aruco_quads(P @ V)
         if occ_on:                             # pinza REAL: oclusor (FBO propio) antes de la escena
             with tm.pase("oclusion"):
                 occ_on = self._occ_pass(tools, mvp, eye)
@@ -1264,6 +1288,10 @@ class LapRenderer:
             _u(pp, "occ_vref", float(getattr(self, "occ_vref", 0.7)))           # 1.3.56: brillo del fondo real (hoja)
             _u(pp, "occ_gate", 1.0 if self.occ_cfg.get("solo_pixeles_pinza", True) else 0.0)
             _u(pp, "occ_depth", 1.0 if self.occ_cfg.get("profundidad", False) else 0.0)
+            if self.occ_cfg.get("excluir_aruco") and "aq_n" in pp:       # 1.3.69
+                q = np.asarray(self.__dict__.get("_occ_aq", np.zeros((0, 4, 2))), np.float32).reshape(-1, 2)[:16]
+                buf = np.zeros((16, 2), np.float32); buf[:len(q)] = q
+                _u(pp, "aq", buf); _u(pp, "aq_n", int(len(q) // 4))
         _u(pp, "col", 0); _u(pp, "dep", 1); _u(pp, "res", (float(self.w), float(self.h))); _u(pp, "k1", self.rc["fisheye_k"])
         _u(pp, "vig", self.rc["vignette"]); _u(pp, "focus", self.rc["dof_focus_m"]); _u(pp, "dof", self.rc["dof_strength"])
         _u(pp, "znear", near); _u(pp, "zfar", far); _u(pp, "circle", self.rc.get("circle", 1.12) * self.w / self.h)
@@ -1303,7 +1331,7 @@ class LapRenderer:
         from .oclusion import post_with_occlusion
         self.p_post_scr = ctx.program(vertex_shader=VS_POST, fragment_shader=fs_post_screen(self._fs_post()))
         self.vao_post_scr = ctx.vertex_array(self.p_post_scr, [(self.b_quad, "2f", "p")])
-        self.p_post_scr_occ = ctx.program(vertex_shader=VS_POST, fragment_shader=fs_post_screen(post_with_occlusion(self._fs_post())))
+        self.p_post_scr_occ = ctx.program(vertex_shader=VS_POST, fragment_shader=fs_post_screen(post_with_occlusion(self._fs_post(), aruco=bool(self.occ_cfg.get("excluir_aruco", False)))))
         self.vao_post_scr_occ = ctx.vertex_array(self.p_post_scr_occ, [(self.b_quad, "2f", "p")])
         self.p_hud = ctx.program(vertex_shader=VS_HUD, fragment_shader=FS_HUD)
         self.vao_hud = ctx.vertex_array(self.p_hud, [(self.b_quad, "2f", "p")])

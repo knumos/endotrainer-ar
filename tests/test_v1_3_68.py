@@ -163,6 +163,7 @@ class Peritoneo(unittest.TestCase):
         from endotrainer.sim3d.tissue import Tissue3D
         from tests.test_v1_3_60_f1 import _FX
         cfg = cfg_ctx(anat)
+        cfg["grasp"] = {**cfg["grasp"], "correa": False, "marcador": False, "intencion": False, "blando_maryland": False}   # 1.3.69: este test mide la regla de la lamina, no el agarre (v1_3_69 prueba el agarre)
         if tear is not None:
             cfg = dict(cfg); cfg["tear"] = {**cfg["tear"], **tear}
         t = Tissue3D(cfg, "media"); t.fx = _FX(); return t

@@ -467,6 +467,12 @@ def aplicar(cfg, procedure, local_cfg=None):
     lv_ = ((local_cfg or {}).get("sim3d_gpu") or {}).get("vesicula")
     if not (isinstance(lv_, dict) and "on" in lv_) and _on(cc.get("vesicula_contexto_defecto", False)):
         c["vesicula"] = {**(c.get("vesicula") or {}), "on": True}   # 1.3.68 (2) (Oswaldo): vesicula deformable ON por defecto SOLO con el contexto
+    if _on(cc.get("interaccion_contexto_defecto", False)):   # 1.3.69 (Oswaldo, 14 dic 17:26): las 6 mejoras de interaccion ON por defecto SOLO con el contexto
+        from .interaccion import DEFECTOS_CONTEXTO
+        lg_ = (local_cfg or {}).get("sim3d_gpu") or {}
+        for blq_, kv_ in DEFECTOS_CONTEXTO.items():
+            lb_ = lg_.get(blq_) if isinstance(lg_.get(blq_), dict) else {}
+            c[blq_] = {**(c.get(blq_) or {}), **{k_: v_ for k_, v_ in kv_.items() if k_ not in lb_}}      # una clave explicita de config.yaml manda
     if _on((c.get("vesicula") or {}).get("on", False)):      # 1.3.67 F5: la vesicula deformable sustituye al dibujo de la pieza
         c["contexto"] = [({**o, "dibujar": False} if o.get("material") == "vesicula" else o) for o in c["contexto"]]
     c["contexto_activo"] = True

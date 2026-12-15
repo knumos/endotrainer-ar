@@ -596,7 +596,7 @@ class _GLFrame:
 GL_FRAME = _GLFrame()
 
 
-OVERRIDES_SIM3D_GPU = ("vaso_proc", "vaso", "retorno", "amort", "soporte", "sangrado_proc", "sangrado", "succion", "clip", "grasp", "vesicula")
+OVERRIDES_SIM3D_GPU = ("vaso_proc", "vaso", "retorno", "amort", "soporte", "sangrado_proc", "sangrado", "succion", "clip", "grasp", "vesicula", "clear")
 
 
 def overrides_sim3d_gpu(c, local_cfg):
@@ -755,6 +755,9 @@ class Sim3D:
         # oclusion de la pinza REAL (feat/oclusion-pinza): config.yaml oclusion_pinza; tecla x la alterna en vivo
         from .oclusion import occ_cfg
         self.renderer.occ_cfg = occ_cfg((local_cfg or {}).get("oclusion_pinza"))
+        _lo = (local_cfg or {}).get("oclusion_pinza")
+        if self.contexto_on and (self.c.get("contexto_cfg") or {}).get("interaccion_contexto_defecto") and not (isinstance(_lo, dict) and "excluir_aruco" in _lo):
+            self.renderer.occ_cfg["excluir_aruco"] = True     # 1.3.69 (Oswaldo, 14 dic 17:26): ON por defecto solo con el contexto; oclusion_pinza.excluir_aruco explicito manda
         _cm = (local_cfg or {}).get("calibracion_mordazas")           # 1.3.48: calibracion guiada (hold_s, auto, tolerancias)
         self.cal_cfg = dict(_cm) if isinstance(_cm, dict) else {}
         # 1.3.49: pose CONGELADA de la hoja durante los 4 toques (calibracion_mordazas.pose_congelada) y marker_mm por mano
@@ -1339,6 +1342,11 @@ class Sim3D:
         self._tool_axes_drill(tools)              # 1.3.52: eje trocar -> punta por pinza (aguja curva / hilo virtual)
         self._stage("pinzas_y_puntas_3d")
         step_tools = tools
+        _cl_ = (getattr(self.tissue, "cfg", None) or {}).get("clear")
+        if isinstance(_cl_, dict) and _cl_.get("diseccion_roma") not in (None, False, "off", "false", "0", 0) and R is not None:
+            # 1.3.69 (clear.diseccion_roma): eje de la pinza (punta -> entrada) para orientar la lente de la apertura; solo con la bandera
+            step_tools = {h_: ({**t_, "axis": self._tool_geom(h_, t_["pos"], R, tv)[0]} if t_.get("pos") is not None and t_.get("axis") is None else t_)
+                          for h_, t_ in step_tools.items()}
         if self.tracker is not None and not scripted and any(h not in tools for h in getattr(self.tissue, "grab", {})):
             # marcador perdido (tras el tope de oclusion): soltar, nunca pegado (solo para la fisica; no se dibuja)
             step_tools = {**tools, **{h: {"pos": None, "jaw": None, "cautery": False} for h in self.tissue.grab if h not in tools}}

@@ -14,7 +14,8 @@ Tipos (kind):
     bipolar       bipolar/LigaSure: arco azul
     bleed         chorro pulsatil de sangrado arterial
     coag          coagulacion (destello blanco-amarillo)
-    knot_ok       1.3.52: nudo/seminudo cerrado con buena tension (destello verde sobre el nudo)"""
+    knot_ok       1.3.52: nudo/seminudo cerrado con buena tension (destello verde sobre el nudo)
+    agarre        1.3.69 (grasp.marcador): anillo PERSISTENTE sobre el tejido en el punto de agarre; el color lo pone interaccion.marcador"""
 import math
 
 import numpy as np
@@ -34,6 +35,7 @@ STYLE = {
     "bleed":      ((0.70, 0.02, 0.02, 0.95), 1.5, 7.0, 0.35),
     "coag":       ((1.00, 0.95, 0.75, 0.95), 2.0, 6.0, 0.20),
     "knot_ok":    ((0.25, 1.00, 0.35, 1.00), 3.0, 11.0, 0.35),
+    "agarre":     ((0.10, 0.80, 1.00, 0.95), 3.5, 3.5, 0.25),
 }
 ANGULO_OPTIMO_DEG = 20.0        # aguja vs normal: <= 20 deg = verde; mas = amarillo
 
@@ -152,7 +154,7 @@ class FxQueue:
                 ang = np.linspace(0, 2 * np.pi, ring_n, endpoint=False)
                 ring = np.stack([np.cos(ang), np.sin(ang), np.zeros(ring_n)], 1) * r
                 P.append(e.pos[None] + ring); C.append(np.tile(col, (ring_n, 1)))
-                S.append(np.full(ring_n, 0.0006 if e.kind != "force" else 0.0010))
+                S.append(np.full(ring_n, 0.0006 if e.kind not in ("force", "agarre") else 0.0010))
         if not P:
             return np.zeros((0, 3), np.float32), np.zeros((0, 4), np.float32), np.zeros(0, np.float32)
         return (np.concatenate(P).astype(np.float32), np.concatenate(C).astype(np.float32), np.concatenate(S).astype(np.float32))
@@ -183,7 +185,7 @@ class FxQueue:
                 px, ppm = proj(P)
                 if px is None:
                     continue
-                th = 3 if e.kind in ("force", "collision") else 2
+                th = 3 if e.kind in ("force", "collision", "agarre") else 2
                 cv2.polylines(img, [np.round(px).astype(np.int32).reshape(-1, 1, 2)], True, col, th, cv2.LINE_AA)
             n_drawn += 1
         return n_drawn
