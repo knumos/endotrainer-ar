@@ -494,8 +494,8 @@ class VersionYActualizar(unittest.TestCase):
 
     def test_version_y_docs(self):
         import endotrainer
-        self.assertEqual(endotrainer.__version__, "1.3.69")
-        self.assertEqual(json.load(open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8"))["version"], "1.3.69")
+        self.assertEqual(endotrainer.__version__, "1.3.70")
+        self.assertEqual(json.load(open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8"))["version"], "1.3.70")
         for rel in ("README.md", "FEATURES.md", os.path.join("docs", "GUIA_PRIMER_USO.md")):
             self.assertIn("1.3.49", self._read(rel), rel)
         e = self._read("config.yaml.example")
