@@ -42,7 +42,7 @@ La matriz de funciones está en [FEATURES.md](FEATURES.md). La guía paso a paso
 
 ## Capturas
 
-Las vistas previas del simulador 3D están en `docs/` (la carpeta `screenshots/` del árbol actual solo contiene un `.gitkeep`).
+Las vistas previas del simulador 3D (regeneradas con la 1.3.70) están en `docs/` (la carpeta `screenshots/` del árbol actual solo contiene un `.gitkeep`).
 
 | Procedimiento | Vista previa |
 | --- | --- |
@@ -54,9 +54,9 @@ Las vistas previas del simulador 3D están en `docs/` (la carpeta `screenshots/`
 
 Hay más previews (hemicolectomías, Ivor Lewis, TAMIS cierre, etc.) en [`docs/`](docs/).
 
-#### Calentamiento y «Mi progreso» (1.3.47)
+#### Calentamiento y «Mi progreso»
 
-Capturas reales del simulador en [`docs/manual/`](docs/manual/), generadas sin cámara con `python tools/capturas_manual.py`. Los paneles usan **alumnos ficticios de ejemplo**; las de los drills salen del guion automático de `--demo` (marcadores sintéticos). Más detalle en la [guía](docs/GUIA_PRIMER_USO.md#calentamiento-antes-de-operar-1346-bloqueo-e-instructor-desde-1347).
+Capturas reales del simulador en [`docs/manual/`](docs/manual/), regeneradas con la 1.3.70 y sin cámara con `python tools/capturas_manual.py` (salvo las dos de la pestaña Instructor, que son de la 1.3.47, cuando había 5 drills, y están marcadas). Los paneles usan **alumnos ficticios de ejemplo**; las de los drills salen del guion automático de `--demo` (marcadores sintéticos). Más detalle en la [guía](docs/GUIA_PRIMER_USO.md#calentamiento-antes-de-operar-1346-bloqueo-e-instructor-desde-1347).
 
 | Drill (tecla) | Captura |
 | --- | --- |
@@ -73,8 +73,8 @@ Capturas reales del simulador en [`docs/manual/`](docs/manual/), generadas sin c
 | Drill bloqueado (aviso con el motivo) | ![Drill bloqueado](docs/manual/menu_bloqueado.png) |
 | Mi progreso · Procedimientos | ![Procedimientos](docs/manual/progreso_procedimientos.png) |
 | Mi progreso · Habilidades (indicador del siguiente nivel) | ![Habilidades](docs/manual/progreso_habilidades.png) |
-| Mi progreso · Instructor (todos los alumnos) | ![Instructor](docs/manual/progreso_instructor.png) |
-| Instructor deja «libre» a un alumno | ![Instructor, alumno libre](docs/manual/progreso_instructor_libre.png) |
+| Mi progreso · Instructor (todos los alumnos; captura de la 1.3.47) | ![Instructor](docs/manual/progreso_instructor.png) |
+| Instructor deja «libre» a un alumno (captura de la 1.3.47) | ![Instructor, alumno libre](docs/manual/progreso_instructor_libre.png) |
 | Menú de un alumno libre | ![Menú de un alumno libre](docs/manual/menu_libre.png) |
 
 
