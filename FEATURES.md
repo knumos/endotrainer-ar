@@ -1,4 +1,4 @@
-# Matriz de funciones: Python (modular) vs Web — v0.4.0
+# Matriz de funciones: Python (modular) vs Web — al día con la 1.3.70
 
 | Funcion | Python (`main.py`) | Web (`web/index.html`) | Notas |
 |---|---|---|---|

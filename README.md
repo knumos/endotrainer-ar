@@ -2,7 +2,7 @@
 
 Prototipo de realidad aumentada para entrenar cirugía laparoscópica y de mínima invasión en un box-trainer, con instrumentos reales y una cámara USB.
 
-*English: augmented-reality prototype for practicing laparoscopic and minimally invasive surgery in a box trainer with real instruments and a USB camera. The documentation is in Spanish; the English text of earlier versions was removed because it had fallen behind.*
+*English: augmented-reality prototype for practicing laparoscopic and minimally invasive surgery in a box trainer with real instruments and a USB camera. The documentation is in Spanish; most English text of earlier versions was removed because it had fallen behind, and only short English summaries of 1.3.59 and 1.3.60 remain near the end.*
 
 **Versión actual: 1.3.70** (`endotrainer.__version__`). Repositorio: [knumos/endotrainer-ar](https://github.com/knumos/endotrainer-ar).
 
@@ -328,6 +328,20 @@ La carpeta [`web/`](web/) es un **simulador web anterior, congelado**. Ya no se 
 
 
 </details>
+
+## English notes for two earlier releases
+
+The documentation is in Spanish. These two short English summaries are kept for reference; see the Spanish «Novedades» sections above for details. For the current release see «Novedades de la 1.3.70».
+
+### What's new in 1.3.59
+- **Freeze of the assisting forceps** (hotkey `f` / `F`, or the toolbar button): freezes that hand's grasp and traction; it is released by pressing again or by re-grasping with the real forceps (open and close near the held point, `instrumentos.freeze_reagarre_mm`). Only a small marker is drawn on the tissue, never a virtual forceps.
+- **Hide UI** (`H`) now also hides the drills' success messages; errors, safety warnings and the alert border stay visible.
+- **Two new drills:** `drill_recorrer_intestino` (hand-over-hand bowel running, LapSim *Handling Intestines* style) and `drill_cateter` (incision with a real scissor cut, catheter insertion along the duct, and a loop to secure it).
+- Optional tracking options, **off** by default until validated with recordings: `tracking.jaw_eje_suave` and `tracking.jaw_ref_persist_s`.
+
+### What's new in 1.3.60
+- **Cholecystectomy closer to the LAP Mentor reference** (only with the anatomical context on, `--contexto on`; with it off everything is as in 1.3.59): pear-shaped gallbladder, polygonal fat of the triangle with ramped edges, a continuous liver behind the triangle, cystic plate, fat-covered common bile duct and new colors (the gallbladder color is set with `contexto_vesicula_color` in `config.yaml`). Didactic references are shown only with `contexto_ayuda: on`.
+- **Tissue physics (Block D, phase F1), all off by default:** XPBD damping, local support that returns fat to its place, per-zone stiffness and a grasp that slips when stretched too far. Off = identical to 1.3.59.
 
 ## Versionado
 
