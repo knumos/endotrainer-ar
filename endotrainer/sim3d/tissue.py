@@ -134,6 +134,11 @@ class Tissue3D:
         from . import vaso_proc as VP              # 1.3.61 F2 (OFF por defecto: ningun objeto nuevo)
         if VP.vaso_proc_on(self.cfg):
             self.vasos_proc = VP.VasosProc(self, self.cfg)
+        self.proxy = None                          # 1.3.70 (OFF por defecto: ningun objeto nuevo)
+        _px = self.cfg.get("proxy")
+        if isinstance(_px, dict) and _px.get("on"):
+            from .v170 import ProxyContacto
+            self.proxy = ProxyContacto(_px)
         self.fluido = None
         from . import sangrado_proc as SP          # 1.3.62 F3 (OFF por defecto: ningun objeto nuevo)
         if SP.activo(self.cfg):
@@ -587,6 +592,8 @@ class Tissue3D:
         cfg = self.cfg; gc = cfg["grasp"]
         if self.fluido is not None:                     # 1.3.62 F3: la canula (rol succion) no agarra ni da energia
             tools = self.fluido.preparar(tools)
+        if self.proxy is not None:                      # 1.3.70: p_tool = p_raw empujada fuera de criticas/organos (agarre, diseccion y energia usan p_tool)
+            tools = self.proxy.aplicar(self, tools)
         if self.grapado is not None:                    # 1.3.64 F4: la engrapadora comprime (GrapadoProc), no agarra ni diseca
             tools = {h: ({**tl, "pos": None} if tl.get("role") == "engrapadora" else tl) for h, tl in tools.items()}
         x = self.positions()
@@ -626,9 +633,10 @@ class Tissue3D:
                     self._ligate(hand, p, bool(tl.get("cautery")), now, tdt)
                 th0 = self.thermal
                 self._clear_and_energy(hand, p, jaw, bool(tl.get("cautery")), now, dt, tl)
-                self._alerts(hand, p, now)
+                pr_ = p if tl.get("pos_raw") is None else np.asarray(tl["pos_raw"], float)   # 1.3.70: alertas y contacto del contexto (puntaje) miden la punta CRUDA
+                self._alerts(hand, pr_, now)
                 if self.ctx_contacto is not None:
-                    self._contexto(hand, p, bool(tl.get("cautery")), now, self.thermal > th0)
+                    self._contexto(hand, pr_, bool(tl.get("cautery")), now, self.thermal > th0)
             else:
                 if self.ctx_contacto is not None:
                     self.ctx_contacto.salir(hand)
@@ -1122,4 +1130,5 @@ class Tissue3D:
                    if getattr(self, "vesicula", None) is not None else {}),                 # 1.3.67 F5 (solo con vesicula.on)
                 **({"practica_p1": self.p1.report()} if getattr(self, "p1", None) is not None else {}),   # 1.3.68 (solo con banderas)
                 **({"interaccion": self.interaccion_report()} if self.interaccion_on() else {}),            # 1.3.69 (solo con banderas)
+                **({"proxy": self.proxy.report()} if getattr(self, "proxy", None) is not None else {}),     # 1.3.70 (solo con proxy.on)
                 "eventos": self.events[-50:]}

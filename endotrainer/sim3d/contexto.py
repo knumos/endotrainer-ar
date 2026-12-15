@@ -473,6 +473,12 @@ def aplicar(cfg, procedure, local_cfg=None):
         for blq_, kv_ in DEFECTOS_CONTEXTO.items():
             lb_ = lg_.get(blq_) if isinstance(lg_.get(blq_), dict) else {}
             c[blq_] = {**(c.get(blq_) or {}), **{k_: v_ for k_, v_ in kv_.items() if k_ not in lb_}}      # una clave explicita de config.yaml manda
+    if _on(cc.get("perfil_170_contexto_defecto", False)) and _on((local_cfg or {}).get("perfil_170", True)):
+        from .v170 import DEFECTOS_CONTEXTO_170      # 1.3.70 (Oswaldo, 14 dic 18:21-18:23): perfil de uso real ON SOLO con el contexto
+        lg_ = (local_cfg or {}).get("sim3d_gpu") or {}
+        for blq_, kv_ in DEFECTOS_CONTEXTO_170.items():
+            lb_ = lg_.get(blq_) if isinstance(lg_.get(blq_), dict) else {}
+            c[blq_] = {**(c.get(blq_) or {}), **{k_: v_ for k_, v_ in kv_.items() if k_ not in lb_}}      # una clave explicita de config.yaml manda
     if _on((c.get("vesicula") or {}).get("on", False)):      # 1.3.67 F5: la vesicula deformable sustituye al dibujo de la pieza
         c["contexto"] = [({**o, "dibujar": False} if o.get("material") == "vesicula" else o) for o in c["contexto"]]
     c["contexto_activo"] = True

@@ -259,6 +259,15 @@ class ColorMarkerTracker(InstrumentTracker):
         jaw: dict con las claves de JAW_DEFAULTS (1.3.24, tracking.jaw_* de config.yaml); None = valores por defecto."""
         self.jaw = {**JAW_DEFAULTS, **(jaw or {})}
         self.one_euro = dict(one_euro) if one_euro else None
+        self._eu_ap = None
+        if self.one_euro is not None:        # 1.3.70: la apertura puede llevar su propio filtro (claves *_apertura); sin ellas = igual que x/y (1.3.69)
+            ap_ = {}
+            if "min_cutoff_apertura" in self.one_euro:
+                ap_["min_cutoff"] = float(self.one_euro.pop("min_cutoff_apertura"))
+            if "beta_apertura" in self.one_euro:
+                ap_["beta"] = float(self.one_euro.pop("beta_apertura"))
+            if ap_:
+                self._eu_ap = {**self.one_euro, **ap_}
         self._f = {}
         self.scale_norm, self.area_ratio_min, self.roll_proxy = bool(scale_norm), float(area_ratio_min), bool(roll_proxy)
         self.markers = {k: dict(v) for k, v in (markers or DEFAULT_MARKERS).items()}
@@ -538,7 +547,7 @@ class ColorMarkerTracker(InstrumentTracker):
     def _filt(self, name, x, y, op, now):
         f = self._f.get(name)
         if f is None:
-            f = self._f[name] = [OneEuro(**self.one_euro) for _ in range(3)]
+            f = self._f[name] = [OneEuro(**self.one_euro), OneEuro(**self.one_euro), OneEuro(**(self._eu_ap or self.one_euro))]
         return f[0](x, now), f[1](y, now), (None if op is None else f[2](op, now))   # apertura puede faltar (jaw_scale_norm)
 
     def update(self, frame, max_jaw_px=None, second_ratio=0.25, now=None):

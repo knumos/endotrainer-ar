@@ -25,9 +25,11 @@ camera:
   # reintentos_formato: 3     #          con otras secuencias (params, FOURCC antes/despues del tamano, reabrir)
 # 1.3.43: salida de video del simulador 3D. opencv (defecto) | glfw (ventana OpenGL nativa, render y HUD en GPU;
 # requiere `pip install glfw`; sin el paquete vuelve a OpenCV). La opcion --display de main3d.py manda sobre esto.
-display:
-  backend: opencv
-  # vsync: false
+# 1.3.70 (Oswaldo, 14 dic 2026): con el contexto de la colecistectomia el defecto es glfw (si glfw falla, cae a OpenCV). Una
+# linea `backend: opencv` en tu config.yaml lo FIJA en OpenCV: borrala (o pon glfw). Sin contexto sigue siendo opencv.
+# display:
+#   backend: glfw
+#   vsync: false
 # 1.3.44: contexto anatomico de la colecistectomia 3D (higado, duodeno, estomago, colon, epiplon, peritoneo): el contacto
 # con ellos genera alertas que cuentan en el puntaje, aspecto realista y halo en las criticas en alerta. 1.3.64: ENCENDIDO
 # por defecto (aprobado por Oswaldo; antes apagado); la opcion --contexto on|off de main3d.py manda sobre esto. Con el
@@ -63,12 +65,14 @@ tracking:
   # 1.3.37 (1.5): vision (ArUco + color + collar + grasp + eje) en un hilo dedicado
   # mientras el hilo principal hace fisica/render/HUD del frame anterior (+1 frame de latencia). 1.3.38: OFF por defecto
   # (secuencial). Para encenderlo: vision_worker: on
-  vision_worker: off
+  # 1.3.70: con el contexto de la colecistectomia el defecto es ON (vision fuera del hilo principal). `vision_worker: false` lo fija OFF.
+  # vision_worker: on
   min_area: 80
-  smoothing: 0.5        # 0 = sin suavizado, 0.9 = muy suave (mas retardo)
+  # smoothing: 0.5      # 0 = sin suavizado, 0.9 = muy suave (mas retardo). 1.3.70: con One Euro (defecto con el contexto) se ignora
   hold_frames: 5        # frames que se mantiene la ultima posicion si se pierde el marcador
-  # one_euro: {min_cutoff: 1.0, beta: 0.02, d_cutoff: 1.0}   # opcional (APROXIMADO): filtro One-Euro en vez del EMA; menos temblor y menos retardo
-  jaw_scale_norm: false # (1.3.38: OFF por defecto tambien en la sesion 3D en vivo; true para encenderlo) opcional: apertura de mordazas independiente de la distancia (recalibrar pinza con j). Umbrales APROXIMADOS
+  # one_euro: {min_cutoff: 1.0, beta: 0.05, d_cutoff: 1.0, min_cutoff_apertura: 6.0, beta_apertura: 0.0}   # 1.3.70: DEFECTO con el contexto de la colecistectomia (punta 1 Hz + beta 0.05; la apertura de la mordaza lleva su propio corte de 6 Hz para no retrasar el cierre). Sin contexto: EMA (smoothing). Clave explicita manda
+  # jaw_auto: {enabled: true, warmup_s: 6.0, adapt: 0.02}   # 1.3.70: calibracion automatica de mordazas (primeros segundos + adaptacion lenta; guarda auto_mordazas en calibracion_pinzas.json). La calibracion manual (tecla c) manda. enabled: false = apagada
+  # jaw_scale_norm: true # 1.3.70: DEFECTO true con el contexto (apertura independiente de la distancia; recalibra con c a la altura de trabajo). `false` lo fija OFF. (1.3.38: OFF por defecto tambien en la sesion 3D en vivo; true para encenderlo) opcional: apertura de mordazas independiente de la distancia (recalibrar pinza con j). Umbrales APROXIMADOS
   # grasp_norm: {close_threshold: 1.4, open_threshold: 2.0}   # solo con jaw_scale_norm; j los recalcula
   roll_proxy: false     # opcional, solo visual: angulo de la linea entre mordazas (aprox. del giro del vastago)
   trail_len: 40
@@ -121,6 +125,9 @@ tracking:
     marker_mm: 10       # diametro equivalente (mm) de UNA marca de color; se usa el area de las dos /2; se congela al cerrar
                         # 1.3.49: la calibracion guiada (4 toques) mide un marker_mm POR MANO y lo guarda en calibracion_pinzas.json; manda sobre este
     snap_mm: 4          # a menos de esto del tejido (o detras) la punta toca la superficie y puede agarrar
+    # snap_histeresis: true   # 1.3.70: DEFECTO con el contexto: una vez pegada a la superficie se queda hasta snap_hold_mm (9) durante snap_soltar_frames (6) (sin parpadeo en el borde de snap_mm)
+    # snap_hold_mm: 9
+    # snap_soltar_frames: 6
   collar:               # 3D, APROXIMADO: collar ArUco 360 en cada pinza (docs/imprimir/collar_pinzas_aruco.pdf)
     enabled: false      # OPCIONAL (off desde 1.3.20): solo diagnostico en HUD/informe; nunca mueve la punta. Se ignora solo si lado < 20 px o deteccion < 50 %
     ids: {izquierda: [4, 5, 6, 7], derecha: [8, 9, 10, 11]}   # nunca 0-3 (hoja del suelo)
@@ -362,3 +369,17 @@ entrenamiento:
 #   vesicula:
 #     union_hold_s: 0.3          # (5) una union al lecho solo se rompe tras 0.3 s por encima de union_stretch (0 = al instante, como 1.3.68)
 #     perf_episodio: true        # (5) CORRECCION DE PUNTAJE: la perforacion se cuenta UNA vez por episodio (hueco de perf_episodio_gap_s = 3 s sin perforar), -5 por episodio; antes una por arista nueva (149 = -745)
+
+# 1.3.70 (Oswaldo, 14 dic 2026, aprobado 18:21 y 18:23): perfil de uso real, ENCENDIDO por defecto SOLO en la colecistectomia con el contexto
+# (contexto apagado = golden 1.3.69). Una clave explicita de config.yaml siempre manda; `perfil_170: off` apaga todo el perfil.
+# perfil_170: on
+# sim3d_gpu:
+#   vaso_proc: {on: true, legacy: false}     # vasos vivos + clip (antes OFF)
+#   clip: {on: true}
+#   grasp: {slip: true}                      # el tejido resbala de la pinza si se tira demasiado (antes OFF)
+#   proxy:                                   # la punta (p_raw) no atraviesa estructuras criticas ni higado/organos: p_tool = p_raw empujada fuera; agarre, diseccion y energia usan p_tool; alertas y puntaje de contacto usan p_raw
+#     on: true
+#     elastico_criticas_mm: 0.5              # penetracion elastica maxima en criticas
+#     elastico_organos_mm: 2.5               # ... en higado y organos solidos/huecos del contexto
+#     max_empuje_mm: 25                      # si p_raw esta a mas de esto de p_tool (error de profundidad) no se corrige
+#   sombra: {contexto_altura: true}          # la sombra de contacto tambien cuenta la superficie de los organos del contexto (intensidad 0.45 sin cambio; no se dibuja ningun instrumento)

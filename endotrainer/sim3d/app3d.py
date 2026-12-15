@@ -596,7 +596,7 @@ class _GLFrame:
 GL_FRAME = _GLFrame()
 
 
-OVERRIDES_SIM3D_GPU = ("vaso_proc", "vaso", "retorno", "amort", "soporte", "sangrado_proc", "sangrado", "succion", "clip", "grasp", "vesicula", "clear")
+OVERRIDES_SIM3D_GPU = ("vaso_proc", "vaso", "retorno", "amort", "soporte", "sangrado_proc", "sangrado", "succion", "clip", "grasp", "vesicula", "clear", "proxy")
 
 
 def overrides_sim3d_gpu(c, local_cfg):
@@ -613,7 +613,7 @@ def overrides_sim3d_gpu(c, local_cfg):
 class Sim3D:
     # 1.3.48: valores por defecto de clase (instancias creadas con __new__ en pruebas/guiones no pasan por __init__)
     pose_ar = False; jcal = None; pinza_virtual_ar = False; pinza_virtual = False; pinza_sombra_ar = False; cal_path = None; cal_cfg = {}
-    pinza_virtual_frames = None; apertura_auto = None      # 1.3.55: contadores de pinza virtual dibujada / apertura automatica
+    pinza_virtual_frames = None; apertura_auto = None; jaw_auto = None; perfil_170 = None; depth_snap = None      # 1.3.55: contadores de pinza virtual dibujada / apertura automatica
 
     def __init__(self, w=1280, h=720, preset="auto", backend_name=None, local_cfg=None, calib=None, verbose=True, procedure="pelvis",
                  gl_ctx=None):
@@ -723,6 +723,12 @@ class Sim3D:
         dc = (local_cfg.get("tracking") or {}).get("depth") or {}
         self.depth_cfg = {"enabled": bool(dc.get("enabled", DEPTH_DEFAULT_ON)), "marker_mm": float(dc.get("marker_mm", 10.0)),
                           "snap_mm": float(dc.get("snap_mm", 4.0))}
+        self.depth_snap = None                         # 1.3.70: histeresis del snap a la superficie (OFF = depth_point sin estado, 1.3.69)
+        if str(dc.get("snap_histeresis", False)).strip().lower() in ("1", "true", "on", "yes", "si"):
+            from .v170 import DepthSnap
+            self.depth_cfg.update({"snap_histeresis": True, "snap_hold_mm": float(dc.get("snap_hold_mm", 9.0)),
+                                   "snap_soltar_frames": int(dc.get("snap_soltar_frames", 6))})
+            self.depth_snap = DepthSnap(self.depth_cfg)
         self._areas = {}; self._depth_frozen = {}
         self._jaw_blobs = {}; self._jaw_mode = {}   # 1.3.43: cintas vistas / modo de mordaza (profundidad x1,41)
         cc = (local_cfg.get("tracking") or {}).get("collar") or {}
@@ -815,6 +821,16 @@ class Sim3D:
         for w_ in getattr(self.grasp, "avisos", []):
             print("[aviso pinza]", w_)
         self._last_px = {}
+        self.jaw_auto = None; self._ja_save_t = 0.0; self._ja_avisado = set()
+        ja_ = t.get("jaw_auto")                                 # 1.3.70: calibracion automatica de mordazas (solo con la clave; el perfil la pone con el contexto)
+        if ja_ and not (isinstance(ja_, dict) and str(ja_.get("enabled", True)).strip().lower() in ("false", "off", "no", "0")):
+            from .v170 import JawAuto
+            gcf_ = self.grasp.cfg
+            self.jaw_auto = JawAuto(ja_ if isinstance(ja_, dict) else None, scale_norm=bool(getattr(self.tracker, "scale_norm", False)),
+                                    close_frac=float(gcf_.get("calib_close_frac", 0.35)), open_frac=float(gcf_.get("calib_open_frac", 0.65)),
+                                    min_span=float(gcf_.get("calib_min_span", 0.02)))
+            for h_ in ((grasp_cfg or {}).get("por_mano") or {}):
+                self.jaw_auto.marcar_manual(str(h_))            # config.yaml grasp.por_mano manda
         # 1.3.57: tracking.jaw_ref_semilla (OFF): jaw_ref arranca con el area de UNA funda guardada en la calibracion
         v_ = t.get("jaw_ref_semilla", False)
         self.jaw_ref_semilla = v_ if isinstance(v_, bool) else str(v_).strip().lower() in ("1", "true", "yes", "on", "si")
@@ -966,6 +982,26 @@ class Sim3D:
                     print(f"[aviso] pinza {k}: el umbral de ABIERTA calibrado ({hi:.2f}) no se alcanza nunca (2 cintas <= {aa.p90(k):.2f}); "
                           f"uso {eff:.2f} automaticamente. Recalibra esa mano (tecla {'1' if k == 'izquierda' else '2'}) a la distancia de trabajo.")
                 self.grasp.open_eff[k] = eff
+
+    def _jaw_auto_tick(self, openings, tips, now):
+        """1.3.70: alimenta JawAuto con aperturas de frames con DOS cintas y le deja ajustar los umbrales por mano (la manual gana)."""
+        ja = self.jaw_auto
+        if ja is None or self.grasp is None or not ja.enabled:
+            return
+        tr = self.tracker; blobs = getattr(tr, "jaw_blobs", None) or {}; modes = getattr(tr, "jaw_mode", None) or {}
+        for k in tips:
+            o = openings.get(k)
+            if tips.get(k) is not None and o is not None and blobs.get(k) == 2 and modes.get(k) in (None, "dos"):
+                ja.add(k, float(o), now)
+        for h in ja.tick(now, self.grasp):
+            if h not in self._ja_avisado:
+                self._ja_avisado.add(h); c_, o_ = self.grasp.thresholds(h)
+                print(f"[pinza auto] {h}: umbrales {c_:.3f}/{o_:.3f} ajustados con la apertura observada "
+                      f"({len(ja.win.get(h) or ())} muestras); la tecla c (calibracion manual) manda sobre esto")
+        if ja.sucio and now - self._ja_save_t >= float(ja.c["guardar_cada_s"]):
+            self._ja_save_t = now
+            if self.cal_save_auto():
+                ja.sucio = False
 
     def _jaw_stats(self, openings):
         """Solo informe (1.3.22): por mano, frames con 2 blobs (mordazas separadas) frente a 1, motivo del blob unico y
@@ -1190,6 +1226,7 @@ class Sim3D:
             held = self.tracker.held_hands() if hasattr(self.tracker, "held_hands") else None
             stale = self.tracker.stale_hands() if hasattr(self.tracker, "stale_hands") else None
             self._apertura_auto_tick(openings, tips)       # 1.3.55: umbral de apertura inalcanzable -> efectivo por mano
+            self._jaw_auto_tick(openings, tips, now)       # 1.3.70: calibracion automatica de mordazas (la manual gana)
             self.grasp.update(openings, tips, [], None, now, held=held, stale=stale)
             self._jaw_stats(openings)
             self.tq.update(self.tracker, self.grasp, now, None if self.mode == "virtual" else getattr(self.reg, "n_seen", None))
@@ -1290,6 +1327,9 @@ class Sim3D:
             cautery[m["hand"]] = m["cautery"] or now < self.pedal_until
         for k in [k for k in self._depth_frozen if k not in tips_px]:
             self._depth_frozen.pop(k)                  # mano perdida: no reutilizar una profundidad vieja
+        if self.depth_snap is not None:
+            for k in [k for k in self.depth_snap.st if k not in tips_px]:
+                self.depth_snap.olvidar(k)             # 1.3.70: sin la mano, la histeresis vuelve a "libre"
         if self.tracker is not None and not scripted:
             self._real_hands = set(vis.get("real_hands") or ())   # pinzas REALES de este frame (oclusor); raton y guion: no
         else:
@@ -1312,7 +1352,10 @@ class Sim3D:
                 mouse_hand = hand == m["hand"] and mouse_overlay_active(m)
                 if self.depth_cfg["enabled"] and not scripted and not mouse_hand:
                     z_ = self._tip_depth(hand); surf_ = p
-                    p = depth_point(o, d, z_, surf_, self.depth_cfg["snap_mm"] / 1000.0)
+                    if self.depth_snap is not None and surf_ is not None:
+                        p, _ = self.depth_snap.punto(hand, o, d, z_, surf_, self.depth_cfg["snap_mm"] / 1000.0)
+                    else:
+                        p = depth_point(o, d, z_, surf_, self.depth_cfg["snap_mm"] / 1000.0)
                     q_ = occ_inside_point(o, d, z_, surf_, self.depth_cfg["snap_mm"] / 1000.0,
                                           self.renderer.occ_cfg["max_dentro_mm"] / 1000.0)
                     if q_ is not None:                 # punta estimada DENTRO del tejido: solo para el oclusor
@@ -2341,6 +2384,9 @@ class Sim3D:
         self.jaw_cal = None if st is None else st[1]
         if not jc.active and jc.result is not None and jc.result is not self.jaw_cal_result:
             self.jaw_cal_result = jc.result
+            if getattr(self, "jaw_auto", None) is not None:
+                for h_ in (jc.done or {}):
+                    self.jaw_auto.marcar_manual(str(h_))     # 1.3.70: la calibracion manual (c) gana
             for h_, m_ in jc.align.items():
                 self.__dict__.setdefault("align_models", {})[h_] = m_              # 1.3.48: se aplica de inmediato a la punta de interaccion
             for h_, v_ in (getattr(jc, "k_fusion_por_mano", None) or {}).items():
@@ -2522,6 +2568,10 @@ class Sim3D:
             d["version"] = __version__; d["fecha"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             if jc.done:
                 d.setdefault("mordazas", {}).update({k: [round(a, 4), round(b, 4)] for k, (a, b) in jc.done.items()})
+                _sn = bool(getattr(getattr(self, "tracker", None), "scale_norm", False))      # 1.3.70: unidades de cada mano (adimensional o px/unidad)
+                d.setdefault("escala_norm", {}).update({k: _sn for k in jc.done})
+                for k in jc.done:
+                    (d.get("auto_mordazas") or {}).pop(k, None)         # la manual sustituye a la automatica
             if jc.align:
                 from endotrainer.tracking.jaw_calib import alineacion_a_json
                 d.setdefault("alineacion", {}).update({k: alineacion_a_json(m) for k, m in jc.align.items()})
@@ -2546,6 +2596,33 @@ class Sim3D:
             print("[pinza] no se pudo guardar la calibración:", e)
             return False
 
+    def cal_save_auto(self):
+        """1.3.70: guarda los umbrales automaticos (auto_mordazas) en el archivo de calibracion, sin tocar la calibracion manual."""
+        path = getattr(self, "cal_path", None); ja = getattr(self, "jaw_auto", None)
+        if not path or ja is None or not ja.thr:
+            return False
+        import json as _json
+        try:
+            d = {}
+            if os.path.exists(path):
+                with open(path, "r", encoding="utf-8") as f:
+                    d = _json.load(f)
+                    d = d if isinstance(d, dict) else {}
+            am = d.setdefault("auto_mordazas", {})
+            for h, thr in ja.thr.items():
+                if h in ja.manual or ja.estado.get(h) != "ok":
+                    continue
+                am[h] = {"umbrales": [round(thr[0], 4), round(thr[1], 4)], "escala_norm": bool(ja.scale_norm),
+                         "observado": list(ja.obs.get(h) or ()), "fecha": datetime.now().strftime("%Y-%m-%d %H:%M:%S")}
+            tmp = path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                _json.dump(d, f, ensure_ascii=False, indent=1)
+            os.replace(tmp, path)
+            return True
+        except (OSError, ValueError) as e:
+            print("[pinza auto] no se pudo guardar:", e)
+            return False
+
     def cal_load(self, path, cfg_hands=()):
         """Carga umbrales y alineacion del archivo. Los umbrales de config.yaml (cfg_hands) tienen prioridad."""
         import json as _json
@@ -2560,13 +2637,31 @@ class Sim3D:
         if not isinstance(d, dict):
             return {}
         out = {}
+        sn_ = bool(getattr(getattr(self, "tracker", None), "scale_norm", False)); ja_ = getattr(self, "jaw_auto", None)
+        en_ = d.get("escala_norm") if isinstance(d.get("escala_norm"), dict) else {}
         for h, pair in (d.get("mordazas") or {}).items():
             try:
                 lo, hi = float(pair[0]), float(pair[1])
             except (TypeError, ValueError, IndexError, KeyError):
                 continue
+            # 1.3.70: unidades de la calibracion (flag por mano; archivos viejos: adimensional si el umbral de cierre es >= 0,9)
+            u_norm = bool(en_[h]) if h in en_ else lo >= 0.9
+            if sn_ != u_norm and h not in cfg_hands:
+                out.setdefault("unidades_distintas", []).append(h)
+                print(f"[pinza] calibración manual de {h} en otras unidades ({'adimensional' if u_norm else 'px/unidad'}) que las actuales "
+                      f"({'adimensional' if sn_ else 'px/unidad'}): se ignora; recalibra con la tecla c a la altura de trabajo (mientras, calibración automática)")
+                continue
             if self.grasp is not None and h not in cfg_hands and lo < hi:
                 self.grasp.thr[str(h)] = (lo, hi); out.setdefault("mordazas", []).append(h)
+                if ja_ is not None:
+                    ja_.marcar_manual(str(h))
+        for h, v in (d.get("auto_mordazas") or {}).items() if isinstance(d.get("auto_mordazas"), dict) else ():
+            try:
+                lo, hi = float(v["umbrales"][0]), float(v["umbrales"][1])
+            except (TypeError, ValueError, IndexError, KeyError):
+                continue
+            if ja_ is not None and bool(v.get("escala_norm", False)) == sn_ and lo < hi and h not in cfg_hands and h not in ja_.manual:
+                ja_.cargar(str(h), (lo, hi)); self.grasp.thr[str(h)] = (lo, hi); out.setdefault("auto", []).append(h)
         from endotrainer.tracking.jaw_calib import alineacion_de_json
         for h, m in (d.get("alineacion") or {}).items():
             mm = alineacion_de_json(m) if isinstance(m, dict) else None
@@ -2638,12 +2733,14 @@ class Sim3D:
                    "pinza_virtual_config_ignorada": dict(getattr(self, "pinza_virtual_cfg", None) or {}),
                    "pinza_virtual_frames_dibujadas": dict(getattr(self, "pinza_virtual_frames", None) or {}),
                    "apertura_auto": (self.apertura_auto.report() if getattr(self, "apertura_auto", None) is not None else {}),
+                   **({"jaw_auto": self.jaw_auto.report()} if getattr(self, "jaw_auto", None) is not None else {}),     # 1.3.70
                    "pose_congelada": {"activada": bool(getattr(self, "pose_congelada_on", True)),
                                       "frames": getattr(self, "cal_pose_frames", 0),
                                       "congelados": getattr(getattr(self, "cal_pose", None), "freezes", 0),
                                       "movimientos_detectados": getattr(getattr(self, "cal_pose", None), "moves", 0)}},
                "eje_vastago": self.shaft.report(),
                "profundidad": dict(self.depth_cfg),
+               **({"perfil_170": dict(self.perfil_170)} if getattr(self, "perfil_170", None) else {}),     # 1.3.70
                "oclusion_pinza": self.occ_report(),
                "collar": {"activado": self.collar is not None, "estado": {k: dict(v) for k, v in self.collar_status.items()}},
                "raton": {"activado": bool(self.mouse.get("enabled", True)), "mano": self.mouse.get("hand"),
@@ -3216,6 +3313,10 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
     if gate:
         print("[bloqueado]", gate)
         return {"action": "bloqueado", "procedure": procedure, "motivo": gate}
+    from . import v170                                      # 1.3.70: perfil de uso real con el contexto (glfw, vision_worker, One Euro, jaw_scale_norm...)
+    _perfil = v170.perfil_on(local_cfg, procedure)
+    _avisos170 = v170.avisos_config(local_cfg, _perfil)
+    local_cfg = v170.local_defecto(local_cfg, _perfil)
     from endotrainer.core.camera import Camera, ScoringClock, camera_kwargs
     cc = local_cfg.get("camera", {})
     w, h = cc.get("width", 1280), cc.get("height", 720)
@@ -3236,6 +3337,11 @@ def run_live(local_cfg, camera_index=None, test=False, preset="auto", backend_na
             gl_win.close()
         raise
     sim.display_backend = "glfw" if gl_win is not None else "opencv"
+    sim.perfil_170 = {"activo": bool(_perfil), "avisos_config": list(_avisos170), "display": sim.display_backend} if _perfil else None
+    if _perfil:
+        print("    Perfil 1.3.70 (contexto): One Euro, jaw_scale_norm, vision_worker, glfw, proxy de contacto, jaw_auto (perfil_170: off lo apaga)")
+        for a_ in _avisos170:
+            print("    [aviso perfil 1.3.70]", a_)
     from .textsafe import clean_alumno
     sim.alumno = clean_alumno(alumno)
 

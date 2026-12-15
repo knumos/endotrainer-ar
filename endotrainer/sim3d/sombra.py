@@ -19,7 +19,8 @@ APROXIMADOS (criterio visual, no clinico)."""
 import numpy as np
 
 SOMBRA_DEFAULT = {"activa": True, "intensidad": 0.45, "radio_mm": 7.0, "aviso_mm": 3.0, "contacto_mm": 0.5,
-                  "altura_max_mm": 30.0, "vastago_mm": 80.0, "vastago_intensidad": 0.6}
+                  "altura_max_mm": 30.0, "vastago_mm": 80.0, "vastago_intensidad": 0.6,
+                  "contexto_altura": False}   # 1.3.70: la altura de la punta tambien cuenta los organos del contexto (OFF = 1.3.69)
 MAX_TOOLS = 2
 
 
@@ -85,6 +86,30 @@ def surface_height_under(tissue, p):
     return None if not len(near) else float(near[:, 2].max())
 
 
+def altura_contexto(tissue, p, hmax, paso=0.001):
+    """1.3.70: z de la superficie de los organos del contexto justo debajo de p (primer cruce del SDF a 0 bajando hasta hmax) o None.
+    Una sola llamada vectorizada al SDF (hmax/paso muestras). Solo lectura; no toca el tejido."""
+    cc = getattr(tissue, "ctx_contacto", None)
+    if cc is None or getattr(cc, "g", None) is None or not len(getattr(cc, "organos", ())):
+        return None
+    p = np.asarray(p, float)
+    if p.shape != (3,) or not np.isfinite(p).all():
+        return None
+    n = int(max(2, round(hmax / paso))) + 1
+    zs = p[2] - np.arange(n) * paso
+    P = np.repeat(p[None], n, 0); P[:, 2] = zs
+    d = np.asarray(cc.g.sdf(P)).min(1)
+    ins = np.nonzero(d <= 0.0)[0]
+    if not len(ins):
+        return None
+    i = int(ins[0])
+    if i == 0:
+        return float(p[2])                            # la punta ya esta dentro/en la superficie
+    d0, d1 = float(d[i - 1]), float(d[i])
+    f = d0 / max(d0 - d1, 1e-12)
+    return float(zs[i - 1] + (zs[i] - zs[i - 1]) * f)
+
+
 def project_tools(tools, tissue, sc):
     """tools del render ([{pos, axis, ...}]) -> uniforms (n, A[2x3], B[2x3], P[2x4]) del shader. A = punta, B = punto
     del vastago a vastago_mm; P = (radio, alpha, anillo, contacto). Puntas no finitas o sin tejido debajo: sin mancha."""
@@ -99,6 +124,10 @@ def project_tools(tools, tissue, sc):
         ax = np.asarray(tl.get("axis", (0, 0, 1)), float); L = np.linalg.norm(ax)
         ax = ax / L if L > 1e-9 and np.isfinite(ax).all() else np.array([0.0, 0.0, 1.0])
         z = surface_height_under(tissue, p)
+        if sc.get("contexto_altura"):                 # 1.3.70: sombra de contacto tambien sobre higado/lecho/organos del contexto
+            zo = altura_contexto(tissue, p, sc["altura_max_mm"] / 1000.0)
+            if zo is not None and (z is None or zo > z):
+                z = zo
         r, a, ring, ct = params_for_height(None if z is None else p[2] - z, sc)
         A[n] = p; B[n] = p + ax * sc["vastago_mm"] / 1000.0; P[n] = (r, a, ring, ct)
         n += 1

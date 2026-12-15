@@ -22,8 +22,8 @@ class TestDefaultsYMigracion(unittest.TestCase):
         cfg = yaml.safe_load(open(os.path.join(ROOT, "config.yaml.example"), encoding="utf-8"))
         self.assertEqual(CONFIG_VERSION, 4); self.assertEqual(cfg["config_version"], 4)
         t = cfg["tracking"]
-        self.assertIn(t["vision_worker"], (False, "off"))      # YAML 1.1: off == false
-        self.assertFalse(t["jaw_robust"]); self.assertFalse(t["jaw_scale_norm"])
+        self.assertIn(t.get("vision_worker", False), (False, "off"))      # YAML 1.1: off == false (1.3.70: la plantilla ya no fija la clave)
+        self.assertFalse(t["jaw_robust"]); self.assertFalse(t.get("jaw_scale_norm", False))
         self.assertTrue(t["depth"].get("enabled", True))            # la profundidad sigue ON (1.3.36)
 
     def test_vision_worker_off_por_defecto(self):
@@ -136,8 +136,8 @@ class TestCodigo(unittest.TestCase):
 
     def test_version(self):
         import endotrainer, json
-        self.assertEqual(endotrainer.__version__, "1.3.69")
-        self.assertEqual(json.load(open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8"))["version"], "1.3.69")
+        self.assertEqual(endotrainer.__version__, "1.3.70")
+        self.assertEqual(json.load(open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8"))["version"], "1.3.70")
 
 
 @unittest.skipUnless(HAVE_SIM, "requiere taichi + moderngl")

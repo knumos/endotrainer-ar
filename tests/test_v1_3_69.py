@@ -89,7 +89,7 @@ class Configuracion(unittest.TestCase):
         for k in FLAGS_GRASP:
             self.assertTrue(c["grasp"][k], k)
         self.assertTrue(c["clear"]["diseccion_roma"]); self.assertEqual(c["vesicula"]["union_hold_s"], 0.3); self.assertTrue(c["vesicula"]["perf_episodio"])
-        self.assertFalse(c["grasp"]["slip"])                            # grasp.slip NO se enciende
+        self.assertTrue(c["grasp"]["slip"])                             # 1.3.70: grasp.slip ON con el contexto (aprobado 14 dic 18:21)
         self.assertEqual(c["grasp"]["radius"], app3d.proc_cfg("colecistectomia")["grasp"]["radius"])
 
     def test_clave_explicita_manda_y_no_muta(self):
@@ -407,7 +407,7 @@ class Oclusion(unittest.TestCase):
 class Version(unittest.TestCase):
     def test_version(self):
         import endotrainer
-        self.assertEqual(endotrainer.__version__, "1.3.69")
+        self.assertEqual(endotrainer.__version__, "1.3.70")
 
 
 if __name__ == "__main__":
