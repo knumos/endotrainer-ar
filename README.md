@@ -2,42 +2,45 @@
 
 Prototipo de realidad aumentada para entrenar cirugía laparoscópica y de mínima invasión en un box-trainer, con instrumentos reales y una cámara USB.
 
-An augmented-reality prototype for practicing laparoscopic and minimally invasive surgery in a box trainer, using real instruments and a USB camera.
+*English: augmented-reality prototype for practicing laparoscopic and minimally invasive surgery in a box trainer with real instruments and a USB camera. The documentation is in Spanish; the English text of earlier versions was removed because it had fallen behind.*
 
-**Versión actual / Current version: 1.3.60.** Repositorio: [knumos/endotrainer-ar](https://github.com/knumos/endotrainer-ar).
+**Versión actual: 1.3.70** (`endotrainer.__version__`). Repositorio: [knumos/endotrainer-ar](https://github.com/knumos/endotrainer-ar).
 
 ---
 
-## Español
+## Qué es
 
-### Qué es
-
-Endotrainer AR superpone anatomía esquemática, pasos guiados y alertas sobre el video de una cámara USB apuntada a un box-trainer. El modo recomendado es el **simulador 3D** (`main3d.py`): tejido volumétrico con física XPBD en GPU (Taichi: CUDA, y si no hay CUDA, Vulkan o CPU), render OpenGL y registro con una hoja de marcadores ArUco. Hay una versión modular 2D (`main.py`) como respaldo si el 3D no arranca.
+Endotrainer AR superpone anatomía esquemática, pasos guiados y alertas sobre el video de una cámara USB apuntada a un box-trainer. El modo recomendado es el **simulador 3D** (`main3d.py`): tejido volumétrico con física XPBD en GPU (Taichi: CUDA, y si no hay CUDA, Vulkan o CPU), render OpenGL y registro con marcadores ArUco. Hay una versión modular 2D (`main.py`) como respaldo si el 3D no arranca.
 
 Está pensado para práctica personal y, más adelante, para residentes. La anatomía es esquemática y aproximada (posiciones y grosores elegidos para el box-trainer, no anatomía real ni a escala). La puntuación es orientativa y **no está validada clínicamente**.
 
-### Características
+## Características
 
-- **Seguimiento de instrumentos** con cámara: cintas mate cian (mano izquierda) y verde (mano derecha) en las mordazas, para estimar posición y apertura (abierta/cerrada). También se puede practicar con el ratón o con un laparoscopio virtual, sin cámara.
-- **Calentamiento tipo FLS** (v1.3.46), con las pinzas reales, sobre una almohadilla alineada con la hoja ArUco. Cinco drills: puntería, agarre y colocación, transferencia bimanual, clips y corte de forma. Puntuación orientativa estilo FLS (**aproximada; no está validada contra FLS ni es una métrica clínica**), progresión adaptativa por alumno (estudiante → residente → cirujano) con **bloqueo obligatorio** desde la 1.3.47 (un drill abre con ≥ 2★ en el anterior; el instructor puede dejar a un alumno «libre») y panel *Mi progreso* con pestañas de procedimientos, habilidades e instructor (todos los alumnos). Umbrales de estrellas, bloqueo y qué cuenta como corte son configurables en `config.yaml`.
-- **Procedimientos 3D** (menú gráfico agrupado en niveles N0–N4; la jerarquía recomienda, no bloquea):
-  - Linfadenectomía pélvica y disección
-  - Anastomosis: intestino delgado, colon, íleo-cólica, colorrectal, gastroyeyunal y esofagogástrica (Ivor Lewis)
-  - TAMIS (escisión de espesor completo y cierre del defecto)
-  - VATS izquierda (linfadenectomía 4L / 7 / 10L)
-  - Uniportal (sleeve bronquial)
-  - Ivor Lewis en tres fases (abdominal, torácica y anastomosis)
-  - Hemicolectomía derecha e izquierda (control vascular y disección D2)
-  - Gastrectomía distal
-  - Resección anterior baja
-  - Apendicectomía laparoscópica
-  - Colecistectomía laparoscópica con visión crítica de seguridad (CVS)
+- **Seguimiento de instrumentos** con cámara: cintas mate cian (mano izquierda) y verde (mano derecha) en las mordazas, para estimar posición y apertura (abierta/cerrada). También se puede practicar con el ratón o con el laparoscopio virtual, sin cámara.
+- **Calentamiento tipo FLS** (1.3.46) con las pinzas reales: puntería, agarre y colocación, transferencia bimanual, clips y corte de forma. Puntuación orientativa (**aproximada; no validada contra FLS ni métrica clínica**), progresión adaptativa por alumno (estudiante → residente → cirujano) con **bloqueo obligatorio** desde la 1.3.47 (un drill abre con ≥ 2★ en el anterior; el instructor puede dejar a un alumno «libre») y panel *Mi progreso* (procedimientos, habilidades, instructor). Umbrales de estrellas, bloqueo y qué cuenta como corte son configurables en `config.yaml`.
+- **Procedimientos 3D** (el menú gráfico los agrupa en niveles N0–N4; la jerarquía recomienda, no bloquea):
+
+| Procedimiento | Argumento de `run3d_windows.bat` / `run3d.sh` |
+| --- | --- |
+| Linfadenectomía pélvica y disección | `pelvis` |
+| Anastomosis de intestino delgado | `anastomosis` |
+| Anastomosis colocólica / ileocólica / gastroyeyunal / colorrectal | `anastomosis_colon`, `anastomosis_ileocolica`, `anastomosis_gastroyeyunal`, `anastomosis_colorrectal` |
+| TAMIS (escisión de espesor completo) y cierre del defecto | `tamis`, `tamis_cierre` |
+| VATS izquierda (linfadenectomía 4L / 7 / 10L) | `vats` |
+| Uniportal (sleeve bronquial) | `uniportal` |
+| Ivor Lewis en tres fases (abdominal, torácica, anastomosis esofagogástrica) | `ivor_abdominal`, `ivor_toracica`, `ivor_anastomosis` |
+| Hemicolectomía derecha e izquierda (control vascular y D2) | `hemicolectomia_der`, `hemicolectomia_izq` |
+| Gastrectomía distal | `gastrectomia_distal` |
+| Resección anterior baja | `resection_anterior_baja` |
+| Apendicectomía laparoscópica | `apendicectomia` |
+| **Colecistectomía laparoscópica** con visión crítica de seguridad (CVS); con el contexto anatómico encendido (por defecto) es la versión **realista** (ver más abajo) | `colecistectomia` |
+
 - Pasos guiados en pantalla, alertas al acercarse a estructuras críticas, resumen de sesión y registro local de progreso.
 - Asistente de primer uso (cámara, colores, hoja ArUco) y autodiagnóstico.
 
-La matriz de funciones (incluida la comparación histórica con la versión web) está en [FEATURES.md](FEATURES.md). La guía paso a paso está en [docs/GUIA_PRIMER_USO.md](docs/GUIA_PRIMER_USO.md).
+La matriz de funciones está en [FEATURES.md](FEATURES.md). La guía paso a paso está en [docs/GUIA_PRIMER_USO.md](docs/GUIA_PRIMER_USO.md). El perfil de uso real de la 1.3.70 está en [docs/PERFIL_1_3_70.md](docs/PERFIL_1_3_70.md).
 
-### Capturas
+## Capturas
 
 Las vistas previas del simulador 3D están en `docs/` (la carpeta `screenshots/` del árbol actual solo contiene un `.gitkeep`).
 
@@ -74,16 +77,19 @@ Capturas reales del simulador en [`docs/manual/`](docs/manual/), generadas sin c
 | Instructor deja «libre» a un alumno | ![Instructor, alumno libre](docs/manual/progreso_instructor_libre.png) |
 | Menú de un alumno libre | ![Menú de un alumno libre](docs/manual/menu_libre.png) |
 
-### Hardware
+
+## Hardware
 
 - Un box-trainer laparoscópico y una **cámara USB** (puerto directo, sin hub).
-- La **hoja ArUco** de [docs/imprimir/hoja_aruco_A4.pdf](docs/imprimir/hoja_aruco_A4.pdf), impresa en A4 apaisado al 100 % («tamaño real», no «ajustar a página»), en papel mate. Cada cuadrado negro debe medir 25 mm.
+- **Marcadores ArUco de registro** (IDs 0-3, `DICT_4X4_50`, 25 mm de lado, centros en un rectángulo de 150 × 100 mm). Dos opciones equivalentes en geometría:
+  - **Placa impresa en 3D, una sola pieza negra** ([tools/aruco_placa/](tools/aruco_placa/README.md)): solo se imprime lo negro (un filamento, PLA negro mate); el blanco es la superficie blanca mate de la caja. Al ser rígida, la posición relativa de los 4 marcadores queda fijada por la impresión, **sin recalibrar nada ni tocar código**. Los STL están en `tools/aruco_placa/stl/`.
+  - **Hoja de papel** [docs/imprimir/hoja_aruco_A4.pdf](docs/imprimir/hoja_aruco_A4.pdf), impresa en A4 apaisado al 100 % («tamaño real», no «ajustar a página»), en papel mate. Cada cuadrado negro debe medir 25 mm.
 - **Cinta mate cian** en las mordazas del instrumento izquierdo y **cinta mate verde** en las del derecho (una vuelta por mordaza, no las dos mordazas juntas).
 - Opcional: collar ArUco de papel para el vástago ([docs/imprimir/collar_pinzas_aruco.pdf](docs/imprimir/collar_pinzas_aruco.pdf)). Va desactivado por defecto desde la 1.3.20.
 - **Python 3.10, 3.11 o 3.12** para el motor 3D (Taichi no publica ruedas para 3.13 o superior). En Windows se recomienda una GPU NVIDIA con driver reciente; no hace falta instalar el CUDA Toolkit.
 - Se ha trabajado y ajustado el motor en un portátil con **NVIDIA GeForce GTX 1050 de 4 GB** y en un portátil **Lenovo LOQ con NVIDIA GeForce RTX 5060**.
 
-### Instalación y uso
+## Instalación y actualización
 
 La guía completa está en [docs/GUIA_PRIMER_USO.md](docs/GUIA_PRIMER_USO.md).
 
@@ -97,6 +103,8 @@ La guía completa está en [docs/GUIA_PRIMER_USO.md](docs/GUIA_PRIMER_USO.md).
    - `run3d_windows.bat colecistectomia`
    - `run3d_windows.bat drill_agarre`
 6. Utilidades: `run3d_windows.bat --setup` (asistente), `--check` (diagnóstico y calidad según FPS), `--selftest` (informe en `informes`), `--2d` (versión 2D, sin GPU). `alta.bat` abre el menú con calidad alta. **`actualizar.bat`** (1.3.49) hace `git pull --ff-only` en tu clon y luego abre el simulador como `run3d_windows.bat` (si hay cambios locales que lo impiden, lo explica, hace pausa y abre la versión que ya tienes).
+
+**Actualizar a la última versión (Windows): doble clic en `actualizar.bat`.** Hace `git pull --ff-only` en tu clon y luego abre el simulador como `run3d_windows.bat` (acepta los mismos argumentos, p. ej. `actualizar.bat colecistectomia`). `config.yaml`, `calibracion_pinzas.json`, `sessions\` e `informes\` no se suben a git y no se tocan. Si git no está en el PATH usa el de GitHub Desktop o Git for Windows; si hay cambios locales que impiden la actualización, lo explica, hace pausa y abre la versión que ya tienes. Después de actualizar, revisa [las claves fijadas en tu `config.yaml`](#contexto-anatómico-y-perfil-de-uso-real-colecistectomía).
 
 **Linux o macOS:**
 
@@ -123,13 +131,80 @@ python main.py --camera 0
 python main.py --test          # sin cámara, imagen sintética
 ```
 
-### Estado y aviso importante
+## Calibración de las pinzas (tecla `c`)
+
+Pulsa **`c`** en el simulador 3D para la calibración guiada: se calibra **una mano cada vez** y cada paso se captura solo cuando lo que pide el cartel se ve estable ~1,5 s (abrir del todo, cerrar del todo y, con la pinza cerrada, tocar los marcadores ArUco 0-1-2-3 para la alineación de la punta). `1`/`2` recalibran solo la izquierda/derecha, `a` repite solo la alineación y `z` cancela. Detalle en la [guía](docs/GUIA_PRIMER_USO.md#calibrar-las-pinzas-una-a-una-1348).
+
+- **Hazla a la altura de trabajo** (la misma distancia de la cámara a las pinzas que usarás al operar). Es especialmente importante con `tracking.jaw_scale_norm` (activo por defecto con el contexto desde la 1.3.70), porque los umbrales quedan en unidades adimensionales ligadas a la apertura normalizada.
+- Se guarda en `calibracion_pinzas.json` (junto a `config.yaml`; no se sube a git) y se carga sola al abrir. `grasp.por_mano` en `config.yaml` manda sobre el archivo.
+- **Calibración automática (1.3.70, `tracking.jaw_auto`):** en los primeros segundos de uso y luego con adaptación lenta, el simulador ajusta los umbrales de cada mano con la apertura observada y los guarda como `auto_mordazas` en `calibracion_pinzas.json`. **La calibración manual con `c` siempre gana** (esa mano deja de ajustarse). Una calibración manual guardada en otras unidades (sin `jaw_scale_norm`) se ignora con un aviso y la automática toma el relevo hasta que recalibres con `c`.
+
+## Contexto anatómico y perfil de uso real (colecistectomía)
+
+El **contexto** de la colecistectomía añade los órganos alrededor del campo (hígado, duodeno, estómago, colon, epiplón, peritoneo), contacto que puntúa (`progreso_contexto.csv`), aspecto realista y halo en las estructuras críticas en alerta. Desde la 1.3.64 está **encendido por defecto**; se apaga con `contexto: off` en `config.yaml` o `--contexto off` en `main3d.py` (apagado = la colecistectomía de siempre). Las mejoras posteriores se encienden **solo con el contexto encendido**, cada una con su clave y respetando cualquier clave explícita de `config.yaml`:
+
+| Versión | Qué se enciende por defecto con el contexto |
+| --- | --- |
+| 1.3.64 | Contexto anatómico; amortiguamiento, retorno guiado y soporte local del tejido; `grasp.lift_pausa_aviso` y `grasp.slip_stretch` 1,65; penalizaciones de técnica de clips (Anat P1) |
+| 1.3.67–1.3.68 | **Vesícula deformable** (`sim3d_gpu.vesicula.on`; perforar la vesícula resta 5 puntos de seguridad por episodio) y los 5 efectos de render realista F6 (`render.f6`) |
+| 1.3.69 | Seis mejoras de interacción con el tejido: correa de agarre, marcador sobre el tejido, intención de agarre + agarre blando (Maryland), disección roma, perforación contada una vez por episodio con retardo de rotura de uniones, y oclusión de la pinza real que excluye los cuadros ArUco (`oclusion_pinza.excluir_aruco`) |
+| 1.3.70 | **Perfil de uso real** (`perfil_170`), ver abajo |
+
+### Perfil 1.3.70 (`perfil_170`)
+
+Lo activa la bandera `perfil_170_contexto_defecto` en `shared/sim3d_contexto.json` (bloque `contexto_cfg`), así que solo aplica en la colecistectomía **con el contexto encendido**; sin contexto el simulador es idéntico a la 1.3.69. **`perfil_170: off` en `config.yaml` revierte todo el perfil.** Qué incluye:
+
+- `sim3d_gpu.vaso_proc {on: true, legacy: false}` y `sim3d_gpu.clip.on: true` (vasos vivos y clips), `sim3d_gpu.grasp.slip: true` (el tejido resbala de la pinza si se tira demasiado).
+- **Proxy de contacto** (`sim3d_gpu.proxy`): la punta no atraviesa estructuras críticas ni hígado/órganos; el agarre, la disección y la energía usan la punta corregida, mientras que alertas, contacto con órganos y puntaje usan la punta cruda de la cámara. No se dibuja ningún instrumento.
+- **Sombra de contacto** también sobre los órganos del contexto (`sim3d_gpu.sombra.contexto_altura`; intensidad 0,45 sin cambio).
+- **Seguimiento:** filtro One Euro en la punta (`tracking.one_euro`), histéresis del ajuste de profundidad a la superficie (`tracking.depth.snap_histeresis`), `tracking.jaw_scale_norm`, `tracking.vision_worker` (visión fuera del hilo principal) y calibración automática de mordazas (`tracking.jaw_auto`).
+- **Salida glfw** (`display.backend: glfw`; requiere `pip install glfw`): si glfw falta o falla, el simulador vuelve solo a la ventana de OpenCV.
+
+La tabla completa de claves y valores por defecto está en [docs/PERFIL_1_3_70.md](docs/PERFIL_1_3_70.md) y comentada en [config.yaml.example](config.yaml.example).
+
+> **Importante: las claves fijadas en tu `config.yaml` ganan a los defectos nuevos.** Una instalación que ya tiene `display.backend: opencv`, `tracking.vision_worker: false` o `tracking.jaw_scale_norm: false` seguirá con esos valores, y `tracking.smoothing` se ignora cuando One Euro está activo. Al arrancar con el perfil, la consola imprime `[aviso perfil 1.3.70]` por cada una de esas líneas. Para usar los defectos nuevos, borra esas líneas de tu `config.yaml` (o ponlas en `glfw`/`true`/`true`) y recalibra las pinzas con `c` una vez a la altura de trabajo. La plantilla `config.yaml.example` ya no fija esas claves.
+
+## Pruebas
+
+Los tests están en `tests/` y se ejecutan con pytest **archivo por archivo**, por ejemplo:
+
+```bash
+PYTHONPATH=. python -m pytest tests/test_v1_3_70.py -q -p no:cacheprovider
+```
+
+- **No ejecutes pytest con Taichi en paralelo**: un solo proceso a la vez (el estado de Taichi/GL se comparte y una pasada larga con muchos archivos en un mismo proceso puede terminar en segmentation fault).
+- `tests/test_sim3d_m2.py` (hito 2: VATS, TAMIS, uniportal, colon, nudo y colisión) usa Taichi y el entorno con GPU; no forma parte de las pasadas rutinarias.
+- Hay fallos conocidos y ajenos a la versión: `test_perf_3d.py::HudRegions::test_hud_draws_panel_and_text_with_bounded_cache` y dos de `test_r11_tamis_pared_anterior.py::TestTamisAvisoHUD`; `test_v1_3_66.py::...test_coste_post_tejido_alta_indicativo` es una prueba de tiempos que puede fallar si el equipo está ocupado.
+
+## Estado y aviso importante
 
 Esto es un **prototipo de entrenamiento**. **No es un dispositivo médico**, no está pensado para uso clínico y no sustituye la supervisión docente ni el entrenamiento formal.
 
 La anatomía y las métricas son aproximadas. No se recogen datos de pacientes: la cámara debe apuntar solo a la caja de práctica; las sesiones se guardan en local (métricas y, si se activa, video de la caja).
 
 La carpeta [`web/`](web/) es un **simulador web anterior, congelado**. Ya no se actualiza a la par del motor 3D de escritorio.
+
+
+### Novedades de la 1.3.70
+- **Perfil de uso real** de la colecistectomía con contexto (ver arriba y [docs/PERFIL_1_3_70.md](docs/PERFIL_1_3_70.md)): vaso_proc + clip, `grasp.slip`, proxy de contacto, sombra de contacto sobre los órganos, histéresis de profundidad, One Euro, `jaw_scale_norm`, `vision_worker`, salida glfw con respaldo a OpenCV y calibración automática de mordazas. Sin contexto, todo igual que la 1.3.69; `perfil_170: off` lo revierte.
+- Calibración de mordazas: la manual (`c`) siempre gana; recalíbrala una vez a la altura de trabajo.
+- La plantilla `config.yaml.example` ya no fija `display.backend`, `tracking.vision_worker`, `tracking.smoothing` ni `tracking.jaw_scale_norm`.
+
+### Novedades de la 1.3.69
+- Seis mejoras de interacción con el tejido (correa de agarre, marcador sobre el tejido, intención + agarre blando, disección roma, perforación por episodio, oclusión sin cuadros ArUco), encendidas por defecto solo en la colecistectomía con contexto.
+
+### Novedades de la 1.3.68
+- Banderas de práctica de Anat P1/P2 (apagadas) y, aprobado por Oswaldo, vesícula deformable y efectos F6 encendidos por defecto con el contexto; `corte_cerca_clip` −3.
+
+### Novedades de la 1.3.67
+- **Vesícula deformable** (caparazón XPBD de 642 vértices, uniones al lecho rompibles, perforación y bilis); perforarla resta 5 puntos de seguridad.
+
+### Novedades de la 1.3.65–1.3.66
+- Sin banda AR de la engrapadora (ningún instrumento virtual dibujado) y caché en disco del reposo asentado.
+- Render realista F6 (película húmeda, SSS por espesor, tensión realista, isquemia distal, humo suave), apagado por defecto en 1.3.66.
+
+<details>
+<summary>Historial de novedades 1.3.47 – 1.3.64</summary>
 
 ### Novedades de la 1.3.64
 - **Engrapado sobre el tejido, vessel loop y métrica de contratracción (Bloque D, fase F4), apagado por defecto** (`sim3d_gpu.grapado.on`, `sim3d_gpu.vessel_loop.on`): la engrapadora comprime y blanquea el tejido, pide 10 s de espera en vasos y 15 s en parénquima (si disparas antes, rezuma) y deja la línea de grapas con su brecha. El vessel loop eleva un vaso vivo. La contratracción (`contratraccion_pct` en el CSV) se mide siempre, sin cambiar la física. Con el contexto encendido el duodeno ya no tapa la vista y la vesícula entra en el encuadre inicial.
@@ -251,259 +326,17 @@ La carpeta [`web/`](web/) es un **simulador web anterior, congelado**. Ya no se 
 - **Manuales con capturas** ([guía](docs/GUIA_PRIMER_USO.md), [FEATURES.md](FEATURES.md), `docs/manual/`). Las teclas R–V no cambian.
 - Los ajustes están en el bloque `entrenamiento:` de [`config.yaml.example`](config.yaml.example).
 
-### Versionado
 
-La versión actual del código es **1.3.60** (`endotrainer.__version__`). El historial local tiene cientos de commits acumulados (el detalle de cada entrega está en el historial de git). La idea de este repositorio es mantener esa evolución ordenada, con etiquetas de versión al publicar.
+</details>
 
-### Autor
+## Versionado
+
+La versión actual del código es **1.3.70** (`endotrainer.__version__`; también `version` en `shared/endotrainer_data.json`). El detalle de cada entrega está en el historial de git (un commit de funciones y uno de versión por entrega).
+
+## Autor
 
 Oswaldo Natanael González Rivera ([knumos](https://github.com/knumos)), médico residente de oncología quirúrgica en México.
 
-### Licencia
+## Licencia
 
 © 2026 Oswaldo Natanael González Rivera. Todos los derechos reservados. El código es visible como referencia; no se otorga permiso para copiarlo, modificarlo, distribuirlo ni usarlo, con fines comerciales o de cualquier otro tipo, sin autorización escrita del autor.
-
----
-
-## English
-
-### What it is
-
-Endotrainer AR overlays schematic anatomy, guided steps and alerts on a USB camera feed pointed at a laparoscopic box trainer. The recommended path is the **3D simulator** (`main3d.py`): volumetric tissue with XPBD physics on the GPU (Taichi: CUDA, falling back to Vulkan or CPU), OpenGL rendering, and registration from a printed ArUco marker sheet. A modular 2D build (`main.py`) remains as a fallback if 3D cannot start.
-
-It is meant for personal practice and, later, for residents. Anatomy is schematic and approximate (layout and thickness chosen for a box trainer, not real-scale anatomy). Scores are indicative and **not clinically validated**.
-
-### Features
-
-- **Instrument tracking** from the camera: matte cyan tape (left hand) and green tape (right hand) on the jaws, used to estimate pose and open/closed state. Practice is also possible with the mouse or a virtual laparoscope, without a camera.
-- **FLS-style warm-up drills** (v1.3.46) with real instruments on a pad aligned to the ArUco sheet. Five drills: pointing, grasp-and-place, bimanual transfer, clipping, and shape cutting. FLS-style scoring is **approximate: not validated against FLS and not a clinical metric**. Adaptive progression per trainee (student → resident → surgeon) with a **mandatory lock** since 1.3.47 (a drill opens with ≥ 2★ in the previous one; the instructor can mark a trainee "free"). *My progress* has procedure, skills and instructor tabs (all trainees). Star thresholds, the lock and what counts as cutting are configurable in `config.yaml`.
-- **3D procedures** (graphical menu grouped as levels N0–N4; the hierarchy recommends, it does not gate access):
-  - Pelvic lymphadenectomy and dissection
-  - Anastomosis: small bowel, colon, ileocolic, colorectal, gastrojejunal, and Ivor Lewis esophagogastric
-  - TAMIS (full-thickness excision and defect closure)
-  - Left VATS (lymphadenectomy of stations 4L / 7 / 10L)
-  - Uniportal bronchial sleeve
-  - Ivor Lewis in three phases (abdominal, thoracic, anastomosis)
-  - Right and left hemicolectomy (vascular control and D2 dissection)
-  - Distal gastrectomy
-  - Low anterior resection
-  - Laparoscopic appendectomy
-  - Laparoscopic cholecystectomy with a critical view of safety (CVS)
-- On-screen guided steps, alerts near critical structures, a session summary, and a local progress log.
-- First-run setup wizard (camera, colors, ArUco sheet) and a self-test.
-
-See [FEATURES.md](FEATURES.md) for the feature matrix and [docs/GUIA_PRIMER_USO.md](docs/GUIA_PRIMER_USO.md) for the first-use guide (currently in Spanish).
-
-### Screenshots
-
-3D previews live under `docs/` (the `screenshots/` folder in this tree only has a `.gitkeep`).
-
-| Procedure | Preview |
-| --- | --- |
-| Pelvic lymphadenectomy | ![Pelvic lymphadenectomy](docs/preview_py3d.png) |
-| Small-bowel anastomosis | ![Anastomosis](docs/preview_py3d_anastomosis.png) |
-| TAMIS | ![TAMIS](docs/preview_py3d_tamis.png) |
-| Left VATS | ![VATS](docs/preview_py3d_vats.png) |
-| Uniportal bronchial sleeve | ![Uniportal](docs/preview_py3d_uniportal.png) |
-
-Additional previews (hemicolectomies, Ivor Lewis, TAMIS closure, and others) are in [`docs/`](docs/).
-
-#### Warm-up drills and "My progress" (1.3.47)
-
-Real simulator screenshots in [`docs/manual/`](docs/manual/), generated without a camera with `python tools/capturas_manual.py`. The panels use **fictional example trainees**; the drill shots come from the scripted `--demo` run (synthetic markers). The in-app texts are in Spanish.
-
-| Drill (key) | Screenshot |
-| --- | --- |
-| R · Pointing | ![Pointing](docs/manual/drill_posicion.png) |
-| S · Grasp and place | ![Grasp and place](docs/manual/drill_agarre.png) |
-| T · Bimanual transfer | ![Bimanual transfer](docs/manual/drill_transferencia.png) |
-| U · Clipping | ![Clipping](docs/manual/drill_clipaje.png) |
-| V · Shape cutting | ![Shape cutting](docs/manual/drill_corte.png) |
-| End-of-drill card | ![End-of-drill card](docs/manual/tarjeta_final.png) |
-
-| Screen | Screenshot |
-| --- | --- |
-| Menu with the warm-up group and locks | ![Menu with warm-up group](docs/manual/menu_calentamiento.png) |
-| Locked drill (notice with the reason) | ![Locked drill](docs/manual/menu_bloqueado.png) |
-| My progress · Procedures | ![Procedures](docs/manual/progreso_procedimientos.png) |
-| My progress · Skills (next-level indicator) | ![Skills](docs/manual/progreso_habilidades.png) |
-| My progress · Instructor (all trainees) | ![Instructor](docs/manual/progreso_instructor.png) |
-| Instructor marks a trainee "free" | ![Instructor, free trainee](docs/manual/progreso_instructor_libre.png) |
-| Menu of a free trainee | ![Menu of a free trainee](docs/manual/menu_libre.png) |
-
-### Hardware
-
-- A laparoscopic box trainer and a **USB webcam** (direct port, no hub).
-- The **ArUco sheet** at [docs/imprimir/hoja_aruco_A4.pdf](docs/imprimir/hoja_aruco_A4.pdf), printed landscape A4 at 100% (“actual size”, not “fit to page”), on matte paper. Each black square should measure 25 mm.
-- **Matte cyan tape** on the left instrument jaws and **matte green tape** on the right (one wrap per jaw, not both jaws together).
-- Optional: a paper ArUco collar for the instrument shaft ([docs/imprimir/collar_pinzas_aruco.pdf](docs/imprimir/collar_pinzas_aruco.pdf)). It has been off by default since 1.3.20.
-- **Python 3.10, 3.11 or 3.12** for the 3D engine (Taichi does not publish wheels for 3.13+). On Windows, a recent NVIDIA driver is recommended; the CUDA Toolkit is not required.
-- The engine has been developed and tuned on a laptop with an **NVIDIA GeForce GTX 1050 4 GB** and on a **Lenovo LOQ laptop with an NVIDIA GeForce RTX 5060**.
-
-### Install and run
-
-The full walkthrough is in [docs/GUIA_PRIMER_USO.md](docs/GUIA_PRIMER_USO.md).
-
-**Windows (recommended for 3D):**
-
-1. Install Python 3.12 (3.10 or 3.11 are fine; do not use 3.13+) and enable “Add python.exe to PATH”.
-2. Update the NVIDIA driver.
-3. Unpack the repository in a path without accents or spaces, for example `C:\Endotrainer`.
-4. Double-click `run3d_windows.bat`. The first run creates `.venv3d`, installs [requirements-3d.txt](requirements-3d.txt), and opens the setup wizard.
-5. With no arguments, the launcher opens the **graphical menu**. You can also pass a procedure or drill, for example:
-   - `run3d_windows.bat colecistectomia`
-   - `run3d_windows.bat drill_agarre`
-6. Utilities: `run3d_windows.bat --setup` (wizard), `--check` (diagnostics and quality from measured FPS), `--selftest` (report under `informes`), `--2d` (2D build, no GPU). `alta.bat` opens the menu at high quality.
-
-**Linux or macOS:**
-
-```bash
-./run3d.sh                          # starts the pelvis procedure
-./run3d.sh anastomosis
-./run3d.sh colecistectomia
-# Graphical menu (bare ./run3d.sh does not open the menu; it always passes --proc):
-#   .venv3d/bin/python main3d.py --menu
-# Manual install:
-#   python3.12 -m venv .venv3d
-#   .venv3d/bin/pip install -r requirements-3d.txt
-#   .venv3d/bin/python main3d.py --proc pelvis
-```
-
-Warm-up drills are started with `python main3d.py --proc drill_agarre` (also `drill_posicion`, `drill_transferencia`, `drill_clipaje`, `drill_corte`, `drill_energia`, `drill_esponja`, `drill_nudo_virtual`, `drill_sutura_continua`, `drill_needle_targeting`, `drill_ring_tower`, `drill_recorrer_intestino`, `drill_cateter`), or on Windows with `run3d_windows.bat drill_agarre`.
-
-**2D fallback (no GPU engine):**
-
-```bash
-python3 -m venv .venv && source .venv/bin/activate   # Windows: python -m venv .venv && .venv\Scripts\activate
-pip install -r requirements.txt
-python main.py --camera 0
-python main.py --test          # no camera, synthetic image
-```
-
-### Status and disclaimer
-
-This is a **training prototype**. It is **not a medical device**, it is not intended for clinical use, and it does not replace faculty supervision or formal surgical training.
-
-Anatomy and scores are approximate. The project does not collect patient data: point the camera only at the practice box; sessions are stored locally (metrics and, if enabled, video of the box).
-
-The [`web/`](web/) folder is a **frozen earlier web simulator**. It is no longer kept in step with the desktop 3D engine.
-
-### What's new in 1.3.64
-**Stapling on tissue, vessel loop and a counter-traction metric (Block D, phase F4), off by default** (`sim3d_gpu.grapado.on`, `sim3d_gpu.vessel_loop.on`): the stapler compresses and blanches the tissue, asks for a 10 s wait on vessels and 15 s on parenchyma (firing early oozes) and leaves the staple line with its gap. The vessel loop lifts a live vessel. Counter-traction (`contratraccion_pct` in the CSV) is always measured without changing the physics. With the context on, the duodenum no longer blocks the view and the gallbladder is in the initial frame.
-- **Default change (approved by Oswaldo):** the auto-lift pause when traction exceeds the warning (`grasp.lift_pausa_aviso`) is now on, and the slip threshold (`grasp.slip_stretch`) rises to 1.65. To go back: `sim3d_gpu: {grasp: {lift_pausa_aviso: false, slip_stretch: 1.45}}` in config.yaml.
-- **Tissue physics on by default (approved by Oswaldo):** damping (`amort`), guided return after release (`retorno`) and local support (`soporte`) are ON; for the old physics set `on: false` on each under `sim3d_gpu` in config.yaml.
-- **Clip-technique penalties (Anat P1, approved by Oswaldo; with the context and `vaso_proc` on):** cut outside the cut zone −4; bipolar energy on the cystic duct = forbidden seal −10 (once per seal, no double counting); bile leak −5. Weights in `contexto_cfg.penalizaciones_p1`; `p1_*` columns at the end of progreso.csv.
-- **Cholecystectomy anatomical context on by default (approved by Oswaldo):** surrounding organs, scored contact (progreso_contexto.csv) and the realistic look without asking for them. To turn it off: `contexto: off` in config.yaml or `--contexto off`.
-
-### What's new in 1.3.63
-**Phys and Anat review fixes, no scoring changes.** With the context on, the scope starts closer (the field fills ~91 % of the image), the triangle fat ramps down smoothly and its thin edge no longer shows steps. Live-vessel events are more correct: cutting the duct without a clip reports a **bile leak** (not arterial bleeding) and seals are classified by their extent. There is an optional **clip** role (`sim3d_gpu.clip.on`, off) with a grey V clip. Several performance fixes (faster reset, the vessel mesh is no longer rebuilt every frame).
-
-### What's new in 1.3.62
-**Bleeding, control, suction and irrigation (Block D, phase F3), off by default** (`sim3d_gpu.sangrado_proc.on`, `sim3d_gpu.succion.on`): flow follows Q ∝ r⁴ (1.5 ml/s at 2 mm, capped at 3 ml/s), arteries pulse at 75 bpm with a jet and blood collects in a realistic pool; a closed grasper over the source cuts flow ×0.1, venous bleeding clots in 20 s and arterial bleeding needs a bipolar seal. With the **Suction/Irrig.** role (i/I) the closed grasper aspirates 8 ml/s and the pedal irrigates; no instrument is drawn. New CSV columns at the end (`sangre_ml`, `sangrado_control_s`, `succion_ml`, ...).
-
-### What's new in 1.3.61
-**Guided return after release (Phys review), off by default** (`sim3d_gpu.retorno: {on: false, tau_s: 0.12, fin_frac: 0.012}`): released tissue returns in ~0.3 s without rebound (0.02 mm undershoot vs 1.2 mm). Local support is anchored to the settled rest and cut stumps no longer spring back; `zonas_rigidez` warns and ignores an unknown `mat` or `mult` outside 0.1–50.
-
-**Live vessels (Block D, phase F2), off by default** (`sim3d_gpu.vaso_proc.on`): the cystic duct and cystic artery are **prestretched** curves (`vaso.prestretch` 1.2); closed bipolar + energy **seals** them (whitened, flattened), scissors **cut** them and the stumps **retract**. A cut between two seals ≥ 6 mm apart is clean; an unsealed cut **bleeds** (controlled with energy as before). With the context on, Anat's invisible clip/cut zones classify every seal and cut. Off = identical to 1.3.60. **Cholecystectomy (Anat's review, context on only):** the fat no longer reads as a block (thin ramped edge, no walls), continuous inferior liver face behind the triangle, lesser omentum with irregular edges, and the scope starts 3 cm further in along the same entry axis (`virtual_scope.avance_m`).
-
-### What's new in 1.3.60
-**Cholecystectomy closer to LAP Mentor** (Anat's spec, only with `--contexto on`; with the context off everything matches 1.3.59): **pear-shaped gallbladder** (thin neck, Hartmann pouch, ~34 mm fundus over the liver), triangle **fat with a polygonal footprint and ramped edges**, a **continuous liver** behind the triangle, cystic plate under the gallbladder, fat-covered common bile duct and **new colours** (`contexto_vesicula_color` changes the gallbladder colour; didactic references only with `contexto_ayuda: on`). **Tissue physics (Block D, phase F1), all off by default:** XPBD damping (`sim3d_gpu.amort`), local support (`sim3d_gpu.soporte`), per-zone stiffness (`sim3d_gpu.zonas_rigidez`) and grasp **slip** on over-stretch (`grasp.slip`).
-
-### What's new in 1.3.59
-**Phase 1 of the reference-video ideas (LapSim / LAP Mentor):** assistant **Freeze** (`f` / `F`) now also releases by **re-grasping with the real forceps** near the held point (`instrumentos.freeze_reagarre_mm`), shows which hand is frozen in the HUD and a small marker on the tissue (never a virtual instrument); **Hide UI** (`H`) also hides drill success messages (errors and safety alerts stay). New drills **7 · Bowel running** (`drill_recorrer_intestino`, LapSim *Handling Intestines*: hand over hand from the yellow START band to the green TARGET, configurable length, real distance in the report) and **8 · Catheter insertion** (`drill_cateter`: real scissor snip, insert the catheter, fix it with a loop). Optional detection flags, **off** by default: `tracking.jaw_eje_suave`, `tracking.jaw_ref_persist_s`.
-
-### What's new in 1.3.58
-**Soft objects in the drills:** transfer/grasp tokens are soft balls (squash with jaw closure, follow the tip, rebound; same pass/drop logic), the clipping vessel is a soft rod (left grasps/retracts, closed tips push, the clip closes progressively with the right jaw and lands only where the jaws are), and the cutting circle sits on a pinned gauze (left grasps and tensions it; the scissors only cut on a real open→close snip, closed dragging does not cut). New keys under `entrenamiento.drills.<id>.comun` (see `config.yaml.example`).
-
-### What's new in 1.3.57
-- Regression bench applied to `jaw_robust` / `jaw_scale_norm`: both stay **off** (worse on real recordings; scale_norm needs recalibration).
-- Optional `tracking.jaw_tip_curva` (curved Maryland/scissors tip), `tracking.jaw_ref_semilla` (seed jaw_ref from the calibration file).
-- `--setup`: key **b** on the summary locks current exposure / white balance into config.yaml.
-- `tools/fundas_mordaza/fundas_canto_distal.py`: Maryland and scissors caps with a distal tip cap (STL + previews).
-
-### What's new in 1.3.56
-
-**Bimanual handoff fixed and replay bench.** The transfer drill counted 0 handoffs because the right tip was estimated ~4 cm too high (monocular depth) and far in XY; the handoff is now measured in the image (distance to the ray), dropping needs a sustained OPEN and a dropped piece can be caught for 0.35 s. On the real recording: 3 handoffs, 1 goal (was 0).
-**Replay:** set `session.record_video: true`, train, then run `tools/replay_video.py sessions/video --config config.yaml --calib calibracion_pinzas.json --out base.json` (`--baseline base.json` to compare) and `tools/replay_sim.py <avi> --drill drill_transferencia ...`.
-
-- **Virtual forceps removed:** no virtual instrument is drawn in any mode (`render.pinza_virtual*` keys are ignored). What looked like a white virtual forceps sinking into the model was the real-forceps occluder showing the white sheet; the occluder now reveals only forceps-like pixels (dark or cap-coloured), always in front of the tissue, placed on the real tip ray.
-
-### What's new in 1.3.55
-
-- **No "ghost" virtual forceps:** with `render.pinza_virtual: false` no instrument is drawn while the camera tracking is active, even if the tracker loses a hand (before, a hand frozen with Freeze and then lost by the tracker was drawn as a virtual forceps). Only the mouse cursor (`u`) is drawn. Text values in `config.yaml` (`"false"`) no longer count as true.
-- **Automatic jaw-opening threshold (`tracking.apertura_auto`):** if the calibrated OPEN threshold is never reached (e.g. calibrated with the jaws very wide/near the camera, working farther away) an effective one is used and a warning is printed; recalibrate that hand with key `1` (left) or `2` (right) at working distance.
-
-### What's new in 1.3.54
-
-- **Realistic wet-tissue shader (`render.shader_realista`, on by default in cholecystectomy):** LAP Mentor-like look without leaving Python/ModernGL. Two specular lobes (sharp serous film + broad sheen) under the coaxial laparoscope light, approximate subsurface scattering, per-material procedural relief in rest coordinates (does not slide when the mesh deforms): golden lobulated **fat** with grooves and capillaries, translucent olive **gallbladder** with a capillary network, red-brown **liver bed** with micro-lobules, **ducts and arteries** with tubular gloss and Fresnel rim, pink **duodenal serosa** with subserosal vessels. Crease and contact occlusion, reddish cavity bounce, optical vignette and ACES filmic tone mapping (wet highlights no longer clip to flat white).
-- **Key `w`:** toggles realistic / classic look live (no recompile). In `config.yaml`: `render: {shader_realista: true}` enables it for any procedure and `false` disables it (image identical to 1.3.53).
-
-### What's new in 1.3.53
-
-- **Needle Targeting (drill D, `drill_needle_targeting`):** 3D targets at different heights and orientations (4/5/6 by level). Pass the curved needle tip through the centre of the active (yellow) target; the ring turns **green** when the needle enters nearly along the normal (≤ 30/25/20° by level) and **yellow** when oblique. Hitting the rim or dropping the needle is penalized; at resident and surgeon levels each target asks for a hand (forcing a needle **transfer**). Pronation/supination arrows (`l`/`L`), **Reset Needle** with `N` or the button.
-- **Ring Tower Transfer (drill O, `drill_ring_tower`):** flexible (XPBD, clamped base) curved and tilted rods with coloured rings. Grab the ring, **slide it along the curve** off the tip, transfer it to the other hand and thread it on the tower of the same colour. Forcing the rod turns it **amber** and then **red** with a red halo, counted as excessive force.
-- **AR anatomy (`anatomia_ar`, key `A`; `D` switches preset):** anatomical zones glued to the 3D surface (pelvis/rectum: ureter, iliac and mesenteric vessels; VATS: pulmonary hilum and artery, phrenic nerve; inguinal: bladder, triangles of doom and pain). Touching with the **blunt grasper** lights the zone with a semi-transparent green patch and its label; quiz mode with hits and errors.
-- **Stapler (`engrapadora`):** new role in the quick selector (`i`/`I`). **35 mm vascular** or **60 mm linear** cartridge (`G`), green AR alignment band (amber when the vessel sticks out), compression with an HUD bar (**3 s practice / 10 s realistic**, `M`) and firing with the pedal (space): two silver staple lines and a clean cut between them; no bleeding when the vessel lay inside the zone.
-- **Fix:** in the OpenCV window the **up arrow** no longer triggers *Reset Needle* (it arrived as the letter `R`); only `N` or the button now.
-- New metrics appended **at the end** of the CSVs: `dianas_limpias`, `anillos_colocados`, `flexion_excesiva_eventos`, `anatomia_aciertos`, `anatomia_errores`, `grapados`.
-
-### What's new in 1.3.52
-
-- **Suturing and knot tying with a virtual thread (no physical suture):** a 3D curved needle (½ circle, 12 mm radius) is picked up by closing the jaws on it and follows the instrument axis; closing the other instrument on it gives a **jump-free hand-to-hand transfer**. Deformable XPBD thread (blue with a **yellow tail**, last ~15 %) with self-collision and collision with both instruments, so it can be **wrapped around the needle driver**. **Reset Needle**: key `N` or the button at the bottom left.
-- **Guided needle passes:** **yellow** dot = active target, turns **green** when passed; green ring when the needle enters nearly perpendicular (≤ 20° from the normal), yellow otherwise. Each stitch pulled through and tensioned **visibly approximates the wound edges**.
-- **Intracorporeal knot:** thread winding around the other instrument is counted (1 turn = half knot, 2 = surgeon's knot); grabbing the yellow tail and **pulling square** (opposite directions) with enough tension shows a **green flash** and locks the closure. Missing tension or non-opposite pull: *"Aprieta más el nudo"* / *"Tensa en escuadra"*.
-- **Straight-instrument guidance:** curved green **pronation/supination** arrows around the shaft when the needle plane is off (`l` = pronate, `L` = supinate the needle in the driver, since the camera cannot see instrument roll) and a **step micro-guide** at the bottom left (hidden with `H`).
-- **Two new exercises:** **Virtual knot** (drill Y, `drill_nudo_virtual`) and **Running suture** (drill Z, `drill_sutura_continua`: 4 railroad stitches + final knot), with uniform metrics (economy, collisions, excessive thread tension, out-of-view).
-
-### What's new in 1.3.51
-
-- **Energy dissection (drill W, `drill_energia`):** fascia that vaporizes with monopolar/hook over a vessel plane; the **LigaSure-style bipolar** (closed jaws + energy) seals progressively (`Max` ~1.0 s, `Min` ~1.5 s; key `e`), flattens the vessel and turns it from red to white and to char if overdone, with on-screen **Seal / Cut** indicators. Cutting between two seals far enough apart (6–8 mm by level) gives a **clean cut**; cutting an unsealed vessel triggers **pulsatile arterial bleeding** that pools and is stopped instantly by coagulating the stump (logged as a complication).
-- **Mobile suture sponge (drill X, `drill_esponja`):** the sponge is a rigid body with stick-slip friction; pushing the needle without holding it (counter-traction with the other forceps on its edge) makes it slide and rotate.
-- **Quick instrument selector per hand** (same physical forceps): bar at the bottom right or keys `i` (left) / `I` (right): Grasper, Maryland, Scissors, Bipolar, Monopolar/Hook, Stapler, Suction/Irrigation. **Freeze** for the assistant hand (`f`; `F` the other one) keeps traction without holding it, and **Hide UI** (`H`) hides the panels. The pedal (space) also powers the hand with an energy role.
-- **Visual feedback instead of haptics:** tension map on the tissue (neutral → amber → red, `render.mapa_tension`) and short effects: cyan ring on a good grasp, red halo for forceps collisions or excessive traction, sparks/smoke (monopolar), blue arc (bipolar), bleeding jet and coagulation flash.
-- **Uniform metrics** in every exercise (motion economy per hand, forceps collisions, time under excessive tension, out-of-field events), appended **at the end** of `progreso.csv` and `entrenamiento.csv`. They only penalize the new exercises: earlier scores do not change.
-- Groundwork for Blocks B and C: `ToolCollider` (one capsule per forceps), the `fx_events` queue and the `curve_xpbd` thread solver (NumPy, tested).
-
-### What's new in 1.3.50
-
-- **No virtual forceps in any mode:** the tracked hands' forceps are no longer drawn in the virtual laparoscope (`v`) either (`render.pinza_virtual: false`; `true` restores it). Tracked tips remain the interaction points.
-- **Depth with closed forceps and no earlier open frame** (e.g. entering an exercise already closed): the merged two-sleeve area is divided by that hand's `k_fusion` (calibrated, saved in `calibracion_pinzas.json`; 1.5 if missing) before applying its `marker_mm`. Previously the tip floated above the tissue.
-- **Calibration crosshair uses lens distortion** (`dist`) and **tighter border continuity** (`tracking.jaw_border_continuity_frac: 0.10`, ~70 px at 720p).
-
-### What's new in 1.3.49
-
-- **Tip = distal end of the sleeve** (not its centroid, which sat ~9-10 mm behind with 11-19 mm sleeves). Same point with the forceps open (2 tapes) or closed. `tracking.jaw_tip_mode: centroide` restores 1.3.48.
-- **Guided calibration easier to finish:** the top-left panel is hidden (it covered ID 0); during the touches the prompt moves to the centre, with a **crosshair on the requested marker** and the **detected tip** on screen. The sheet pose is **frozen** for the 4 touches (even when the forceps cover corners) and a warning appears if it moves. A touch counts when the requested marker is the nearest one and within 100 mm.
-- **Per-hand depth:** the 4 touches measure each forceps' effective sleeve size (`marker_mm`), corrected for the two tapes merging when closed; stored in `calibracion_pinzas.json`.
-- **2-marker sheet tracking without accumulated drift** (guards also against the last pose with ≥ 3 markers). A tape touching the image border is no longer dropped if it is the one being tracked. Colour calibration no longer demands a high minimum brightness (V min ≤ 85).
-
-### What's new in 1.3.48
-
-- **No virtual forceps in AR:** the virtual instrument is no longer drawn over the camera image (it never lined up with the real one). Tracked tips and OPEN/CLOSED stay as invisible interaction points and the real forceps still occlude the tissue. `render.pinza_virtual_ar: true` restores 1.3.47; the virtual laparoscope (`v`) still draws the instrument.
-- **Guided one-forceps-at-a-time calibration** (`C`): per hand, open → closed → 4 alignment touches on the sheet markers, with a large on-screen prompt, **auto-capture** after ~1.5 s of stability (countdown), a live colour check and the residual error in mm. `1`/`2` = one hand only, `a` = alignment only, `Z` = cancel. Saved to `calibracion_pinzas.json` and loaded automatically.
-- **ArUco sheet with 2 markers:** the pose no longer freezes; it is refined with guards (`aruco.dos_marcadores`).
-- **Second jaw tape:** the pairing distance limit scales with tape size (`tracking.jaw_second_far_size_mult`).
-- Guide with screenshots: [guide, Spanish](docs/GUIA_PRIMER_USO.md), [FEATURES.md](FEATURES.md). The R–V keys do not change.
-
-### What's new in 1.3.47
-
-- **Mandatory lock** on the drills (a drill opens with ≥ 2★ in the previous one; a forced difficulty cannot exceed the one earned). `entrenamiento.progresion.bloqueo_obligatorio: false` goes back to recommending only. Procedures are never locked.
-- **Instructor "free" mode:** in *My progress → Instructor*, `L` or a click on "Libre" opens every drill for a trainee; it is stored in `sessions/entrenamiento_desbloqueos.csv`. There are no accounts or passwords (`progresion.instructor_desbloqueo: false` disables it; `progresion.libres` fixes always-free trainees).
-- **Configurable star thresholds** (`entrenamiento.puntuacion.estrellas_2` / `estrellas_3`, defaults 60 and 85).
-- **Cutting drill (V):** a closed jaw, energy, or both count as cutting (`entrenamiento.corte.acepta`, both by default).
-- **Instructor view:** every trainee listed with the current difficulty per drill, open drills and a scrolling list; *Skills* shows the next level with a lock.
-- **Manuals with screenshots** ([guide, Spanish](docs/GUIA_PRIMER_USO.md), [FEATURES.md](FEATURES.md), `docs/manual/`). The R–V keys do not change.
-- Settings live in the `entrenamiento:` block of [`config.yaml.example`](config.yaml.example).
-
-### Versioning
-
-The current code version is **1.3.60** (`endotrainer.__version__`). Local history contains hundreds of commits; the detail of each release lives in git history. This repository is meant to keep that evolution organized, with version tags when it is published.
-
-### Author
-
-Oswaldo Natanael González Rivera ([knumos](https://github.com/knumos)), surgical oncology resident in Mexico.
-
-### License
-
-© 2026 Oswaldo Natanael González Rivera. All rights reserved. Code is visible for reference; no permission is granted to copy, modify, distribute or use it, commercially or otherwise, without the author's written permission.
-
