@@ -36,6 +36,7 @@ Config (config.yaml):
     nucleo_oscuro: false        # la compuerta 'pixel oscuro' solo cuenta en un nucleo estrecho (nucleo_frac x radio_mm) sobre mordazas/vastago;
     nucleo_frac: 1.1            #   en el halo ancho solo pasan pixeles saturados (fundas). Umbral oscuro del nucleo: umbral_oscuro_nucleo x vref
     umbral_oscuro_nucleo: 0.45  #   (la sombra de la pinza sobre la hoja blanca ya no pasa como metal)
+    nucleo_solo_mordaza: false  # 1.3.72: el nucleo estrecho solo en mordazas/punta; el vastago vuelve a la regla normal (umbral_oscuro 0.70, halo ancho)
     aruco_2d: false             # los cuadros ArUco excluidos salen de las esquinas 2D DETECTADAS (cache por id aruco_2d_cache_s), ensanchadas
     aruco_2d_dilat: 0.25        #   aruco_2d_dilat (fraccion del lado) y alargadas aruco_2d_etiqueta hacia el texto 'id N' impreso encima;
     aruco_2d_etiqueta: 0.3      #   los ids sin deteccion reciente usan la proyeccion 3D de siempre
@@ -49,9 +50,13 @@ OCC_DEFAULTS = {"enabled": True, "radio_mm": 2.5, "dilatacion": 2.5, "mordaza_ab
                 "umbral_oscuro": 0.70, "umbral_saturacion": 0.22,
                 "excluir_aruco": False, "aruco_dilat_mm": 1.5, "vastago_margen_mm": 10.0,
                 "region_sin_contexto": False, "sin_eje_sin_vastago": False, "nucleo_oscuro": False, "nucleo_frac": 1.1,
-                "umbral_oscuro_nucleo": 0.45, "aruco_2d": False, "aruco_2d_dilat": 0.25, "aruco_2d_etiqueta": 0.3, "aruco_2d_cache_s": 3.0}
+                "umbral_oscuro_nucleo": 0.45, "nucleo_solo_mordaza": False, "aruco_2d": False, "aruco_2d_dilat": 0.25, "aruco_2d_etiqueta": 0.3, "aruco_2d_cache_s": 3.0}
 # 1.3.71: lo que enciende el perfil opt-in perfil_171 (una clave explicita de oclusion_pinza manda)
 OCC_PERFIL_171 = {"region_sin_contexto": True, "sin_eje_sin_vastago": True, "nucleo_oscuro": True, "aruco_2d": True}
+# 1.3.72 (prueba en vivo: 'casi no se ven los vastagos'): lo que enciende perfil_172 encima de perfil_171. El nucleo estrecho (1.1 x radio,
+# umbral 0.45) dejaba fuera el vastago real con cualquier error de eje; sin eje de imagen no habia vastago. Ahora: nucleo solo en mordazas
+# (mas ancho y menos estricto), vastago con la regla normal y, con eje de trocar, un vastago corto (sin_eje_mm) en vez de ninguno.
+OCC_PERFIL_172 = {"nucleo_solo_mordaza": True, "nucleo_frac": 1.8, "umbral_oscuro_nucleo": 0.55, "sin_eje_sin_vastago": False}
 
 # 1.3.56 (Oswaldo, 13 dic 2026: "sigo viendo las pinzas virtuales y deforman el modelo"): la sesion 12:55-12:57 dibujo
 # CERO pinzas virtuales (pinza_virtual_frames_dibujadas = {}); lo que se veia era ESTE oclusor: una capsula geometrica
@@ -190,6 +195,32 @@ def nucleo_specs(tools, cfg, region=None):
         ax = ax / n
         ext = cfg["punta_extra_mm"] / 1000.0
         specs.append(([p - ax * ext, p + ax * 0.012], r, 10, 2))
+        if cfg.get("nucleo_solo_mordaza"):
+            continue                                   # 1.3.72: el vastago no entra en el nucleo (va en nucleo_vastago_specs con la regla normal)
+        eje = tl.get("occ_eje", True)
+        if eje is False and cfg.get("sin_eje_sin_vastago"):
+            continue
+        L = float(np.clip(tl.get("len", 0.12), 0.012, 0.40)) if eje else cfg["sin_eje_mm"] / 1000.0
+        seg = [p + ax * 0.008, p + ax * max(L, 0.012)]
+        if cfg.get("excluir_aruco") and region is not None:
+            seg = recortar_vastago(seg[0], seg[1], region) or [p + ax * 0.008, p + ax * 0.012]
+        specs.append((list(seg), r, 10, 2))
+    return specs
+
+
+def nucleo_vastago_specs(tools, cfg, region=None):
+    """1.3.72 (nucleo_solo_mordaza): capsulas ANCHAS (radio_mm x dilatacion, como el oclusor) del vastago: alli la compuerta vuelve a la regla
+    normal (umbral_oscuro). Solo una mascara del postproceso; nunca se dibujan."""
+    specs = []
+    r = float(cfg["radio_mm"]) * float(cfg["dilatacion"]) / 1000.0
+    for tl in tools:
+        if not tl.get("occ"):
+            continue
+        p = np.asarray(tl.get("occ_pos", tl["pos"]), float); ax = np.asarray(tl["axis"], float)
+        n = float(np.linalg.norm(ax))
+        if not np.all(np.isfinite(p)) or n < 1e-9:
+            continue
+        ax = ax / n
         eje = tl.get("occ_eje", True)
         if eje is False and cfg.get("sin_eje_sin_vastago"):
             continue
@@ -235,9 +266,13 @@ FS_OCC = """#version 330
 uniform vec3 eye; uniform float borde; in vec3 wp; in vec3 wn; out vec4 o;
 void main(){ float c = abs(dot(normalize(wn), normalize(eye - wp)));
   o = vec4(borde > 0.0 ? smoothstep(0.0, borde, c) : 1.0, 0.0, 0.0, 1.0); }"""
+# 1.3.72 (nucleo_solo_mordaza): mascara del nucleo con valor (1.0 = mordazas, nucleo estricto; 0.5 = vastago, regla normal). Solo con la bandera.
+FS_OCC_VAL = """#version 330
+uniform float val; in vec3 wp; in vec3 wn; out vec4 o;
+void main(){ o = vec4(val, 0.0, 0.0, 1.0); }"""
 
 
-def post_with_occlusion(fs_post, aruco=False, nucleo=False):
+def post_with_occlusion(fs_post, aruco=False, nucleo=False, solo_mordaza=False):
     """FS_POST + mezcla con la camara donde el oclusor (pinza real) esta delante de la escena virtual. Se mezcla
     ANTES del tonemapping: la pinza real recibe el mismo tonemapping que el fondo de camara (mismo aspecto).
     La profundidad de la escena se lee con sampler2DShadow (dep_sh): dep_tex tiene compare_func '<=' (moderngl por
@@ -284,5 +319,10 @@ def post_with_occlusion(fs_post, aruco=False, nucleo=False):
         src = src.replace("float ndc(float z)", fn2 + "float ndc(float z)", 1)
         old2 = "      float g_ = occ_gate > 0.5 ? occ_peso(cc) : 1.0;\n"
         assert old2 in mix_
-        mix_ = mix_.replace(old2, "      float g_ = occ_gate > 0.5 ? occ_peso_n(cc, texture(occ_n, suv).r) : 1.0;\n")
+        if solo_mordaza:                       # 1.3.72: occ_n > 0.75 mordazas (nucleo); 0.25-0.75 vastago (regla normal occ_peso); 0 solo saturacion
+            src = src.replace("float ndc(float z)", "float occ_peso_nm(vec3 c, float nk){ return nk > 0.75 ? occ_peso_n(c, 1.0) : "
+                              "(nk > 0.25 ? occ_peso(c) : occ_peso_n(c, 0.0)); }\n" + "float ndc(float z)", 1)
+            mix_ = mix_.replace(old2, "      float g_ = occ_gate > 0.5 ? occ_peso_nm(cc, texture(occ_n, suv).r) : 1.0;\n")
+        else:
+            mix_ = mix_.replace(old2, "      float g_ = occ_gate > 0.5 ? occ_peso_n(cc, texture(occ_n, suv).r) : 1.0;\n")
     return src.replace("  s /= wsum;\n", mix_, 1)

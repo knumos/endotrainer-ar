@@ -479,14 +479,23 @@ def aplicar(cfg, procedure, local_cfg=None):
         for blq_, kv_ in DEFECTOS_CONTEXTO_170.items():
             lb_ = lg_.get(blq_) if isinstance(lg_.get(blq_), dict) else {}
             c[blq_] = {**(c.get(blq_) or {}), **{k_: v_ for k_, v_ in kv_.items() if k_ not in lb_}}      # una clave explicita de config.yaml manda
+    p172_ = (local_cfg or {}).get("perfil_172")
+    p172_on = _on(cc.get("perfil_172_contexto_defecto", False) if p172_ is None else p172_)   # 1.3.72: opt-in, APAGADO por defecto
     p171_ = (local_cfg or {}).get("perfil_171")
-    if _on(cc.get("perfil_171_contexto_defecto", False) if p171_ is None else p171_):
+    if ((_on(cc.get("perfil_171_contexto_defecto", False)) or p172_on) if p171_ is None else _on(p171_)):     # perfil_172 se apoya en perfil_171
         from .interaccion import DEFECTOS_PERFIL_171  # 1.3.71: perfil PROPUESTO, opt-in (config.yaml perfil_171: on); APAGADO por defecto
         lg_ = (local_cfg or {}).get("sim3d_gpu") or {}
         for blq_, kv_ in DEFECTOS_PERFIL_171.items():
             lb_ = lg_.get(blq_) if isinstance(lg_.get(blq_), dict) else {}
             c[blq_] = {**(c.get(blq_) or {}), **{k_: v_ for k_, v_ in kv_.items() if k_ not in lb_}}      # una clave explicita de config.yaml manda
         cc["perfil_171_efectivo"] = True
+    if p172_on:
+        from .acople_cistico import DEFECTOS_PERFIL_172   # 1.3.72: acople cistico/Calot, tienda del coledoco, fondo semifijo (+ oclusion en app3d)
+        lg_ = (local_cfg or {}).get("sim3d_gpu") or {}
+        for blq_, kv_ in DEFECTOS_PERFIL_172.items():
+            lb_ = lg_.get(blq_) if isinstance(lg_.get(blq_), dict) else {}
+            c[blq_] = {**(c.get(blq_) or {}), **{k_: v_ for k_, v_ in kv_.items() if k_ not in lb_}}      # una clave explicita de config.yaml manda
+        cc["perfil_172_efectivo"] = True
     if _on((c.get("vesicula") or {}).get("on", False)):      # 1.3.67 F5: la vesicula deformable sustituye al dibujo de la pieza
         c["contexto"] = [({**o, "dibujar": False} if o.get("material") == "vesicula" else o) for o in c["contexto"]]
     c["contexto_activo"] = True

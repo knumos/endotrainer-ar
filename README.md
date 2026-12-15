@@ -185,6 +185,20 @@ La anatomía y las métricas son aproximadas. No se recogen datos de pacientes: 
 La carpeta [`web/`](web/) es un **simulador web anterior, congelado**. Ya no se actualiza a la par del motor 3D de escritorio.
 
 
+### Energía y disección en la colecistectomía
+
+- **Cómo dar energía:** pulsa `I` (mayúscula) para cambiar el instrumento de la mano **derecha** a **Bipolar** o **Monopolar/Hook** (Maryland → Tijera → Bipolar → Monopolar); `i` (minúscula) cambia la izquierda. Después **mantén espacio** (pedal) con la punta sobre la grasa. Con los instrumentos por defecto (izquierda = grasper, derecha = Maryland) el pedal no da energía a la derecha, y la izquierda no da energía mientras agarra.
+- **Cómo saber que está activa:** la barra de instrumentos (abajo a la derecha) muestra el instrumento de cada mano; la línea de la mano en el HUD dice **"+ ENERGÍA"**, sale humo y sube el contador "energía X s". `e` alterna el modo Max / Min.
+- **La energía es la que diseca:** borra la grasa en ~3 mm alrededor de la punta cada 50 ms (avisa si estás a < 3 mm de una estructura crítica). La **disección roma** (cerrar del todo y abrir, o empujar con la pinza cerrada) solo **afina**: cada gesto retira muy poco tejido.
+
+### Perfiles opcionales 1.3.71 y 1.3.72 (apagados)
+
+`perfil_171: on` y `perfil_172: on` en `config.yaml` encienden las mejoras propuestas tras las pruebas del 15 dic 2026 (solo con el contexto). `perfil_172` incluye `perfil_171`: el **conducto cístico sigue al cuello** de la vesícula al traccionarla, la **grasa del Calot se abre** con la tracción, aviso de **tienda del colédoco**, **fondo semifijo** que admite tracción craneal y **vástagos de las pinzas reales visibles** con la oclusión. Detalle en [docs/PERFIL_1_3_71.md](docs/PERFIL_1_3_71.md) y [docs/PERFIL_1_3_72.md](docs/PERFIL_1_3_72.md).
+
+### Novedades de la 1.3.72
+- **`perfil_172`** (opt-in, apagado; incluye `perfil_171`), tras la prueba en vivo del 15 dic 2026 (ver [docs/PERFIL_1_3_72.md](docs/PERFIL_1_3_72.md)): al traccionar la vesícula el conducto cístico se mueve con el cuello (el extremo del colédoco sigue fijo), la grasa del Calot se arrastra y abre el triángulo, aviso de tienda del colédoco, fondo semifijo con tracción craneal y oclusión que vuelve a mostrar los vástagos reales. Sin el perfil, todo igual que la 1.3.71.
+- Guía de energía en la colecistectomía: `I` / `i` para poner Bipolar o Monopolar/Hook y mantener espacio (ver «Energía y disección en la colecistectomía»).
+
 ### Novedades de la 1.3.71
 - Arreglos del diagnóstico de la sesión del 15 dic 2026 (ver [docs/PERFIL_1_3_71.md](docs/PERFIL_1_3_71.md)): intención de agarre más tolerante, disección roma que espera la intención, agarre y liberación por tracción de la vesícula, `home_local` contra los tirones de física, oclusión de la pinza real más limpia y sombra de contacto de las puntas reales. Todo va en `perfil_171: on`, que viene **apagado**; sin él, todo funciona igual que en la 1.3.70.
 - Consejo final de control vascular actualizado (con `vaso_proc`), arreglado el cierre inesperado de la pestaña Habilidades y la medalla "Circuito completo" cuenta los drills reales.
@@ -335,7 +349,7 @@ La carpeta [`web/`](web/) es un **simulador web anterior, congelado**. Ya no se 
 
 ## English notes for two earlier releases
 
-The documentation is in Spanish. These two short English summaries are kept for reference; see the Spanish «Novedades» sections above for details. For the current release see «Novedades de la 1.3.70».
+The documentation is in Spanish. These two short English summaries are kept for reference; see the Spanish «Novedades» sections above for details. For the current release see «Novedades de la 1.3.72» (opt-in `perfil_172`: the cystic duct follows gallbladder traction, Calot fat opens, CBD tenting warning, semi-fixed fundus, real instrument shafts visible again; energy: set the right hand to Bipolar/Monopolar with `I`, then hold space).
 
 ### What's new in 1.3.59
 - **Freeze of the assisting forceps** (hotkey `f` / `F`, or the toolbar button): freezes that hand's grasp and traction; it is released by pressing again or by re-grasping with the real forceps (open and close near the held point, `instrumentos.freeze_reagarre_mm`). Only a small marker is drawn on the tissue, never a virtual forceps.

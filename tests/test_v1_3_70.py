@@ -381,7 +381,7 @@ class Version(unittest.TestCase):
     def test_version(self):
         from endotrainer import __version__
         from endotrainer import shared
-        self.assertEqual(__version__, "1.3.71"); self.assertEqual(shared.data()["version"], "1.3.71")
+        self.assertEqual(__version__, "1.3.72"); self.assertEqual(shared.data()["version"], "1.3.72")
 
 
 if __name__ == "__main__":

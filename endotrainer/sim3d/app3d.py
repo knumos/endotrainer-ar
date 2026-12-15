@@ -769,6 +769,11 @@ class Sim3D:
             for k_, v_ in OCC_PERFIL_171.items():
                 if not (isinstance(_lo, dict) and k_ in _lo):
                     self.renderer.occ_cfg[k_] = v_
+        if self.contexto_on and (self.c.get("contexto_cfg") or {}).get("perfil_172_efectivo"):
+            from .oclusion import OCC_PERFIL_172       # 1.3.72: nucleo solo en mordazas, vastago con la regla normal; clave explicita manda
+            for k_, v_ in OCC_PERFIL_172.items():
+                if not (isinstance(_lo, dict) and k_ in _lo):
+                    self.renderer.occ_cfg[k_] = v_
         self._aruco2d = {}                             # 1.3.71: cache de esquinas 2D por id (oclusion_pinza.aruco_2d)
         _cm = (local_cfg or {}).get("calibracion_mordazas")           # 1.3.48: calibracion guiada (hold_s, auto, tolerancias)
         self.cal_cfg = dict(_cm) if isinstance(_cm, dict) else {}

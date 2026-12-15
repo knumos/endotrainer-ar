@@ -525,7 +525,7 @@ class LapRenderer:
         self.occ_d.compare_func = ""           # se lee como sampler2D (valor), no como comparacion
         self.occ_fbo = ctx.framebuffer([self.occ_a], self.occ_d)
         self.p_occ = ctx.program(vertex_shader=VS_OCC, fragment_shader=FS_OCC)
-        self.p_post_occ = ctx.program(vertex_shader=VS_POST, fragment_shader=post_with_occlusion(self._fs_post(), aruco=bool(self.occ_cfg.get("excluir_aruco", False)), nucleo=bool(self.occ_cfg.get("nucleo_oscuro", False))))
+        self.p_post_occ = ctx.program(vertex_shader=VS_POST, fragment_shader=post_with_occlusion(self._fs_post(), aruco=bool(self.occ_cfg.get("excluir_aruco", False)), nucleo=bool(self.occ_cfg.get("nucleo_oscuro", False)), solo_mordaza=self._occ_solo_mordaza()))
         self.vao_post_occ = ctx.vertex_array(self.p_post_occ, [(self.b_quad, "2f", "p")])
         self._occ_cap = (0, 0); self.b_occ_pos = self.b_occ_nrm = self.b_occ_idx = self.vao_occ = None
         self._occ_res = [self.occ_a, self.occ_d, self.occ_fbo, self.p_occ, self.p_post_occ, self.vao_post_occ]
@@ -533,7 +533,34 @@ class LapRenderer:
             self.occ_n = ctx.texture((self.w, self.h), 1); self.occ_n.filter = (mgl.LINEAR, mgl.LINEAR)
             self.occ_n_fbo = ctx.framebuffer([self.occ_n])
             self._occ_res += [self.occ_n, self.occ_n_fbo]
+            if self._occ_solo_mordaza():                # 1.3.72 (OFF: ni un programa nuevo): mascara con valor (mordazas 1.0 / vastago 0.5)
+                from .oclusion import FS_OCC_VAL
+                self.p_occ_v = ctx.program(vertex_shader=VS_OCC, fragment_shader=FS_OCC_VAL)
+                self._occ_res += [self.p_occ_v]
         self.occ = True
+
+    def _occ_mask_draw(self, specs, prog):
+        """Dibuja capsulas (tubes_fast) en el FBO activo sin profundidad: mascara del nucleo (1.3.71; con valor desde 1.3.72)."""
+        ctx, mgl = self.ctx, self.mgl
+        mn = tubes_fast(specs)
+        Vn = np.concatenate([m[0] for m in mn]); Nn = np.concatenate([m[1] for m in mn])
+        bn = np.cumsum([0] + [len(m[0]) for m in mn[:-1]])
+        Fn = np.concatenate([np.asarray(m[2], np.int32).ravel() + np.int32(b) for m, b in zip(mn, bn)])
+        bp = ctx.buffer(np.ascontiguousarray(Vn, np.float32).tobytes()); bnr = ctx.buffer(np.ascontiguousarray(Nn, np.float32).tobytes())
+        bi = ctx.buffer(np.ascontiguousarray(Fn, np.int32).tobytes())
+        va = ctx.vertex_array(prog, [(bp, "3f", "pos"), (bnr, "3f", "nrm")], bi, skip_errors=True)
+        ctx.disable(mgl.DEPTH_TEST)
+        if prog is self.p_occ:
+            _u(self.p_occ, "borde", 0.0)
+        va.render(vertices=len(Fn))
+        ctx.enable(mgl.DEPTH_TEST)
+        for o_ in (va, bp, bnr, bi):
+            o_.release()
+
+    def _occ_solo_mordaza(self):
+        """1.3.72: nucleo_solo_mordaza solo tiene efecto con nucleo_oscuro."""
+        oc = self.__dict__.get("occ_cfg") or {}
+        return bool(oc.get("nucleo_oscuro", False) and oc.get("nucleo_solo_mordaza", False))
 
     def _aruco_quads(self, PV):
         """1.3.69: (n,4,2) cuadros ArUco en coordenadas suv (ver oclusion.aruco_quads_suv); vacio si el tejido no tiene hoja."""
@@ -594,19 +621,15 @@ class LapRenderer:
             from .oclusion import nucleo_specs
             ns = nucleo_specs(tools, self.occ_cfg, self._occ_region() if self.occ_cfg.get("excluir_aruco") else None)
             self.occ_n_fbo.use(); ctx.clear(0, 0, 0, 0)
-            if ns:
-                mn = tubes_fast(ns)
-                Vn = np.concatenate([m[0] for m in mn]); Nn = np.concatenate([m[1] for m in mn])
-                bn = np.cumsum([0] + [len(m[0]) for m in mn[:-1]])
-                Fn = np.concatenate([np.asarray(m[2], np.int32).ravel() + np.int32(b) for m, b in zip(mn, bn)])
-                bp = ctx.buffer(np.ascontiguousarray(Vn, np.float32).tobytes()); bnr = ctx.buffer(np.ascontiguousarray(Nn, np.float32).tobytes())
-                bi = ctx.buffer(np.ascontiguousarray(Fn, np.int32).tobytes())
-                va = ctx.vertex_array(self.p_occ, [(bp, "3f", "pos"), (bnr, "3f", "nrm")], bi, skip_errors=True)
-                ctx.disable(mgl.DEPTH_TEST); _u(self.p_occ, "borde", 0.0)
-                va.render(vertices=len(Fn))
-                ctx.enable(mgl.DEPTH_TEST)
-                for o_ in (va, bp, bnr, bi):
-                    o_.release()
+            if self._occ_solo_mordaza():                # 1.3.72: primero el vastago (0.5, regla normal) y encima las mordazas (1.0, nucleo)
+                from .oclusion import nucleo_vastago_specs
+                vsp = nucleo_vastago_specs(tools, self.occ_cfg, self._occ_region() if self.occ_cfg.get("excluir_aruco") else None)
+                _u(self.p_occ_v, "mvp", mvp)
+                for sp_, val_ in ((vsp, 0.5), (ns, 1.0)):
+                    if sp_:
+                        _u(self.p_occ_v, "val", val_); self._occ_mask_draw(sp_, self.p_occ_v)
+            elif ns:
+                self._occ_mask_draw(ns, self.p_occ)
             self.occ_fbo.use()
         return True
 
@@ -1372,7 +1395,7 @@ class LapRenderer:
         from .oclusion import post_with_occlusion
         self.p_post_scr = ctx.program(vertex_shader=VS_POST, fragment_shader=fs_post_screen(self._fs_post()))
         self.vao_post_scr = ctx.vertex_array(self.p_post_scr, [(self.b_quad, "2f", "p")])
-        self.p_post_scr_occ = ctx.program(vertex_shader=VS_POST, fragment_shader=fs_post_screen(post_with_occlusion(self._fs_post(), aruco=bool(self.occ_cfg.get("excluir_aruco", False)), nucleo=bool(self.occ_cfg.get("nucleo_oscuro", False)))))
+        self.p_post_scr_occ = ctx.program(vertex_shader=VS_POST, fragment_shader=fs_post_screen(post_with_occlusion(self._fs_post(), aruco=bool(self.occ_cfg.get("excluir_aruco", False)), nucleo=bool(self.occ_cfg.get("nucleo_oscuro", False)), solo_mordaza=self._occ_solo_mordaza())))
         self.vao_post_scr_occ = ctx.vertex_array(self.p_post_scr_occ, [(self.b_quad, "2f", "p")])
         self.p_hud = ctx.program(vertex_shader=VS_HUD, fragment_shader=FS_HUD)
         self.vao_hud = ctx.vertex_array(self.p_hud, [(self.b_quad, "2f", "p")])

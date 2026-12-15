@@ -42,6 +42,16 @@ VESICULA_DEFECTO = {
     #                             pared vesicular (rayo-malla) si esta delante de la grasa.
     "agarre_correa_mm": 0.0, "suelta_exceso": False, "suelta_stretch": 1.65, "suelta_s": 0.1, "suelta_union_s": 0.15,
     "agarre_cuerpo": False, "agarre_reintento_s": 0.0, "union_traccion_max_pct": 0.0, "plano_agarre": False, "snap": False,
+    # 1.3.72 (APAGADAS = 1.3.71 bit a bit; solo el perfil opt-in perfil_172 las enciende). Detalle en acople_cistico.py:
+    #   acople_cistico            el cistico (vaso_proc) sigue al cuello; el cuello se libera en parte: correa cuello_correa_mm desde el reposo
+    #                             (dentro de la correa no hay correccion) y cuello_alpha_acople en vez de cuello_alpha fuera de ella.
+    #   calot_arrastre / tienda_coledoco   objetivos suaves de home de la grasa del Calot / aviso de tienda del coledoco.
+    #   fondo_semifijo            con fondo_fijo: un agarre del fondo lo lleva hasta fondo_craneal_mm a craneal (fondo_dir_craneal) y
+    #                             fondo_correa_mm en las demas direcciones; el fondo sigue cinematico y queda donde se deja.
+    "acople_cistico": False, "cuello_correa_mm": 7.0, "cuello_alpha_acople": 300.0, "acople_subpasos": 3, "acople_umbral_mm": 0.05,
+    "calot_arrastre": False, "calot_radio_mm": 10.0, "calot_ganancia": 0.8, "calot_max_mm": 6.0, "calot_umbral_mm": 0.2,
+    "tienda_coledoco": False, "tienda_stretch": 1.30, "tienda_s": 0.5, "tienda_cooldown_s": 6.0,
+    "fondo_semifijo": False, "fondo_craneal_mm": 20.0, "fondo_correa_mm": 3.0, "fondo_dir_craneal": [0.0, -1.0, 0.0],
 }
 BD_GPU = 512         # hilos del UNICO bloque del kernel fusionado de GPU (1.3.68)
 NC_MAX = 14          # colores maximos de aristas / bisagras (el icosaedro subdividido usa 7-9)
@@ -525,7 +535,7 @@ class Vesicula:
         self.fondo = None
         if _on(p.get("fondo_fijo", False)):                            # 1.3.68 (OFF): el fondo fijo a craneal (el ayudante, sin pinza dibujada)
             self.fondo = np.nonzero(self.u > float(p["fondo_u"]))[0]
-            self.kin[self.fondo] = 1; self.tgt[self.fondo] = self.x0[self.fondo]; self._subir_kin()
+            self.kin[self.fondo] = 1; self.tgt[self.fondo] = self._fondo_tgt(); self._subir_kin()
         self.ms = []; self._cull(); self.calentar(); self._asentar()
 
     # ------------------------------------------------------------ capsulas del solver
@@ -558,6 +568,42 @@ class Vesicula:
         if self._quieto >= 20 and self.p["dormir"]:
             self.dormida = True
 
+    # ------------------------------------------------------------ 1.3.72 (OFF): cuello con correa y fondo semifijo
+    def _a_n(self):
+        p = self.p
+        if _on(p.get("acople_cistico", False)):
+            return float(p["cuello_alpha_acople"])
+        return float(p["cuello_alpha"])
+
+    def _correa_cuello(self):
+        """acople_cistico: el ancla de cada vertice del cuello = reposo + desplazamiento recortado a cuello_correa_mm (dentro: sin correccion)."""
+        if not self.non.any():
+            return
+        c = self.cuello; d = (self.x[c] - self.x0[c]).astype(np.float64); n = np.linalg.norm(d, axis=1)
+        L = float(self.p["cuello_correa_mm"]) * 1e-3
+        f = np.minimum(1.0, L / np.maximum(n, 1e-12))
+        npos = self.npos.copy(); npos[c] = (self.x0[c] + d * f[:, None]).astype(np.float32)
+        if not np.array_equal(npos, self.npos):
+            self.npos = npos; self.g_npos.from_numpy(self.npos)
+
+    def _fondo_tgt(self):
+        off = self.__dict__.get("fondo_off")
+        return self.x0[self.fondo] if off is None else (self.x0[self.fondo] + off).astype(np.float32)
+
+    def _fondo_semifijo(self, g, q):
+        """fondo_semifijo: un agarre del fondo desplaza el ancla cinematica del fondo (acotada) y la deja ahi."""
+        p = self.p
+        if float(np.mean(self.u[g["idx"]])) < float(p["fondo_u"]) - 0.15:
+            return
+        d = (np.asarray(q, float) + np.asarray(g["off"], float).mean(0)) - self.x0[g["idx"]].mean(0)
+        cd = np.asarray(p["fondo_dir_craneal"], float); cd = cd / max(float(np.linalg.norm(cd)), 1e-9)
+        a = float(np.clip(d @ cd, 0.0, float(p["fondo_craneal_mm"]) * 1e-3))
+        r = d - (d @ cd) * cd; nr = float(np.linalg.norm(r)); Lr = float(p["fondo_correa_mm"]) * 1e-3
+        if nr > Lr:
+            r = r * (Lr / nr)
+        self.fondo_off = (a * cd + r).astype(np.float32)
+        self.tgt[self.fondo] = self._fondo_tgt()
+
     # ------------------------------------------------------------ fisica
     def _subpasos(self, dt, ns):
         p, K = self.p, self.K; h = dt / ns; mg = float(p["margen_mm"]) * 1e-3
@@ -566,7 +612,7 @@ class Vesicula:
                        self.g_erest, self.g_eon, self.g_eidx, self.g_ha, self.g_hb, self.g_hrest, self.g_hon, self.g_hidx, self.g_F, self.g_grad,
                        self.g_par, self.g_ca, self.g_cb, self.g_cr, self.g_cm, self.g_ex, self.g_non, self.g_npos, self.g_nlen, ns, int(p["iter_dist"]), h,
                        float(p["gravedad_m_s2"]), float(p["amortiguamiento_1_s"]), float(p["alpha_dist"]), float(p["alpha_flex"]),
-                       float(p["alpha_union"]), float(p["cuello_alpha"]), mg)
+                       float(p["alpha_union"]), self._a_n(), mg)
             return
         if self._fus:
             try:
@@ -574,7 +620,7 @@ class Vesicula:
                           self.g_erest, self.g_eon, self.g_eidx, self.g_ha, self.g_hb, self.g_hrest, self.g_hon, self.g_hidx, self.g_F, self.g_gradf,
                           self.g_scr, self.g_par, self.g_ca, self.g_cb, self.g_cr, self.g_cm, self.g_ex, self.g_non, self.g_npos, self.g_nlen, ns,
                           int(p["iter_dist"]), h, float(p["gravedad_m_s2"]), float(p["amortiguamiento_1_s"]), float(p["alpha_dist"]),
-                          float(p["alpha_flex"]), float(p["alpha_union"]), float(p["cuello_alpha"]), mg)
+                          float(p["alpha_flex"]), float(p["alpha_union"]), self._a_n(), mg)
                 return
             except Exception as e:                       # el kernel fusionado no compilo / no lanzo: kernels sueltos (como 1.3.67)
                 self._fus = False; self.fusion_error = repr(e)[:300]
@@ -582,7 +628,7 @@ class Vesicula:
         for _ in range(ns):
             K["pred"](self.g_x, self.g_xp, self.g_v, self.g_w, self.g_kin, self.g_tgt, h, float(p["gravedad_m_s2"]), float(p["amortiguamiento_1_s"]))
             K["union"](self.g_x, self.g_w, self.g_aon, self.g_apos, self.g_alen, float(p["alpha_union"]))
-            K["union"](self.g_x, self.g_w, self.g_non, self.g_npos, self.g_nlen, float(p["cuello_alpha"]))
+            K["union"](self.g_x, self.g_w, self.g_non, self.g_npos, self.g_nlen, self._a_n())
             for _it in range(int(p["iter_dist"])):
                 K["edges"](self.g_x, self.g_w, self.g_ea, self.g_eb, self.g_erest, self.g_eon, self.g_eidx, float(p["alpha_dist"]))
                 K["edges"](self.g_x, self.g_w, self.g_ha, self.g_hb, self.g_hrest, self.g_hon, self.g_hidx, float(p["alpha_flex"]))
@@ -631,7 +677,7 @@ class Vesicula:
         if g is not None:
             self.kin[g["idx"]] = 0
             if self.fondo is not None:
-                self.kin[self.fondo] = 1; self.tgt[self.fondo] = self.x0[self.fondo]
+                self.kin[self.fondo] = 1; self.tgt[self.fondo] = self._fondo_tgt()
             self._subir_kin(); self.dormida = False; self._quieto = 0
 
     def liberar_cuello(self, now):
@@ -809,7 +855,7 @@ class Vesicula:
         if self.grabs:
             self.tgt = self.x.copy().astype(np.float32); self.kin[:] = 0
             if self.fondo is not None:
-                self.kin[self.fondo] = 1; self.tgt[self.fondo] = self.x0[self.fondo]
+                self.kin[self.fondo] = 1; self.tgt[self.fondo] = self._fondo_tgt()
             for hand, g in list(self.grabs.items()):
                 tl = tools.get(hand); pos = None if tl is None else tl.get("pos")
                 if pos is None:
@@ -821,12 +867,16 @@ class Vesicula:
                     if nq > cm_ * 1e-3:
                         q = (g["q"] + dq * (cm_ * 1e-3 / nq)).astype(np.float32); g["lim"] = g.get("lim", 0) + 1
                     g["q"] = q.copy()
+                if self.fondo is not None and _on(pr.get("fondo_semifijo", False)):   # 1.3.72 (OFF)
+                    self._fondo_semifijo(g, q)
                 self.tgt[g["idx"]] = q + g["off"]; self.kin[g["idx"]] = 1
             if self.grabs:
                 self._subir_kin()
         if self.dormida and pr["dormir"] and not self.grabs:
             self.ms.append((_t.perf_counter() - t0) * 1000.0); return
         self._cull()
+        if _on(pr.get("acople_cistico", False)):         # 1.3.72 (OFF): cuello con correa (el cistico lo sigue en acople_cistico.py)
+            self._correa_cuello()
         self._subpasos(dt, int(pr["substeps"]))
         self.x = self.g_x.to_numpy()
         mov = float(np.abs(self.x - self.xprev).max()); self.xprev = self.x

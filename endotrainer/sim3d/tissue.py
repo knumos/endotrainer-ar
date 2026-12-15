@@ -47,6 +47,7 @@ def _humo_soft(cfg):
 class Tissue3D:
     contexto = ctx_contacto = None             # 1.3.44 (solo con el contexto encendido)
     vesicula = None                            # 1.3.67 F5 (solo con vesicula.on)
+    acople = None                              # 1.3.72 (solo con vesicula.acople_cistico, perfil_172)
 
     def __init__(self, cfg, preset="media", substeps=None):
         from . import vaso_proc as VP              # 1.3.61 F2: OFF -> cfg intacto (mismo objeto)
@@ -166,6 +167,13 @@ class Tissue3D:
         _fl1 = P1.activo(self.cfg)
         if _fl1:
             self.p1 = P1.PracticaP1(self, _fl1)
+        self.acople = None
+        from . import acople_cistico as AC             # 1.3.72 (OFF por defecto: ningun objeto ni llamada)
+        if AC.activo(self):
+            try:
+                self.acople = AC.AcopleCistico(self)
+            except ValueError as e:
+                print("[aviso] vesicula.acople_cistico ignorado:", e)
         if getattr(self, "ctx_contacto", None) is not None:
             self.ctx_contacto.reset()
         ex = self.cfg.get("excision")
@@ -672,10 +680,14 @@ class Tissue3D:
                 self._ligation_hold.pop(hand, None)
         if self.vloop is not None:                      # 1.3.64 F4: vessel loop (mueve el vaso vivo antes de escribir sa/sb)
             self.vloop.update(now, tools, dt)
+        if self.acople is not None:                     # 1.3.72 (OFF): el cistico sigue al cuello (cuadro anterior)
+            self.acople.cistico(now, dt)
         if self.vasos_proc is not None:                 # 1.3.61 F2: vasos vivos (escribe sa/sb/sr antes del solver)
             self.vasos_proc.update(now, tools, dt)
         if self.vesicula is not None:                   # 1.3.67 F5: vesicula (lee sa/sb/sr despues de los vasos vivos)
             self.vesicula.update(now, tools, dt)
+        if self.acople is not None:                     # 1.3.72 (OFF): grasa del Calot y tienda del coledoco
+            self.acople.update(now, dt)
         if self.p1 is not None:                         # 1.3.68: practica P1 (lee la vesicula y los vasos)
             self.p1.update(now, tools, dt)
         paso_solver(self, dt, tips, tr, owners)          # sim_ms (con solape_gpu: al sincronizar)
@@ -1146,4 +1158,5 @@ class Tissue3D:
                 **({"practica_p1": self.p1.report()} if getattr(self, "p1", None) is not None else {}),   # 1.3.68 (solo con banderas)
                 **({"interaccion": self.interaccion_report()} if self.interaccion_on() else {}),            # 1.3.69 (solo con banderas)
                 **({"proxy": self.proxy.report()} if getattr(self, "proxy", None) is not None else {}),     # 1.3.70 (solo con proxy.on)
+                **({"acople_172": self.acople.report()} if getattr(self, "acople", None) is not None else {}),  # 1.3.72 (solo con perfil_172)
                 "eventos": self.events[-50:]}
