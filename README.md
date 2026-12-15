@@ -340,3 +340,5 @@ Oswaldo Natanael González Rivera ([knumos](https://github.com/knumos)), médico
 ## Licencia
 
 © 2026 Oswaldo Natanael González Rivera. Todos los derechos reservados. El código es visible como referencia; no se otorga permiso para copiarlo, modificarlo, distribuirlo ni usarlo, con fines comerciales o de cualquier otro tipo, sin autorización escrita del autor.
+
+© 2026 Oswaldo Natanael González Rivera. All rights reserved. Code is visible for reference; no permission is granted to copy, modify, distribute or use it, commercially or otherwise, without the author's written permission.
