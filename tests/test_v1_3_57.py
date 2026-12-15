@@ -143,9 +143,9 @@ class FundasCanto(unittest.TestCase):
 class Version(unittest.TestCase):
     def test_version(self):
         import endotrainer
-        self.assertEqual(endotrainer.__version__, "1.3.68")
+        self.assertEqual(endotrainer.__version__, "1.3.69")
         with open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8") as f:
-            self.assertEqual(json.load(f)["version"], "1.3.68")
+            self.assertEqual(json.load(f)["version"], "1.3.69")
 
 
 if __name__ == "__main__":
