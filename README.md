@@ -185,6 +185,10 @@ La anatomía y las métricas son aproximadas. No se recogen datos de pacientes: 
 La carpeta [`web/`](web/) es un **simulador web anterior, congelado**. Ya no se actualiza a la par del motor 3D de escritorio.
 
 
+### Novedades de la 1.3.71
+- Arreglos del diagnóstico de la sesión del 15 dic 2026 (ver [docs/PERFIL_1_3_71.md](docs/PERFIL_1_3_71.md)): intención de agarre más tolerante, disección roma que espera la intención, agarre y liberación por tracción de la vesícula, `home_local` contra los tirones de física, oclusión de la pinza real más limpia y sombra de contacto de las puntas reales. Todo va en `perfil_171: on`, que viene **apagado**; sin él, todo funciona igual que en la 1.3.70.
+- Consejo final de control vascular actualizado (con `vaso_proc`), arreglado el cierre inesperado de la pestaña Habilidades y la medalla "Circuito completo" cuenta los drills reales.
+
 ### Novedades de la 1.3.70
 - **Perfil de uso real** de la colecistectomía con contexto (ver arriba y [docs/PERFIL_1_3_70.md](docs/PERFIL_1_3_70.md)): vaso_proc + clip, `grasp.slip`, proxy de contacto, sombra de contacto sobre los órganos, histéresis de profundidad, One Euro, `jaw_scale_norm`, `vision_worker`, salida glfw con respaldo a OpenCV y calibración automática de mordazas. Sin contexto, todo igual que la 1.3.69; `perfil_170: off` lo revierte.
 - Calibración de mordazas: la manual (`c`) siempre gana; recalíbrala una vez a la altura de trabajo.

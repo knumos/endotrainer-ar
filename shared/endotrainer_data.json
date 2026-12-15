@@ -1,5 +1,5 @@
 {
- "version": "1.3.70",
+ "version": "1.3.71",
  "_nota": "Fuente UNICA de contenido compartido (Python + Web). Coordenadas normalizadas: origen centro, 1.0 = media altura (360 px a 1280x720), y hacia abajo. Contenido clinico APROXIMADO, pendiente de revision.",
  "reference": {
   "width": 1280,
@@ -6515,6 +6515,7 @@
     "tips_cvs": "Sin visión crítica de seguridad no se liga: el cístico y la A. cística solo se dividen tras cumplir los tres criterios (TG18). Si no se logra, estrategia de rescate (subtotal o colangiografía; no simuladas).",
     "tips_keep_fat": "Grasa que debe preservarse: no diseques medial e inferior al colédoco ni por debajo de la línea surco de Rouvière - base del S4.",
     "nota_no_simulado": "No se simulan clips ni sección del cístico y de la arteria, colangiografía, extracción de la vesícula del lecho, colecistitis ni variantes (A. cística doble, joroba de la A. hepática derecha).",
+    "nota_no_simulado_vaso_proc": "No se simulan colangiografía, extracción de la vesícula del lecho, colecistitis ni variantes (A. cística doble, joroba de la A. hepática derecha). Los clips y la sección del cístico y de la arteria sí se simulan (APROXIMADO).",
     "hints": [
      "Tracción: fondo a craneal e infundíbulo (bolsa de Hartmann) a lateral para abrir el triángulo hepatocístico.",
      "Localiza el surco de Rouvière y la base del segmento 4: diseca siempre por encima (ventral) de esa línea; el colédoco queda por debajo.",

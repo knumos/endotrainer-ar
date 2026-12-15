@@ -215,7 +215,7 @@ class Ayuda(unittest.TestCase):
 class Version(unittest.TestCase):
     def test_version_y_docs(self):
         import endotrainer
-        self.assertEqual(endotrainer.__version__, "1.3.70")
+        self.assertEqual(endotrainer.__version__, "1.3.71")
         readme = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
         self.assertIn("Novedades de la 1.3.60", readme); self.assertIn("What's new in 1.3.60", readme)
         feat = open(os.path.join(ROOT, "FEATURES.md"), encoding="utf-8").read(); self.assertIn("## 1.3.60", feat)

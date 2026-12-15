@@ -121,6 +121,7 @@ class Tissue3D:
         self.topo = 0; self._surf = None; self._surf_verts = None; self._pos = None
         self.jaw = {}; self.grab = {}           # mano -> dict(idx, t0, center)
         self._intent = {}; self.roma = None; self.blando_sueltas = 0; self.intenciones_canceladas = 0     # 1.3.69 (solo con banderas)
+        self._cierre_t = {}                       # 1.3.71: momento del ultimo cierre por mano (solo vesicula.agarre_reintento_s)
         self.bleeds = []; self.smoke = np.zeros((0, 7), np.float32)   # x,y,z,vx,vy,vz,edad
         self.events = []; self.banner, self.banner_until = None, -1.0
         self.grasps, self.tears, self.tears_critical, self.thermal, self.contacts = 0, 0, 0, 0, 0
@@ -180,7 +181,7 @@ class Tissue3D:
         live = np.zeros(len(self.scene.X), bool); live[self.scene.T[self.active].ravel()] = True
         w = self.solver.w.to_numpy(); w[~live] = 0.0; self.solver.w.from_numpy(w)
         self.topo += 1; self._surf = None; self._surf_verts = None
-        self.solver.home_desconectar(self.scene.T, self.active)     # 1.3.61 (Phys): cabos sueltos sin home
+        self.solver.home_desconectar(self.scene.T, self.active, local=self._home_local_on())     # 1.3.61 (Phys): cabos sueltos sin home
         return len(tets)
 
     def calentar(self):
@@ -404,6 +405,13 @@ class Tissue3D:
     # suelo z < 0 que antes (primer paso de 0,5 mm bajo z = 0) o None.
     RAY_STEP = 0.0005
 
+    def _home_local_on(self):
+        v = self.__dict__.get("_homeloc")
+        if v is None:
+            from .fisica_perf import fp_on
+            v = self._homeloc = fp_on(self.cfg, "home_local")      # 1.3.71 (OFF)
+        return v
+
     def _ray_mt_on(self):
         v = self.__dict__.get("_raymt")
         if v is None:
@@ -603,6 +611,13 @@ class Tissue3D:
             prev = self.jaw.get(hand)
             if p is not None:
                 p = np.asarray(p, float)
+                rs_ = self.vesicula.reintento_s() if self.vesicula is not None else 0.0
+                if rs_ > 0.0:                          # 1.3.71 (OFF): ventana corta para agarrar la vesicula mientras sigues cerrando
+                    if prev == OPEN and jaw == CLOSED:
+                        self._cierre_t[hand] = now
+                    elif prev == CLOSED and jaw == CLOSED and hand not in self.grab and not self.vesicula.tiene_agarre(hand) \
+                            and now - self._cierre_t.get(hand, -1e9) <= rs_ and self.vesicula.try_grasp(hand, p, now):
+                        self._intent.pop(hand, None)
                 if prev == OPEN and jaw == CLOSED and not (self.vesicula is not None and self.vesicula.try_grasp(hand, p, now)):
                     if IT.flag(gc, "intencion"):               # 1.3.69: agarra solo si la mordaza sigue cerrada intencion_s
                         self._intent[hand] = {"t0": now, "p": p.copy()}

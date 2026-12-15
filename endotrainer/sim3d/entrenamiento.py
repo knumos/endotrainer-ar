@@ -1707,7 +1707,7 @@ def _challenge_ok(tipo, r, best_prev):
 MEDALLAS = (
     ("primer_drill", "Primer calentamiento", "completa cualquier drill"),
     ("tres_estrellas", "Tres estrellas", "3★ en cualquier drill"),
-    ("todos", "Circuito completo", "completa los 5 drills"),
+    ("todos", "Circuito completo", "completa todos los drills"),     # 1.3.71: medals() pone el numero real (drill_ids())
     ("ambidiestro", "Ambidiestro", "2★ o más en transferencia bimanual"),
     ("pulso", "Pulso firme", "5 drills seguidos sin errores"),
     ("racha3", "Constancia", "racha de 3 días"),
@@ -1746,7 +1746,8 @@ def medals(history, alumno, today=None):
         got.add("racha7")
     if any(tier_for(history, alumno, d) == "cirujano" for d in drill_ids()):
         got.add("cirujano")
-    return [(mid, name, desc, mid in got) for mid, name, desc in MEDALLAS]
+    n_ = len(drill_ids())
+    return [(mid, name, (f"completa los {n_} drills" if mid == "todos" and n_ else desc), mid in got) for mid, name, desc in MEDALLAS]
 
 
 def rank(history, alumno):

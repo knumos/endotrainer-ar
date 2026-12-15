@@ -764,6 +764,12 @@ class Sim3D:
         _lo = (local_cfg or {}).get("oclusion_pinza")
         if self.contexto_on and (self.c.get("contexto_cfg") or {}).get("interaccion_contexto_defecto") and not (isinstance(_lo, dict) and "excluir_aruco" in _lo):
             self.renderer.occ_cfg["excluir_aruco"] = True     # 1.3.69 (Oswaldo, 14 dic 17:26): ON por defecto solo con el contexto; oclusion_pinza.excluir_aruco explicito manda
+        if self.contexto_on and (self.c.get("contexto_cfg") or {}).get("perfil_171_efectivo"):
+            from .oclusion import OCC_PERFIL_171       # 1.3.71: perfil opt-in (perfil_171: on); una clave explicita de oclusion_pinza manda
+            for k_, v_ in OCC_PERFIL_171.items():
+                if not (isinstance(_lo, dict) and k_ in _lo):
+                    self.renderer.occ_cfg[k_] = v_
+        self._aruco2d = {}                             # 1.3.71: cache de esquinas 2D por id (oclusion_pinza.aruco_2d)
         _cm = (local_cfg or {}).get("calibracion_mordazas")           # 1.3.48: calibracion guiada (hold_s, auto, tolerancias)
         self.cal_cfg = dict(_cm) if isinstance(_cm, dict) else {}
         # 1.3.49: pose CONGELADA de la hoja durante los 4 toques (calibracion_mordazas.pose_congelada) y marker_mm por mano
@@ -844,6 +850,21 @@ class Sim3D:
             return {}
         last = getattr(self.reg, "last", None) if self.mode != "virtual" else None
         return self.collar.detect(raw) if last is None else self.collar.detect(corners=last[0], ids=last[1])
+
+    def _aruco_2d_quads(self, now):
+        """1.3.71 (oclusion_pinza.aruco_2d): {id: cuadro suv} con las esquinas 2D detectadas en este frame o en los ultimos
+        aruco_2d_cache_s (las pinzas tapan los marcadores). Solo lectura del ultimo resultado del registrador."""
+        from .oclusion import aruco_quad_2d
+        oc = self.renderer.occ_cfg; cache = self.__dict__.setdefault("_aruco2d", {})
+        last = getattr(getattr(self, "reg", None), "last", None)
+        if last is not None and last[1] is not None:
+            obj = getattr(self.reg, "obj", {}) or {}
+            for c_, i_ in zip(last[0], np.ravel(last[1])):
+                if int(i_) in obj:
+                    cache[int(i_)] = (now, np.asarray(c_, float).reshape(4, 2))
+        ttl = float(oc.get("aruco_2d_cache_s", 3.0))
+        return {i: aruco_quad_2d(q, self.w, self.h, oc.get("aruco_2d_dilat", 0.25), oc.get("aruco_2d_etiqueta", 0.3))
+                for i, (t0, q) in cache.items() if 0.0 <= now - t0 <= ttl}
 
     def pose(self, frame):
         if self.mode != self._mode_prev:
@@ -1339,6 +1360,10 @@ class Sim3D:
         for hand, px in tips_px.items():
             o, d = pixel_ray(px, self.K, R, tv)
             g = self.tissue.grab.get(hand); surf_ = None
+            ves_ = getattr(self.tissue, "vesicula", None)
+            if g is None and ves_ is not None and ves_.tiene_agarre(hand) and "anchor" in ves_.grabs[hand] \
+                    and str((ves_.p or {}).get("plano_agarre", False)).strip().lower() in ("1", "true", "on", "yes", "si", "sí"):
+                g = ves_.grabs[hand]                   # 1.3.71 (OFF): agarrando la vesicula tambien se corta el rayo con el plano del agarre
             if tips_3d and hand in tips_3d:
                 p = np.asarray(tips_3d[hand], float)
             elif g is not None and abs(d[2]) > 1e-6:
@@ -1349,6 +1374,10 @@ class Sim3D:
                 p = self.tissue.tool_from_ray(hand, o, d)
             else:
                 p = self.tissue.surface_point(o, d)
+                if ves_ is not None and str((ves_.p or {}).get("snap", False)).strip().lower() in ("1", "true", "on", "yes", "si", "sí"):
+                    pv_ = ves_.ray_hit(o, d)            # 1.3.71 (OFF): la pared vesicular delante de la grasa es la superficie del snap
+                    if pv_ is not None and (p is None or float(np.dot(pv_ - o, d)) < float(np.dot(np.asarray(p, float) - o, d))):
+                        p = pv_
                 mouse_hand = hand == m["hand"] and mouse_overlay_active(m)
                 if self.depth_cfg["enabled"] and not scripted and not mouse_hand:
                     z_ = self._tip_depth(hand); surf_ = p
@@ -1435,6 +1464,8 @@ class Sim3D:
             draw_tools.append(dt_)
         if n_occ:
             self.occ_stats["frames_con_oclusor"] += 1
+        if n_occ and self.renderer.occ_cfg.get("aruco_2d"):
+            self.renderer.occ_aruco_2d = self._aruco_2d_quads(t_sim)    # 1.3.71 (OFF)
         if self.gl_out is not None:   # 1.3.43 salida GPU (--display glfw): al FBO de presentacion, sin readback
             self.renderer.render_to_screen(raw, self.K, R, tv, t_sim, draw_tools, self.opacity, mirror=self.mirror,
                                            target_fbo=self.gl_out.begin())

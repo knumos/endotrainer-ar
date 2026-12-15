@@ -17,21 +17,43 @@ feedback va sobre el TEJIDO (anillo en el punto de agarre) y no se dibuja nada s
   vesicula.union_hold_s / vesicula.perf_episodio   (la vesicula): las uniones al lecho aguantan union_hold_s por encima de union_stretch antes de
                           romperse; y la perforacion se cuenta UNA vez por episodio (hueco de perf_episodio_gap_s), no por arista. perf_episodio
                           corrige un error de PUNTAJE (149 perforaciones = -745 puntos por una sola rotura): tambien tiene bandera.
-  oclusion_pinza.excluir_aruco   ver oclusion.py."""
+  oclusion_pinza.excluir_aruco   ver oclusion.py.
+
+1.3.71 (diagnostico de la sesion del 15 dic 2026: 15 de 16 cierres de la derecha cancelados, el unico agarre soltado al instante, tuneles
+romos mientras se esperaba la intencion y picos de 100-270 ms en tejido_paso). Claves NUEVAS, todas APAGADAS en el codigo (apagadas = 1.3.70
+bit a bit); solo el perfil opt-in perfil_171 (config.yaml perfil_171: on) las enciende:
+  grasp.intencion_plano            el desplazamiento de la intencion se mide solo en XY (sin la profundidad monocular, que salta al fusionarse
+                                   las marcas de las mordazas).
+  grasp.intencion_estable_frames   los primeros N cuadros tras el cierre re-anclan la referencia (la transicion dos -> fusion mueve el centro).
+  clear.roma_espera_intencion      el empuje cerrado (tunel) no actua mientras la mano espera su intencion de agarre.
+  clear.roma_tras_cierre_s         ni durante estos segundos tras un cierre nuevo.
+  clear.roma_abre_cooldown_s       la apertura roma extrae tetras como mucho una vez cada cooldown por gesto (cada baja recalcula la malla)."""
 import numpy as np
 
 DEF_GRASP = {"correa": False, "correa_mm": 3.0, "correa_mm_tension": 0.6, "correa_desde": 1.3,
              "marcador": False, "marcador_anticipa_s": 0.25,
              "intencion": False, "intencion_s": 0.25, "intencion_mov_mm": 4.0,
              "blando_maryland": False, "blando_radio_frac": 0.6, "blando_particulas_frac": 0.5,
-             "blando_suelta_stretch": 1.45, "blando_suelta_s": 0.1}
+             "blando_suelta_stretch": 1.45, "blando_suelta_s": 0.1,
+             "intencion_plano": False, "intencion_estable_frames": 0}                     # 1.3.71 (OFF)
 DEF_CLEAR = {"diseccion_roma": False, "roma_largo_mm": 4.5, "roma_grosor_mm": 1.5, "roma_eje_mm": 2.5, "roma_tunel_mm": 1.5,
-             "roma_cerrada": 0.75, "roma_abre": 0.35, "roma_empuje_mm": 0.5, "roma_tunel_s": 0.2, "roma_tunel_max": 1}
+             "roma_cerrada": 0.75, "roma_abre": 0.35, "roma_empuje_mm": 0.5, "roma_tunel_s": 0.2, "roma_tunel_max": 1,
+             "roma_espera_intencion": False, "roma_tras_cierre_s": 0.0, "roma_abre_cooldown_s": 0.0}          # 1.3.71 (OFF)
 DEF_VESICULA = {"union_hold_s": 0.0, "perf_episodio": False, "perf_episodio_gap_s": 3.0}
 # lo que enciende contexto.aplicar en la colecistectomia con el contexto (bloque -> {clave: valor})
 DEFECTOS_CONTEXTO = {"grasp": {"correa": True, "marcador": True, "intencion": True, "blando_maryland": True},
                      "clear": {"diseccion_roma": True},
                      "vesicula": {"union_hold_s": 0.3, "perf_episodio": True}}
+# 1.3.71: PERFIL PROPUESTO (opt-in, APAGADO: config.yaml perfil_171: on). No cambia ningun defecto; lo aprueba Oswaldo.
+DEFECTOS_PERFIL_171 = {
+    "grasp": {"intencion_plano": True, "intencion_estable_frames": 2, "intencion_s": 0.10, "intencion_mov_mm": 10.0,
+              "blando_radio_frac": 1.0, "blando_particulas_frac": 0.85, "blando_suelta_stretch": 1.80},
+    "clear": {"roma_espera_intencion": True, "roma_tras_cierre_s": 0.35, "roma_empuje_mm": 2.5, "roma_abre_cooldown_s": 0.35},
+    "vesicula": {"agarre_correa_mm": 3.5, "suelta_exceso": True, "agarre_cuerpo": True, "agarre_radio_mm": 11.0, "agarre_reintento_s": 0.15,
+                 "union_traccion_max_pct": 10.0, "plano_agarre": True, "snap": True},
+    "sombra": {"pinza_real": True},
+    "fisica_perf": {"home_local": "on"},
+}
 
 
 def on(v):
@@ -120,7 +142,13 @@ def intencion_paso(T, hand, h, p, jaw, now, x, blando):
     gc = T.cfg["grasp"]
     if jaw == "ABIERTA" or hand in T.grab or now - it["t0"] > 4.0 * max(num(gc, "intencion_s"), 0.05) + 1.0:
         T._intent.pop(hand, None); return False
-    if float(np.linalg.norm(np.asarray(p, float) - it["p"])) > num(gc, "intencion_mov_mm") * 1e-3:
+    ne = int(num(gc, "intencion_estable_frames"))
+    if ne > 0 and it.get("n", 0) < ne:               # 1.3.71: re-ancla la referencia mientras se estabiliza la fusion de las marcas
+        it["n"] = it.get("n", 0) + 1; it["p"] = np.asarray(p, float).copy()
+    dp = np.asarray(p, float) - it["p"]
+    if flag(gc, "intencion_plano"):                  # 1.3.71: solo XY (la profundidad monocular salta al cerrar)
+        dp = dp[:2]
+    if float(np.linalg.norm(dp)) > num(gc, "intencion_mov_mm") * 1e-3:
         T._intent.pop(hand, None); T.intenciones_canceladas = getattr(T, "intenciones_canceladas", 0) + 1; return False
     if jaw == "CERRADA" and now - it["t0"] >= num(gc, "intencion_s"):
         T._intent.pop(hand, None)
@@ -190,17 +218,26 @@ def roma_paso(T, hand, p, jaw, tl, now):
     if cerrada:
         if not S.get("c_prev"):
             S["tun_n"] = 0                           # cierre nuevo: otra cuota de tunel
+            S["t_cierre"] = now                      # 1.3.71 (solo lo lee roma_tras_cierre_s)
         S["armada"] = True; S["gastada"] = False; S["a_max"] = 0.0; S["evento"] = False
     S["c_prev"] = cerrada
     if hand in T.grab or now - T._last_clear.get(hand, -1e9) < cc["interval_s"]:
         return True
     # solo se piden las posiciones (lectura de GPU) cuando el gesto puede actuar en este cuadro: el resto de los cuadros no cuesta nada
     if cerrada:
+        if flag(cc, "roma_espera_intencion", DEF_CLEAR) and hand in T._intent:
+            return True                              # 1.3.71: esperando la intencion de agarre: no se abre tunel bajo la punta
+        tc_ = num(cc, "roma_tras_cierre_s", DEF_CLEAR)
+        if tc_ > 0.0 and now - S.get("t_cierre", -1e9) < tc_:
+            return True                              # 1.3.71: ni justo despues de cerrar
         mov = 0.0 if prev is None else float(np.linalg.norm(np.asarray(p, float) - prev))
         actua = mov >= num(cc, "roma_empuje_mm", DEF_CLEAR) * 1e-3 and now - S.get("t_tun", -1e9) >= num(cc, "roma_tunel_s", DEF_CLEAR) \
             and S.get("tun_n", 0) < num(cc, "roma_tunel_max", DEF_CLEAR)   # 1 tetra por roma_tunel_s (cada baja de tetra recalcula la malla: ~90 ms en ultra)
     else:
         actua = S["armada"] and not S["gastada"] and a >= num(cc, "roma_abre", DEF_CLEAR) and a >= S["a_max"] - 1e-6
+        cd_ = num(cc, "roma_abre_cooldown_s", DEF_CLEAR)
+        if actua and cd_ > 0.0 and now - S.get("t_abre", -1e9) < cd_:
+            actua = False                            # 1.3.71: como mucho una extraccion por cooldown (a_max no se actualiza: la lente sigue creciendo)
         if S["armada"] and not S["gastada"] and not actua and a < S["a_max"] - 0.1:
             S["gastada"] = True                      # empezo a cerrar: gesto terminado; hay que cerrar del todo para repetir
     if not actua:
@@ -231,6 +268,8 @@ def roma_paso(T, hand, p, jaw, tl, now):
         ez = max(num(cc, "roma_eje_mm", DEF_CLEAR) * 1e-3, f)
         q = (d @ u / L) ** 2 + (d @ ax / ez) ** 2 + (d @ w / tz) ** 2
         sel = np.nonzero(activo & (q < 1.0))[0]
+        if cd_ > 0.0:
+            S["t_abre"] = now
         if a >= 0.9:
             S["gastada"] = True
     if sel is None or not len(sel):

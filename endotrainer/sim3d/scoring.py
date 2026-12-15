@@ -76,14 +76,20 @@ def summarize(rep, history=None):
                 prog = 35 * done / max(1, total) + 0.4 * prog + 0.25 * d["movilizacion_pct"]
             else:   # G3: sin ganglios se renormalizan los pesos 35/25 -> 100 (antes el 40 % pasaba a "grasa retirada")
                 prog = (35 * done / max(1, total) + 0.25 * d["movilizacion_pct"]) * 100 / 60
+            vp_on = isinstance(d.get("vasos_proc"), dict) and not d["vasos_proc"].get("legacy", True)   # 1.3.71: con vaso_proc hay clips y corte
             if done < total:
-                tips.append(f"Control vascular: completa los pedículos ({done}/{total}); energía sostenida 0,3 s lejos de estructuras críticas (APROXIMADO).")
+                if vp_on:
+                    tips.append(f"Control vascular: completa los pedículos ({done}/{total}); tras la CVS, coloca al menos 2 clips proximales y corta en la zona de corte, lejos de estructuras críticas (APROXIMADO).")
+                else:
+                    tips.append(f"Control vascular: completa los pedículos ({done}/{total}); energía sostenida 0,3 s lejos de estructuras críticas (APROXIMADO).")
             if expo and min(expo) < 0.6:
                 tips.append(cfg.get("tips_nodos") or ("D2 JGCA distal: expón 1, 3, 4sb, 4d, 5, 6, 7, 8a, 9, 11p y 12a; protege páncreas y pedículo hepático." if gastric else "D2 JSCCR: expón los ganglios pericólicos e intermedios; D3/CME no se evalúa."))
             if d["movilizacion_pct"] < 90:
                 tips.append(cfg.get("tips_movilizacion") or ("Movilización del epiplón mayor / gastrocólico (APROXIMADO): retira grasa superficial, protegiendo páncreas, pedículo hepático y colon/mesocolon." if gastric else "Movilización: retira la grasa superficial lateral en Toldt sin profundizar hacia uréter ni gonadales."))
             if nxt:   # G1: sin next_anastomosis no hay "siguiente" ni tip de reconstrucción
                 tips.append("Reconstrucción en modo separado: " + nxt + ". Sin sección intestinal ni extracción de pieza simuladas.")
+            elif vp_on and cfg.get("nota_no_simulado_vaso_proc"):
+                tips.append(cfg["nota_no_simulado_vaso_proc"])     # 1.3.71: sin "no se simulan clips ni seccion" (vaso_proc si los simula)
             elif cfg.get("nota_no_simulado"):
                 tips.append(cfg["nota_no_simulado"])
             if "cvs" in d:                     # G5: línea propia en el resumen y el consejo más importante primero

@@ -525,10 +525,14 @@ class LapRenderer:
         self.occ_d.compare_func = ""           # se lee como sampler2D (valor), no como comparacion
         self.occ_fbo = ctx.framebuffer([self.occ_a], self.occ_d)
         self.p_occ = ctx.program(vertex_shader=VS_OCC, fragment_shader=FS_OCC)
-        self.p_post_occ = ctx.program(vertex_shader=VS_POST, fragment_shader=post_with_occlusion(self._fs_post(), aruco=bool(self.occ_cfg.get("excluir_aruco", False))))
+        self.p_post_occ = ctx.program(vertex_shader=VS_POST, fragment_shader=post_with_occlusion(self._fs_post(), aruco=bool(self.occ_cfg.get("excluir_aruco", False)), nucleo=bool(self.occ_cfg.get("nucleo_oscuro", False))))
         self.vao_post_occ = ctx.vertex_array(self.p_post_occ, [(self.b_quad, "2f", "p")])
         self._occ_cap = (0, 0); self.b_occ_pos = self.b_occ_nrm = self.b_occ_idx = self.vao_occ = None
         self._occ_res = [self.occ_a, self.occ_d, self.occ_fbo, self.p_occ, self.p_post_occ, self.vao_post_occ]
+        if self.occ_cfg.get("nucleo_oscuro"):         # 1.3.71 (OFF: ni un objeto GL nuevo): mascara del nucleo estrecho (sin profundidad)
+            self.occ_n = ctx.texture((self.w, self.h), 1); self.occ_n.filter = (mgl.LINEAR, mgl.LINEAR)
+            self.occ_n_fbo = ctx.framebuffer([self.occ_n])
+            self._occ_res += [self.occ_n, self.occ_n_fbo]
         self.occ = True
 
     def _aruco_quads(self, PV):
@@ -546,6 +550,8 @@ class LapRenderer:
             X = np.asarray(self.t.scene.X, float)
             lo, hi = X[:, :2].min(0), X[:, :2].max(0)
             cx = getattr(self.t, "contexto", None)
+            if self.occ_cfg.get("region_sin_contexto"):
+                cx = None                      # 1.3.71 (OFF): solo el campo de diseccion (la caja del contexto es mayor que la hoja)
             b = cx.bbox() if cx is not None and hasattr(cx, "bbox") else None
             if b is not None:
                 lo = np.minimum(lo, b[0][:2]); hi = np.maximum(hi, b[1][:2])
@@ -584,6 +590,24 @@ class LapRenderer:
         ctx.enable(mgl.DEPTH_TEST); ctx.disable(mgl.BLEND); ctx.depth_func = "<"
         _u(self.p_occ, "mvp", mvp); _u(self.p_occ, "eye", eye); _u(self.p_occ, "borde", float(self.occ_cfg["borde"]))
         self.vao_occ.render(vertices=len(F))
+        if self.occ_cfg.get("nucleo_oscuro"):          # 1.3.71: nucleo estrecho -> occ_n (borde 0 = 1 dentro), sin prueba de profundidad
+            from .oclusion import nucleo_specs
+            ns = nucleo_specs(tools, self.occ_cfg, self._occ_region() if self.occ_cfg.get("excluir_aruco") else None)
+            self.occ_n_fbo.use(); ctx.clear(0, 0, 0, 0)
+            if ns:
+                mn = tubes_fast(ns)
+                Vn = np.concatenate([m[0] for m in mn]); Nn = np.concatenate([m[1] for m in mn])
+                bn = np.cumsum([0] + [len(m[0]) for m in mn[:-1]])
+                Fn = np.concatenate([np.asarray(m[2], np.int32).ravel() + np.int32(b) for m, b in zip(mn, bn)])
+                bp = ctx.buffer(np.ascontiguousarray(Vn, np.float32).tobytes()); bnr = ctx.buffer(np.ascontiguousarray(Nn, np.float32).tobytes())
+                bi = ctx.buffer(np.ascontiguousarray(Fn, np.int32).tobytes())
+                va = ctx.vertex_array(self.p_occ, [(bp, "3f", "pos"), (bnr, "3f", "nrm")], bi, skip_errors=True)
+                ctx.disable(mgl.DEPTH_TEST); _u(self.p_occ, "borde", 0.0)
+                va.render(vertices=len(Fn))
+                ctx.enable(mgl.DEPTH_TEST)
+                for o_ in (va, bp, bnr, bi):
+                    o_.release()
+            self.occ_fbo.use()
         return True
 
     def _release_occ(self):
@@ -1087,7 +1111,16 @@ class LapRenderer:
         eye = (-R.T @ np.ravel(tvec)).astype("f4")
         occ_on = bool(self.occ_cfg.get("enabled", True)) and any(tl.get("occ") for tl in tools)
         if occ_on and self.occ_cfg.get("excluir_aruco"):     # 1.3.69: cuadros ArUco proyectados con la pose actual (peso del oclusor 0 dentro)
-            self._occ_aq = self._aruco_quads(P @ V)
+            q2d_ = self.__dict__.get("occ_aruco_2d")
+            if self.occ_cfg.get("aruco_2d") and q2d_:           # 1.3.71 (OFF): esquinas 2D detectadas (cache) + texto 'id N'; 3D para el resto
+                from .oclusion import aruco_quads_suv_ids, aruco_quads_mezcla
+                try:
+                    q3_ = aruco_quads_suv_ids(self.t.cfg, P @ V, float(self.occ_cfg.get("aruco_dilat_mm", 1.5)))
+                except (KeyError, TypeError, AttributeError):
+                    q3_ = {}
+                self._occ_aq = aruco_quads_mezcla(q3_, q2d_)
+            else:
+                self._occ_aq = self._aruco_quads(P @ V)
         if occ_on:                             # pinza REAL: oclusor (FBO propio) antes de la escena
             with tm.pase("oclusion"):
                 occ_on = self._occ_pass(tools, mvp, eye)
@@ -1096,6 +1129,11 @@ class LapRenderer:
         # Las puntas siguen llegando aqui solo para el oclusor de la pinza real (tl['occ']).
         hidden = set(range(len(tools)))
         tools_fx = []
+        sr_ = self.__dict__.get("sombra") or {}
+        if sr_.get("pinza_real") and self._sombra_on:  # 1.3.71 (OFF): SOLO la sombra de contacto de las puntas reales sobre el tejido;
+            # ninguna malla de instrumento (hidden = todas), sin franja de vastago ni AO de vastago (solo oscurecimiento bajo la punta)
+            tools_fx = [{"pos": tl["pos"], "axis": tl.get("axis", (0.0, 0.0, 1.0))} for tl in tools
+                        if tl.get("occ") and tl.get("pos") is not None][:2]
         self.occ_last = {"oclusores": sum(1 for tl in tools if tl.get("occ")) if occ_on else 0, "ocultas": len(hidden)}
         self.fbo.use(); ctx.viewport = (0, 0, self.w, self.h)
         with tm.pase("bg"):
@@ -1120,7 +1158,8 @@ class LapRenderer:
                 from .sombra import project_tools
                 n_, A_, B_, P_ = self.sombra_last = project_tools(tools_fx, t, self.sombra)
                 _u(pm, "nsh", int(n_)); _u(pm, "shA", A_); _u(pm, "shB", B_); _u(pm, "shP", P_)
-                _u(pm, "shI", float(self.sombra["intensidad"])); _u(pm, "shV", float(self.sombra["vastago_intensidad"]))
+                _u(pm, "shI", float(self.sombra["intensidad"]))
+                _u(pm, "shV", 0.0 if tools_fx else float(self.sombra["vastago_intensidad"]))   # 1.3.71: pinza real sin franja de vastago
         if self.sangrado is not None:          # charco tambien sobre estructuras (huecos de diseccion); mancha solo tejido
             self.bl_st.use(2); self.bl_pool.use(3)
             _u(pm, "bl_st", 2); _u(pm, "bl_pool", 3); _u(pm, "bl_on", 1.0); _u(pm, "bl_field", tuple(map(float, t.cfg["field_m"])))
@@ -1128,7 +1167,7 @@ class LapRenderer:
         if self.ao is not None:                # F3a: volumen (unidad 6) + capsulas de los instrumentos de este frame
             with tm.cpu("cpu_ao"):
                 from .ao_vol import capsulas_instr, AO as _AO
-                nc, cA, cB, cR = capsulas_instr(tools_fx)
+                nc, cA, cB, cR = capsulas_instr([])     # 1.3.56/1.3.71: nunca capsulas de instrumento en el AO
                 _u(pm, "ao_on", 1.0); _u(pm, "ao_vol", 0.0); _u(pm, "ao_I", float(_AO["intensidad"])); _u(pm, "ao_n", int(nc))
                 _u(pm, "aoA", cA); _u(pm, "aoB", cB); _u(pm, "aoR", cR)
                 if self.ao_tex is not None:
@@ -1288,6 +1327,8 @@ class LapRenderer:
             _u(pp, "occ_vref", float(getattr(self, "occ_vref", 0.7)))           # 1.3.56: brillo del fondo real (hoja)
             _u(pp, "occ_gate", 1.0 if self.occ_cfg.get("solo_pixeles_pinza", True) else 0.0)
             _u(pp, "occ_depth", 1.0 if self.occ_cfg.get("profundidad", False) else 0.0)
+            if self.occ_cfg.get("nucleo_oscuro") and "occ_n" in pp:      # 1.3.71
+                self.occ_n.use(8); _u(pp, "occ_n", 8); _u(pp, "occ_uo", float(self.occ_cfg.get("umbral_oscuro_nucleo", 0.45)))
             if self.occ_cfg.get("excluir_aruco") and "aq_n" in pp:       # 1.3.69
                 q = np.asarray(self.__dict__.get("_occ_aq", np.zeros((0, 4, 2))), np.float32).reshape(-1, 2)[:16]
                 buf = np.zeros((16, 2), np.float32); buf[:len(q)] = q
@@ -1331,7 +1372,7 @@ class LapRenderer:
         from .oclusion import post_with_occlusion
         self.p_post_scr = ctx.program(vertex_shader=VS_POST, fragment_shader=fs_post_screen(self._fs_post()))
         self.vao_post_scr = ctx.vertex_array(self.p_post_scr, [(self.b_quad, "2f", "p")])
-        self.p_post_scr_occ = ctx.program(vertex_shader=VS_POST, fragment_shader=fs_post_screen(post_with_occlusion(self._fs_post(), aruco=bool(self.occ_cfg.get("excluir_aruco", False)))))
+        self.p_post_scr_occ = ctx.program(vertex_shader=VS_POST, fragment_shader=fs_post_screen(post_with_occlusion(self._fs_post(), aruco=bool(self.occ_cfg.get("excluir_aruco", False)), nucleo=bool(self.occ_cfg.get("nucleo_oscuro", False)))))
         self.vao_post_scr_occ = ctx.vertex_array(self.p_post_scr_occ, [(self.b_quad, "2f", "p")])
         self.p_hud = ctx.program(vertex_shader=VS_HUD, fragment_shader=FS_HUD)
         self.vao_hud = ctx.vertex_array(self.p_hud, [(self.b_quad, "2f", "p")])

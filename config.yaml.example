@@ -370,6 +370,18 @@ entrenamiento:
 #     union_hold_s: 0.3          # (5) una union al lecho solo se rompe tras 0.3 s por encima de union_stretch (0 = al instante, como 1.3.68)
 #     perf_episodio: true        # (5) CORRECCION DE PUNTAJE: la perforacion se cuenta UNA vez por episodio (hueco de perf_episodio_gap_s = 3 s sin perforar), -5 por episodio; antes una por arista nueva (149 = -745)
 
+# 1.3.71 (diagnostico de la sesion del 15 dic 2026): perfil PROPUESTO, APAGADO por defecto (no cambia ningun defecto; encenderlo por defecto
+# lo aprueba Oswaldo). Solo con el contexto de la colecistectomia. Una clave explicita de config.yaml manda. Detalle: docs/PERFIL_1_3_71.md
+# perfil_171: on
+#   -> sim3d_gpu.grasp:     intencion_plano: true (desplazamiento solo en XY), intencion_estable_frames: 2, intencion_s: 0.10, intencion_mov_mm: 10,
+#                           blando_radio_frac: 1.0, blando_particulas_frac: 0.85, blando_suelta_stretch: 1.80
+#   -> sim3d_gpu.clear:     roma_espera_intencion: true, roma_tras_cierre_s: 0.35, roma_empuje_mm: 2.5, roma_abre_cooldown_s: 0.35
+#   -> sim3d_gpu.vesicula:  agarre_correa_mm: 3.5, suelta_exceso: true, agarre_cuerpo: true, agarre_radio_mm: 11, agarre_reintento_s: 0.15,
+#                           union_traccion_max_pct: 10, plano_agarre: true, snap: true
+#   -> sim3d_gpu.sombra:    pinza_real: true (solo la sombra de contacto bajo la punta real; no se dibuja ningun instrumento)
+#   -> sim3d_gpu.fisica_perf: home_local: on (misma mascara de home, sin la re-etiquetacion completa tras cada baja de tetra)
+#   -> oclusion_pinza:      region_sin_contexto: true, sin_eje_sin_vastago: true, nucleo_oscuro: true (umbral_oscuro_nucleo 0.45), aruco_2d: true
+
 # 1.3.70 (Oswaldo, 14 dic 2026, aprobado 18:21 y 18:23): perfil de uso real, ENCENDIDO por defecto SOLO en la colecistectomia con el contexto
 # (contexto apagado = golden 1.3.69). Una clave explicita de config.yaml siempre manda; `perfil_170: off` apaga todo el perfil.
 # perfil_170: on

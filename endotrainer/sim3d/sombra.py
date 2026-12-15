@@ -20,7 +20,8 @@ import numpy as np
 
 SOMBRA_DEFAULT = {"activa": True, "intensidad": 0.45, "radio_mm": 7.0, "aviso_mm": 3.0, "contacto_mm": 0.5,
                   "altura_max_mm": 30.0, "vastago_mm": 80.0, "vastago_intensidad": 0.6,
-                  "contexto_altura": False}   # 1.3.70: la altura de la punta tambien cuenta los organos del contexto (OFF = 1.3.69)
+                  "contexto_altura": False,   # 1.3.70: la altura de la punta tambien cuenta los organos del contexto (OFF = 1.3.69)
+                  "pinza_real": False}        # 1.3.71: sombra de contacto bajo la punta de la pinza REAL (sin dibujar instrumento). OFF = 1.3.70
 MAX_TOOLS = 2
 
 

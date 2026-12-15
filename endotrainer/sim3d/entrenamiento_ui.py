@@ -205,10 +205,10 @@ def render_skills(img, data, fonts, hits):
             if sn.get("bloqueado"):
                 draw_lock(img, cx + 10, yb + 1, 10)
             snt = sn["texto"]
-        if _text_w(snt, 12, fonts) > cw - 20 - off:
-            snt = snt.replace("ses. con ", "ses. ")
-        ssz = 12 if _text_w(snt, 12, fonts) <= cw - 20 - off else 11
-        _put(img, _fit(snt, cw - 20 - off, ssz, fonts), cx + 10 + off, yb, ssz,
+            if _text_w(snt, 12, fonts) > cw - 20 - off:
+                snt = snt.replace("ses. con ", "ses. ")
+            ssz = 12 if _text_w(snt, 12, fonts) <= cw - 20 - off else 11
+            _put(img, _fit(snt, cw - 20 - off, ssz, fonts), cx + 10 + off, yb, ssz,
                  (130, 130, 255) if sn.get("bloqueado") else (120, 220, 120), fonts)
         if not e.get("abierto", True):
             draw_lock(img, cx + cw - 22, cy + 6, 12)

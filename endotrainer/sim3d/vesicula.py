@@ -30,6 +30,18 @@ VESICULA_DEFECTO = {
     # tras ese tiempo por encima de union_stretch (antes: al instante, 176 de 181 en 1,5 s). perf_episodio: la perforacion se cuenta UNA vez por
     # episodio (hueco de perf_episodio_gap_s sin perforar) en vez de una por arista nueva (error de puntaje: 149 perforaciones = -745).
     "union_hold_s": 0.0, "perf_episodio": False, "perf_episodio_gap_s": 3.0,
+    # 1.3.71 (APAGADAS = 1.3.70 bit a bit; solo el perfil opt-in perfil_171 las enciende). Sesion del 15 dic: el lecho se "diseco" 100 % sin
+    # energia porque el agarre es cinematico rigido (agarre_max_paso_mm esta declarado pero no se usa) y nunca se suelta.
+    #   agarre_correa_mm > 0      el objetivo del agarre avanza como mucho esto por paso (el cascaron sigue a la punta con holgura).
+    #   suelta_exceso             la pinza SUELTA la vesicula (no la arranca) si una arista pasa de suelta_stretch durante suelta_s o una union
+    #                             al lecho lleva suelta_union_s por encima de union_stretch (antes de romperse): aviso sobre el tejido.
+    #   agarre_cuerpo             se puede agarrar todo el cuerpo (u > cuello_u), no solo fondo y Hartmann.
+    #   agarre_reintento_s > 0    ventana tras el cierre en la que se sigue intentando agarrar (no solo el cuadro exacto del cierre).
+    #   union_traccion_max_pct    tope (% de las uniones iniciales) que la TRACCION puede romper; el resto solo con energia. 0 = sin tope.
+    #   plano_agarre / snap       (app3d) el rayo de la punta se corta con el plano del agarre de la vesicula; la profundidad se ajusta a la
+    #                             pared vesicular (rayo-malla) si esta delante de la grasa.
+    "agarre_correa_mm": 0.0, "suelta_exceso": False, "suelta_stretch": 1.65, "suelta_s": 0.1, "suelta_union_s": 0.15,
+    "agarre_cuerpo": False, "agarre_reintento_s": 0.0, "union_traccion_max_pct": 0.0, "plano_agarre": False, "snap": False,
 }
 BD_GPU = 512         # hilos del UNICO bloque del kernel fusionado de GPU (1.3.68)
 NC_MAX = 14          # colores maximos de aristas / bisagras (el icosaedro subdividido usa 7-9)
@@ -598,12 +610,19 @@ class Vesicula:
         """Cierra la pinza en p: agarra los vertices a < agarre_radio_mm (como mucho agarre_max) si p esta a <= radio de la pared.
         Solo en la region fondo (u > 0,6) o Hartmann (0,08 < u < 0,35); el cuerpo entre medias no se agarra aqui (agarre de tejido)."""
         pr = self.p; d = np.linalg.norm(self.x - np.asarray(p, float), axis=1)
-        ok = ((self.u > 0.6) | ((self.u > float(pr["cuello_u"])) & (self.u < 0.35))) & ~self.cuello & (d < float(pr["agarre_radio_mm"]) * 1e-3)
+        if _on(pr.get("agarre_cuerpo", False)):          # 1.3.71 (OFF): todo el cuerpo salvo el cuello
+            zona = self.u > float(pr["cuello_u"])
+        else:
+            zona = (self.u > 0.6) | ((self.u > float(pr["cuello_u"])) & (self.u < 0.35))
+        ok = zona & ~self.cuello & (d < float(pr["agarre_radio_mm"]) * 1e-3)
         idx = np.nonzero(ok)[0]
         if len(idx) == 0:
             return False
         idx = idx[np.argsort(d[idx])[:int(pr["agarre_max"])]]
         self.grabs[hand] = {"idx": idx, "off": (self.x[idx] - np.asarray(p, float)).astype(np.float32), "t0": now}
+        self.n_agarres = getattr(self, "n_agarres", 0) + 1     # 1.3.71: solo contador (informes de replay)
+        if float(pr.get("agarre_correa_mm", 0.0)) > 0.0 or _on(pr.get("plano_agarre", False)):
+            self.grabs[hand]["q"] = np.asarray(p, np.float32).copy(); self.grabs[hand]["anchor"] = np.asarray(p, float).copy()   # 1.3.71
         self.dormida = False; self._quieto = 0
         return True
 
@@ -623,6 +642,41 @@ class Vesicula:
 
     def tiene_agarre(self, hand=None):
         return bool(self.grabs) if hand is None else hand in self.grabs
+
+    def reintento_s(self):
+        """1.3.71: ventana de reintento de agarre tras el cierre (0 = solo el cuadro del cierre, 1.3.70)."""
+        try:
+            return max(0.0, float(self.p.get("agarre_reintento_s", 0.0)))
+        except (TypeError, ValueError):
+            return 0.0
+
+    def ray_hit(self, o, d):
+        """1.3.71 (vesicula.snap): primer punto de la pared vesicular visible en el rayo o + t d (Moller-Trumbore) o None."""
+        F = self.F_vis if len(getattr(self, "F_vis", ())) else self.F
+        if not len(F):
+            return None
+        o = np.asarray(o, float); d = np.asarray(d, float); d = d / max(float(np.linalg.norm(d)), 1e-12)
+        x = np.asarray(self.x, float); a = x[F[:, 0]]; e1 = x[F[:, 1]] - a; e2 = x[F[:, 2]] - a
+        pv = np.cross(d, e2); det = (e1 * pv).sum(1)
+        ok = np.abs(det) > 1e-12; inv = np.where(ok, 1.0 / np.where(ok, det, 1.0), 0.0)
+        tv = o - a; u = (tv * pv).sum(1) * inv
+        qv = np.cross(tv, e1); v = (qv * d).sum(1) * inv; t = (qv * e2).sum(1) * inv
+        hit = ok & (u >= 0) & (v >= 0) & (u + v <= 1) & (t > 0)
+        if not hit.any():
+            return None
+        return o + d * float(t[hit].min())
+
+    def _suelta_exceso(self, now, causa):
+        """1.3.71: suelta todos los agarres de la vesicula (traccion excesiva); aviso sobre el tejido, nunca sobre la pinza."""
+        for hand in list(self.grabs):
+            g = self.grabs[hand]; c = self.x[g["idx"]].mean(0)
+            self.soltar(hand)
+            self.sueltas_exceso = getattr(self, "sueltas_exceso", 0) + 1
+            fx = getattr(self.T, "fx", None)
+            if fx is not None:
+                fx.force(c, now, hand)
+            self.T._event("vesicula_agarre_liberado", now, causa=causa, mano=hand)
+        self.T._banner("TRACCIÓN EXCESIVA · AGARRE LIBERADO", now, 1.5)
 
     # ------------------------------------------------------------ energia / rotura / perforacion
     def _energia(self, tools, dt, now):
@@ -698,6 +752,14 @@ class Vesicula:
         st = np.linalg.norm(a - b, axis=1) / np.maximum(self.erest, 1e-9); st[(self.eon == 0) | ~self.eval_] = 0.0
         e = int(np.argmax(st))
         self.max_stretch = float(st[e])
+        sx_ = _on(self.p.get("suelta_exceso", False)) and bool(self.grabs)
+        if sx_:                                             # 1.3.71 (OFF): suelta antes de perforar
+            if st[e] > float(self.p.get("suelta_stretch", 1.65)):
+                self._sx_t = getattr(self, "_sx_t", 0.0) + (max(now - self._t_st, 0.0) if self._t_st is not None else 0.0)
+                if self._sx_t >= float(self.p.get("suelta_s", 0.1)):
+                    self._sx_t = 0.0; self._suelta_exceso(now, "estiramiento")
+            else:
+                self._sx_t = 0.0
         if st[e] > float(self.p["perf_stretch"]):          # sostenido perf_stretch_s (los picos de un cuadro no perforan)
             self._over_t += max(now - self._t_st, 0.0) if self._t_st is not None else 0.0
             if self._over_t >= float(self.p["perf_stretch_s"]):
@@ -721,6 +783,15 @@ class Vesicula:
                 sobre = act & (ln > float(self.p["union_stretch"]))
                 ou[sobre] += dtu; ou[~sobre] = 0.0
                 rotas = np.nonzero(sobre & (ou >= hold))[0]
+                if _on(self.p.get("suelta_exceso", False)) and self.grabs and sobre.any() \
+                        and float(ou[sobre].max()) >= min(float(self.p.get("suelta_union_s", 0.15)), hold):
+                    self._suelta_exceso(now, "union_lecho")     # 1.3.71 (OFF): suelta ANTES de que la union se rompa
+                    ou[:] = 0.0; rotas = rotas[:0]
+            tope = float(self.p.get("union_traccion_max_pct", 0.0))
+            if tope > 0.0 and len(rotas):                  # 1.3.71 (OFF): la traccion sola solo rompe hasta el tope; el resto, con energia
+                quedan = int(tope / 100.0 * float(self.n_uniones0)) - int(getattr(self, "rotas_traccion", 0))
+                rotas = rotas[:max(quedan, 0)]
+                self.rotas_traccion = int(getattr(self, "rotas_traccion", 0)) + len(rotas)
             if len(rotas):
                 self._romper_uniones(rotas, now, "stretch")
 
@@ -744,6 +815,12 @@ class Vesicula:
                 if pos is None:
                     self.soltar(hand); continue
                 q = np.asarray(pos, np.float32)
+                cm_ = float(pr.get("agarre_correa_mm", 0.0))
+                if cm_ > 0.0 and g.get("q") is not None:    # 1.3.71 (OFF): correa del agarre de la vesicula
+                    dq = q - g["q"]; nq = float(np.linalg.norm(dq))
+                    if nq > cm_ * 1e-3:
+                        q = (g["q"] + dq * (cm_ * 1e-3 / nq)).astype(np.float32); g["lim"] = g.get("lim", 0) + 1
+                    g["q"] = q.copy()
                 self.tgt[g["idx"]] = q + g["off"]; self.kin[g["idx"]] = 1
             if self.grabs:
                 self._subir_kin()
@@ -761,6 +838,11 @@ class Vesicula:
         self.ms.append((_t.perf_counter() - t0) * 1000.0)
 
     def estado(self):
-        return {"perforaciones": int(self.perforaciones), "uniones_rotas": int(self.uniones_rotas), "uniones_quedan": int((self.aon > 0).sum()),
-                "volumen_ml": round(self.volumen * 1e6, 2), "v0_ml": round(self.v0 * 1e6, 2), "dormida": bool(self.dormida)}
+        out = {"perforaciones": int(self.perforaciones), "uniones_rotas": int(self.uniones_rotas), "uniones_quedan": int((self.aon > 0).sum()),
+               "volumen_ml": round(self.volumen * 1e6, 2), "v0_ml": round(self.v0 * 1e6, 2), "dormida": bool(self.dormida)}
+        if any(_on(self.p.get(k, False)) for k in ("suelta_exceso", "agarre_cuerpo", "plano_agarre", "snap")) \
+                or float(self.p.get("agarre_correa_mm", 0.0)) > 0 or float(self.p.get("agarre_reintento_s", 0.0)) > 0 \
+                or float(self.p.get("union_traccion_max_pct", 0.0)) > 0:      # 1.3.71: solo con alguna bandera nueva (OFF = mismo informe)
+            out["v171"] = {"sueltas_exceso": int(getattr(self, "sueltas_exceso", 0)), "rotas_traccion": int(getattr(self, "rotas_traccion", 0))}
+        return out
 

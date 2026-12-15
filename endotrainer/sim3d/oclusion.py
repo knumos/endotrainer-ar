@@ -30,6 +30,16 @@ Config (config.yaml):
                            #   del vastago a la parte que esta sobre el tejido/contexto (+ vastago_margen_mm). La colecistectomia con contexto la enciende.
     aruco_dilat_mm: 1.5
     vastago_margen_mm: 10
+    # 1.3.71 (todas APAGADAS = 1.3.70 bit a bit; el perfil opt-in perfil_171 las enciende con el contexto):
+    region_sin_contexto: false  # el vastago se recorta al campo de diseccion (scene.X), SIN la caja del contexto (30 x 24 cm: mas que la hoja)
+    sin_eje_sin_vastago: false  # sin eje en la imagen (occ_eje False) no se dibuja el tramo de vastago del trocar virtual: solo las mordazas
+    nucleo_oscuro: false        # la compuerta 'pixel oscuro' solo cuenta en un nucleo estrecho (nucleo_frac x radio_mm) sobre mordazas/vastago;
+    nucleo_frac: 1.1            #   en el halo ancho solo pasan pixeles saturados (fundas). Umbral oscuro del nucleo: umbral_oscuro_nucleo x vref
+    umbral_oscuro_nucleo: 0.45  #   (la sombra de la pinza sobre la hoja blanca ya no pasa como metal)
+    aruco_2d: false             # los cuadros ArUco excluidos salen de las esquinas 2D DETECTADAS (cache por id aruco_2d_cache_s), ensanchadas
+    aruco_2d_dilat: 0.25        #   aruco_2d_dilat (fraccion del lado) y alargadas aruco_2d_etiqueta hacia el texto 'id N' impreso encima;
+    aruco_2d_etiqueta: 0.3      #   los ids sin deteccion reciente usan la proyeccion 3D de siempre
+    aruco_2d_cache_s: 3.0
 """
 import numpy as np
 
@@ -37,7 +47,11 @@ OCC_DEFAULTS = {"enabled": True, "radio_mm": 2.5, "dilatacion": 2.5, "mordaza_ab
                 "mordaza_cerrada_mm": 3.5, "punta_extra_mm": 5.0, "sin_eje_mm": 25.0, "borde": 0.35, "banda_mm": 2.0,
                 "max_dentro_mm": 25.0, "solo_pixeles_pinza": True, "profundidad": False,
                 "umbral_oscuro": 0.70, "umbral_saturacion": 0.22,
-                "excluir_aruco": False, "aruco_dilat_mm": 1.5, "vastago_margen_mm": 10.0}
+                "excluir_aruco": False, "aruco_dilat_mm": 1.5, "vastago_margen_mm": 10.0,
+                "region_sin_contexto": False, "sin_eje_sin_vastago": False, "nucleo_oscuro": False, "nucleo_frac": 1.1,
+                "umbral_oscuro_nucleo": 0.45, "aruco_2d": False, "aruco_2d_dilat": 0.25, "aruco_2d_etiqueta": 0.3, "aruco_2d_cache_s": 3.0}
+# 1.3.71: lo que enciende el perfil opt-in perfil_171 (una clave explicita de oclusion_pinza manda)
+OCC_PERFIL_171 = {"region_sin_contexto": True, "sin_eje_sin_vastago": True, "nucleo_oscuro": True, "aruco_2d": True}
 
 # 1.3.56 (Oswaldo, 13 dic 2026: "sigo viendo las pinzas virtuales y deforman el modelo"): la sesion 12:55-12:57 dibujo
 # CERO pinzas virtuales (pinza_virtual_frames_dibujadas = {}); lo que se veia era ESTE oclusor: una capsula geometrica
@@ -130,6 +144,63 @@ def aruco_quads_suv(scene_cfg, PV, dilat_mm=1.5):
     return np.asarray(out, float).reshape(-1, 4, 2)
 
 
+def aruco_quads_suv_ids(scene_cfg, PV, dilat_mm=1.5):
+    """1.3.71: como aruco_quads_suv pero {id: (4,2)} (para mezclar con las detecciones 2D)."""
+    from .ar import sheet_object_points
+    m = float(scene_cfg["aruco"]["marker_mm"]) / 1000.0
+    k = (m / 2 + float(dilat_mm) / 1000.0) / (m / 2)
+    out = {}
+    for i, P in sorted(sheet_object_points(scene_cfg).items()):
+        c = P.mean(0); Q = c + (P - c) * k
+        h = np.concatenate([Q, np.ones((4, 1))], axis=1) @ np.asarray(PV, float).T
+        if np.any(h[:, 3] <= 1e-6):
+            continue
+        out[int(i)] = h[:, :2] / h[:, 3:4] * 0.5 + 0.5
+    return out
+
+
+def aruco_quad_2d(c4_px, w, h, dilat=0.25, etiqueta=0.3):
+    """1.3.71: esquinas 2D detectadas (TL, TR, BR, BL en pixeles de la camara) -> cuadro en 'suv' ensanchado dilat (fraccion del lado,
+    respecto al centro) y alargado 'etiqueta' x lado por el borde superior del marcador (texto 'id N' impreso encima en la hoja)."""
+    c = np.asarray(c4_px, float).reshape(4, 2); ctr = c.mean(0)
+    Q = ctr + (c - ctr) * (1.0 + float(dilat))
+    Q[0] = Q[0] + (Q[0] - Q[3]) * float(etiqueta); Q[1] = Q[1] + (Q[1] - Q[2]) * float(etiqueta)
+    return np.stack([Q[:, 0] / float(w), 1.0 - Q[:, 1] / float(h)], axis=1)
+
+
+def aruco_quads_mezcla(q3d, q2d):
+    """1.3.71: (n,4,2) con el cuadro 2D de cada id detectado (o en cache) y el 3D proyectado para el resto (como mucho 4)."""
+    ids = sorted(set(q3d) | set(q2d))
+    out = [q2d[i] if i in q2d else q3d[i] for i in ids][:4]
+    return np.asarray(out, float).reshape(-1, 4, 2)
+
+
+def nucleo_specs(tools, cfg, region=None):
+    """1.3.71 (nucleo_oscuro): capsulas ESTRECHAS (nucleo_frac x radio_mm) sobre mordazas y vastago (mismo tramo que el oclusor):
+    solo dentro de ellas cuenta la compuerta 'pixel oscuro'. Nunca se dibujan en pantalla (solo una mascara del postproceso)."""
+    specs = []
+    r = float(cfg["radio_mm"]) * float(cfg.get("nucleo_frac", 1.1)) / 1000.0
+    for tl in tools:
+        if not tl.get("occ"):
+            continue
+        p = np.asarray(tl.get("occ_pos", tl["pos"]), float); ax = np.asarray(tl["axis"], float)
+        n = float(np.linalg.norm(ax))
+        if not np.all(np.isfinite(p)) or n < 1e-9:
+            continue
+        ax = ax / n
+        ext = cfg["punta_extra_mm"] / 1000.0
+        specs.append(([p - ax * ext, p + ax * 0.012], r, 10, 2))
+        eje = tl.get("occ_eje", True)
+        if eje is False and cfg.get("sin_eje_sin_vastago"):
+            continue
+        L = float(np.clip(tl.get("len", 0.12), 0.012, 0.40)) if eje else cfg["sin_eje_mm"] / 1000.0
+        seg = [p + ax * 0.008, p + ax * max(L, 0.012)]
+        if cfg.get("excluir_aruco") and region is not None:
+            seg = recortar_vastago(seg[0], seg[1], region) or [p + ax * 0.008, p + ax * 0.012]
+        specs.append((list(seg), r, 10, 2))
+    return specs
+
+
 def occluder_specs(tools, cfg, region=None):
     """[(pts, radio, seg, anillos)] para tubes_fast: solo herramientas con 'occ' True. Unidades m (mundo del tejido).
     Cada pinza: capsula de mordazas (punta_extra por delante del punto medio de las cintas hasta 12 mm atras) y vastago
@@ -151,6 +222,8 @@ def occluder_specs(tools, cfg, region=None):
         rj = (cfg["mordaza_abierta_mm"] if tl.get("jaw") == "ABIERTA" else cfg["mordaza_cerrada_mm"]) / 1000.0
         ext = cfg["punta_extra_mm"] / 1000.0
         specs.append(([p - ax * ext, p + ax * 0.012], max(rj, r), 12, 2))
+        if cfg.get("sin_eje_sin_vastago") and tl.get("occ_eje", True) is False:
+            continue                                   # 1.3.71 (OFF): sin eje fiable no se dibuja el vastago del trocar virtual
         specs.append((list(seg), r, 12, 2))
     return specs
 
@@ -164,7 +237,7 @@ void main(){ float c = abs(dot(normalize(wn), normalize(eye - wp)));
   o = vec4(borde > 0.0 ? smoothstep(0.0, borde, c) : 1.0, 0.0, 0.0, 1.0); }"""
 
 
-def post_with_occlusion(fs_post, aruco=False):
+def post_with_occlusion(fs_post, aruco=False, nucleo=False):
     """FS_POST + mezcla con la camara donde el oclusor (pinza real) esta delante de la escena virtual. Se mezcla
     ANTES del tonemapping: la pinza real recibe el mismo tonemapping que el fondo de camara (mismo aspecto).
     La profundidad de la escena se lee con sampler2DShadow (dep_sh): dep_tex tiene compare_func '<=' (moderngl por
@@ -201,4 +274,15 @@ def post_with_occlusion(fs_post, aruco=False):
         old_ = "      s = mix(s, cc * dim, oa * w_ * g_); } }\n"
         assert old_ in mix_
         mix_ = mix_.replace(old_, "      if (aq_n > 0 && en_aruco(suv)) g_ = 0.0;\n" + old_)
+    if nucleo:                                 # 1.3.71: componente oscura solo en el nucleo estrecho (textura occ_n), umbral propio
+        fn2 = ("uniform sampler2D occ_n; uniform float occ_uo;\n"
+               "float occ_peso_n(vec3 c, float nk){ float v = max(c.r, max(c.g, c.b)); float mn = min(c.r, min(c.g, c.b));\n"
+               "  float s_ = (v - mn) / max(v, 1e-3);\n"
+               "  float dk = (1.0 - smoothstep(occ_uo * occ_vref, (occ_uo + 0.1) * occ_vref, v)) * nk;\n"
+               "  float st = smoothstep(" + f"{OCC_DEFAULTS['umbral_saturacion']:.3f}, {OCC_DEFAULTS['umbral_saturacion'] + 0.1:.3f}" + ", s_);\n"
+               "  return max(dk, st); }\n")
+        src = src.replace("float ndc(float z)", fn2 + "float ndc(float z)", 1)
+        old2 = "      float g_ = occ_gate > 0.5 ? occ_peso(cc) : 1.0;\n"
+        assert old2 in mix_
+        mix_ = mix_.replace(old2, "      float g_ = occ_gate > 0.5 ? occ_peso_n(cc, texture(occ_n, suv).r) : 1.0;\n")
     return src.replace("  s /= wsum;\n", mix_, 1)

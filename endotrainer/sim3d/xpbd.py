@@ -495,8 +495,42 @@ class XPBDSolver:
         _XH_CACHE[key] = self.x.to_numpy().copy()
         _xh_disco_escribir(key, _XH_CACHE[key])
 
-    def home_desconectar(self, T, active):
-        """Tras _deactivate: home_k = 0 en los vertices sin tets activos o en componentes sin ningun vertice fijo."""
+    def _hd_csr(self, T):
+        """1.3.71: CSR vertice -> tets de TODOS los tets (una vez por malla) para la comprobacion local de home_desconectar."""
+        c = self.__dict__.get("_hd_csr_c")
+        if c is None or c[0] != (id(T), len(T)):
+            flat = np.asarray(T).ravel(); tet = np.repeat(np.arange(len(T)), 4)
+            order = np.argsort(flat, kind="stable")
+            start = np.searchsorted(flat[order], np.arange(self.n + 1))
+            c = self._hd_csr_c = ((id(T), len(T)), tet[order], start)
+        return c[1], c[2]
+
+    def _hd_conexos(self, T, act, targets, presupuesto=30000):
+        """1.3.71: True si todos los vertices 'targets' siguen conectados entre si por tets activos (BFS por frentes desde el primero);
+        False si el frente se agota sin encontrarlos (se partio); None si pasa del presupuesto de vertices (el llamador hace el camino exacto)."""
+        vt, start = self._hd_csr(T)
+        seen = np.zeros(self.n, bool); tg = np.zeros(self.n, bool); tg[targets] = True
+        front = np.asarray(targets[:1], np.int64); seen[front] = True
+        left = int(len(np.unique(targets))) - 1; visto = 1
+        while left > 0 and len(front):
+            a = start[front]; ln = start[front + 1] - a
+            tot = int(ln.sum())
+            if tot == 0:
+                break
+            idx = np.arange(tot) - np.repeat(np.cumsum(ln) - ln, ln) + np.repeat(a, ln)
+            te = vt[idx]; te = te[act[te]]
+            vs = np.unique(T[te].ravel()); vs = vs[~seen[vs]]
+            seen[vs] = True; left -= int(tg[vs].sum()); visto += len(vs)
+            if visto > presupuesto:
+                return None
+            front = vs
+        return left <= 0
+
+    def home_desconectar(self, T, active, local=False):
+        """Tras _deactivate: home_k = 0 en los vertices sin tets activos o en componentes sin ningun vertice fijo.
+        1.3.71 local=True (fisica_perf.home_local, OFF): si solo se desactivaron tets y los vertices vivos de esos tets siguen conectados
+        entre si (BFS local), ninguna componente se partio y la PARTICION no cambia: se evita la re-etiquetacion completa (_propagar, ~60-90 ms
+        en ultra). La mascara y el resultado son los mismos (test bit a bit); si no se puede afirmar, se usa el camino de siempre."""
         if self._home_tau is None:
             return 0
         n = self.n; act = np.asarray(active, bool); T = np.asarray(T); Ta = T[act]
@@ -508,10 +542,21 @@ class XPBDSolver:
             # 1.3.63 (Phys): INCREMENTAL. Solo se desactivaron tets: solo pueden partirse las componentes que tocan;
             # se re-etiquetan esas (subgrafo) y el resto conserva su etiqueta.
             lab = prev[2].copy(); D = T[prev[0] & ~act]
-            afect = np.isin(lab, np.unique(lab[D.ravel()]))
-            sub = Ta[afect[Ta].any(1)]
-            lab[afect] = np.nonzero(afect)[0]
-            lab = _propagar(lab, sub, n)
+            hecho = False
+            if local:                                  # 1.3.71 (OFF): sin particion nueva no se re-etiqueta
+                dv = np.unique(D.ravel()); tv = dv[live[dv]]; hecho = True
+                for L_ in np.unique(lab[tv]):
+                    g_ = tv[lab[tv] == L_]
+                    if len(g_) > 1 and self._hd_conexos(T, act, g_) is not True:
+                        hecho = False; break
+                if hecho:
+                    dead = dv[~live[dv]]; lab[dead] = dead
+                    self.hd_local = getattr(self, "hd_local", 0) + 1
+            if not hecho:
+                afect = np.isin(lab, np.unique(lab[D.ravel()]))
+                sub = Ta[afect[Ta].any(1)]
+                lab[afect] = np.nonzero(afect)[0]
+                lab = _propagar(lab, sub, n)
         else:
             lab = _propagar(np.arange(n), Ta, n)
         fijo = (self.w0.to_numpy() == 0) & live

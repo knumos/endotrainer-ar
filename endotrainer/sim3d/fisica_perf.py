@@ -31,9 +31,13 @@ eventos y puntuacion identicos bit a bit al camino original en la caja (CPU x64)
   colision_csr    1.3.43 (de la 1.3.42 de Oswaldo), OFF: colision tejido-estructuras con una lista CSR por vertice de los
                      segmentos cercanos a su posicion de reposo (bola de 45 mm; si el vertice sale de la bola se usan
                      todos). Mismo resultado que la fuerza bruta (tests/test_v1_3_43.py); off hasta revision EndoPhys.
+  home_local      1.3.71, OFF: tras desactivar tets (diseccion, desgarro), si los vertices vivos de esos tets siguen conectados entre si
+                     (BFS local con presupuesto) la particion de componentes no cambia y se evita la re-etiquetacion completa de
+                     XPBDSolver.home_desconectar (~60-90 ms por baja en ultra). Mascara de home identica (tests/test_v1_3_71.py).
 """
 FISICA_PERF_DEFAULT = {"hud_panel": "on", "kernel_subpaso": "off", "puntas_args": "on", "dist_vec": "on",
-                       "solape_gpu": "off", "ray_mt": "off", "normales_kernel": "off", "colision_csr": "off"}
+                       "solape_gpu": "off", "ray_mt": "off", "normales_kernel": "off", "colision_csr": "off",
+                       "home_local": "off"}
 
 
 def fisica_perf_cfg(raw):
