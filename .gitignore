@@ -30,3 +30,12 @@ node_modules/
 
 # 1.3.57: salida de tools/fundas_mordaza/fundas_canto_distal.py (se regenera)
 tools/fundas_mordaza/stl_fundas_canto/
+
+# ML (plan YOLO-pose): capturas, datasets, pesos y exportaciones; nunca se versionan
+ml_capturas/
+ml_trabajo/
+ml_dataset/
+*.onnx
+*.engine
+*.pt
+runs/

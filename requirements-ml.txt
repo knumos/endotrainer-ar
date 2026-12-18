@@ -1,0 +1,5 @@
+# Dependencias OPCIONALES para EJECUTAR el rastreador ML de instrumentos (Fase 3 del plan, docs/PLAN_YOLO_POSE.md).
+# No las instala actualizar.bat ni requirements.txt: se instalan a mano solo si se quiere probar el modelo.
+# Solo inferencia con modelos exportados a ONNX. Este archivo NO depende de ultralytics (AGPL-3.0):
+# el entrenamiento se hace aparte, fuera del repositorio, y la eleccion de framework esta pendiente (seccion 7.3 del plan).
+onnxruntime-gpu>=1.18   # en equipos sin GPU NVIDIA: onnxruntime

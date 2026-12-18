@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "unidades": "mm",
+  "nota": "Medidas con vernier que hara Oswaldo (Fase 1). null = pendiente. collar_a_pivote_mm: del CENTRO del marcador del collar al pivote de la mordaza, a lo largo del vastago. pivote_a_punta_mm: del pivote a la punta con la mordaza cerrada. vastago_1_mm / vastago_2_mm: distancias detras del pivote donde se marcan los puntos del vastago (propuesta 30 y 60 mm).",
+  "collar": {"marker_mm": 3.0, "diameter_mm": 5.0, "eje_marcador": "auto"},
+  "instrumentos": {
+    "pinza_agarre": {"collar_a_pivote_mm": null, "pivote_a_punta_mm": null, "largo_mordaza_mm": null, "vastago_1_mm": 30, "vastago_2_mm": 60},
+    "maryland":     {"collar_a_pivote_mm": null, "pivote_a_punta_mm": null, "largo_mordaza_mm": null, "vastago_1_mm": 30, "vastago_2_mm": 60},
+    "tijera":       {"collar_a_pivote_mm": null, "pivote_a_punta_mm": null, "largo_mordaza_mm": null, "vastago_1_mm": 30, "vastago_2_mm": 60},
+    "gancho":       {"collar_a_pivote_mm": null, "pivote_a_punta_mm": null, "largo_mordaza_mm": null, "vastago_1_mm": 30, "vastago_2_mm": 60}
+  },
+  "por_mano_por_defecto": {"izquierda": "pinza_agarre", "derecha": "pinza_agarre"}
+}
