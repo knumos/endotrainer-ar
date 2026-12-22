@@ -126,14 +126,21 @@ class FlujoCompleto(unittest.TestCase):
             with open(cfgp, "w", encoding="utf-8") as f:
                 yaml.safe_dump(CFG, f)
             sal = os.path.join(d, "etiq")
+            # 1.3.73: un video externo (sin JSON de grabar_dataset.py) exige --desidentificado; salida con ID neutro
             r = subprocess.run([sys.executable, os.path.join(ML, "autoetiquetar.py"), vid, "--salida", sal, "--config", cfgp,
                                 "--paso", "2", "--vistas", "2"], capture_output=True, text=True, timeout=120)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("--desidentificado", r.stderr + r.stdout)
+            r = subprocess.run([sys.executable, os.path.join(ML, "autoetiquetar.py"), vid, "--salida", sal, "--config", cfgp,
+                                "--paso", "2", "--vistas", "2", "--desidentificado"], capture_output=True, text=True, timeout=120)
             self.assertEqual(r.returncode, 0, r.stderr)
-            filas = [json.loads(l) for l in open(os.path.join(sal, "toma.etiquetas.jsonl"), encoding="utf-8")]
+            self.assertFalse(os.path.exists(os.path.join(sal, "toma.etiquetas.jsonl")))
+            filas = [json.loads(l) for l in open(os.path.join(sal, "caso_0001.etiquetas.jsonl"), encoding="utf-8")]
+            self.assertTrue(all(f["video"] == "caso_0001" for f in filas))
             self.assertGreater(sum(len(f["instrumentos"]) for f in filas), 0)
             ds = os.path.join(d, "ds")
             r = subprocess.run([sys.executable, os.path.join(ML, "a_coco.py"), sal, vid, "--salida", ds, "--enmascarar", "1.0",
-                                "--yolo"], capture_output=True, text=True, timeout=120)
+                                "--yolo", "--desidentificado"], capture_output=True, text=True, timeout=120)
             self.assertEqual(r.returncode, 0, r.stderr)
             coco = json.load(open(os.path.join(ds, "coco_train.json"), encoding="utf-8"))
             self.assertGreater(len(coco["images"]), 0)
@@ -142,6 +149,165 @@ class FlujoCompleto(unittest.TestCase):
             self.assertEqual(len(a["keypoints"]), 18)
             self.assertEqual(len(a["bbox"]), 4)
             self.assertTrue(all(im["file_name"].endswith("_oculto.jpg") for im in coco["images"]))
+            self.assertTrue(all(im["file_name"].startswith("images/caso_0001_") for im in coco["images"]))
+            self.assertNotIn("toma", json.dumps(coco))
+
+
+def _modo(p):
+    return os.stat(p).st_mode & 0o777
+
+
+@unittest.skipUnless(OK, "OpenCV con aruco no disponible")
+class Privacidad(unittest.TestCase):
+    """v1.3.73: revision de seguridad de tools/ml (salidas privadas, .gitignore, ID neutro, desidentificacion, config)."""
+
+    def _video(self, d, nombre="Paciente_Ejemplo_123.avi", n=8, propio=False):
+        vid = os.path.join(d, nombre)
+        w = cv2.VideoWriter(vid, cv2.VideoWriter_fourcc(*"MJPG"), 30, (1280, 720))
+        for k in range(n):
+            img, _, _ = escena(ang_deg=235.0 + k)
+            w.write(img)
+        w.release()
+        if propio:
+            with open(os.path.splitext(vid)[0] + ".json", "w", encoding="utf-8") as f:
+                json.dump({"bloque": "A", "origen": "grabar_dataset"}, f)
+        return vid
+
+    def _run(self, *args):
+        return subprocess.run([sys.executable] + [str(a) for a in args], capture_output=True, text=True, timeout=180)
+
+    def test_grabacion_propia_sin_friccion_id_neutro_y_permisos(self):
+        with tempfile.TemporaryDirectory() as d:
+            vid = self._video(d, propio=True)
+            sal = os.path.join(d, "etiq")
+            r = self._run(os.path.join(ML, "autoetiquetar.py"), vid, "--salida", sal, "--paso", "2", "--vistas", "2")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertNotIn("Paciente", r.stdout + r.stderr)
+            nombres = sorted(os.listdir(sal))
+            self.assertIn("caso_0001.etiquetas.jsonl", nombres)
+            self.assertIn("casos.json", nombres)
+            self.assertFalse(any("Paciente" in x for x in nombres))
+            self.assertFalse(any("Paciente" in x for x in os.listdir(os.path.join(sal, "vistas_previas"))))
+            for raiz, dirs, files in os.walk(sal):
+                for x in dirs + files:
+                    p = os.path.join(raiz, x)
+                    if os.path.isfile(p):
+                        with open(p, "rb") as f:
+                            self.assertNotIn(b"Paciente", f.read(), p)
+                    if os.name == "posix":
+                        self.assertEqual(_modo(p) & 0o077, 0, p)
+            # repetir el etiquetado reutiliza el ID y reescribe sin error
+            r = self._run(os.path.join(ML, "autoetiquetar.py"), vid, "--salida", sal, "--paso", "2", "--vistas", "2")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(json.load(open(os.path.join(sal, "casos.json"))), json.load(open(os.path.join(sal, "casos.json"))))
+            self.assertEqual(sorted(x for x in os.listdir(sal) if x.endswith(".jsonl")), ["caso_0001.etiquetas.jsonl"])
+            ds = os.path.join(d, "ds")
+            r = self._run(os.path.join(ML, "a_coco.py"), sal, vid, "--salida", ds, "--yolo")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertNotIn("Paciente", r.stdout + r.stderr)
+            for raiz, dirs, files in os.walk(ds):
+                for x in files:
+                    p = os.path.join(raiz, x)
+                    self.assertNotIn("Paciente", x)
+                    with open(p, "rb") as f:
+                        self.assertNotIn(b"Paciente", f.read(), p)
+                    if os.name == "posix":
+                        self.assertEqual(_modo(p) & 0o077, 0, p)
+
+    def test_video_externo_exige_desidentificado(self):
+        with tempfile.TemporaryDirectory() as d:
+            vid = self._video(d)
+            r = self._run(os.path.join(ML, "autoetiquetar.py"), vid, "--salida", os.path.join(d, "e"))
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("--desidentificado", r.stdout + r.stderr)
+            self.assertNotIn("Paciente", r.stdout + r.stderr)
+            self.assertFalse(os.path.exists(os.path.join(d, "e")))
+            sal = os.path.join(d, "e")
+            r = self._run(os.path.join(ML, "autoetiquetar.py"), vid, "--salida", sal, "--desidentificado", "--paso", "2")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            res = json.load(open(os.path.join(sal, "resumen.json"), encoding="utf-8"))
+            self.assertEqual(res[0]["origen"], "externo_desidentificado")
+            r = self._run(os.path.join(ML, "a_coco.py"), sal, vid, "--salida", os.path.join(d, "ds"))
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("--desidentificado", r.stdout + r.stderr)
+
+    def test_salida_dentro_del_repo_solo_en_carpetas_ignoradas(self):
+        import etiquetas_comun as EC
+        for mala in (RAIZ, os.path.join(RAIZ, "docs", "x"), os.path.join(RAIZ, "salida_ml")):
+            with self.assertRaises(SystemExit):
+                EC.comprobar_salida(mala)
+        for buena in ("ml_capturas", "ml_trabajo/etiquetas", "ml_dataset", "datasets"):
+            EC.comprobar_salida(os.path.join(RAIZ, buena))
+        with tempfile.TemporaryDirectory() as d:
+            EC.comprobar_salida(os.path.join(d, "fuera"))
+            vid = self._video(d, propio=True)
+            malo = os.path.join(RAIZ, "salida_ml_prueba_173")
+            r = self._run(os.path.join(ML, "autoetiquetar.py"), vid, "--salida", malo, "--paso", "4")
+            self.assertNotEqual(r.returncode, 0)
+            self.assertFalse(os.path.exists(malo))
+
+    @unittest.skipUnless(os.name == "posix", "enlaces simbolicos POSIX")
+    def test_salida_enlace_rechazada(self):
+        with tempfile.TemporaryDirectory() as d:
+            real = os.path.join(d, "real")
+            os.mkdir(real)
+            enlace = os.path.join(d, "enlace")
+            os.symlink(real, enlace)
+            vid = self._video(d, propio=True)
+            r = self._run(os.path.join(ML, "autoetiquetar.py"), vid, "--salida", enlace, "--paso", "4")
+            self.assertNotEqual(r.returncode, 0)
+            self.assertEqual(os.listdir(real), [])
+
+    def test_config_junto_al_video_solo_explicito(self):
+        import etiquetas_comun as EC
+        with tempfile.TemporaryDirectory() as d:
+            vid = self._video(d, propio=True)
+            junto = os.path.join(d, "config.yaml")
+            with open(junto, "w", encoding="utf-8") as f:
+                f.write("camera: {hfov_deg: 10}\n")
+            self.assertNotEqual(EC.buscar_config(None, vid), junto)
+            self.assertEqual(EC.buscar_config(None, vid, junto_al_video=True), junto)
+
+    def test_gitignore_videos_y_etiquetas(self):
+        gi = open(os.path.join(RAIZ, ".gitignore"), encoding="utf-8").read().split()
+        for pat in ("*.avi", "*.AVI", "*.mov", "*.mkv", "*.wmv", "*.m4v", "*.jsonl", "datasets/", "labels/", "wandb/",
+                    "config.yaml.antes*"):
+            self.assertIn(pat, gi)
+        self.assertNotIn("*.jpg", gi)
+        self.assertNotIn("*.png", gi)
+
+    def test_requirements_ml_minimos(self):
+        txt = open(os.path.join(RAIZ, "requirements-ml.txt"), encoding="utf-8").read()
+        self.assertIn("opencv-python>=4.8.1.78", txt)
+        self.assertIn("pillow>=12.3.0", txt)
+
+    def test_grabacion_exclusiva_y_json_al_salir(self):
+        import etiquetas_comun as EC
+        with tempfile.TemporaryDirectory() as d:
+            r1, n1, id1 = EC.crear_video_exclusivo(d, "A_x_120000")
+            with open(r1, "wb") as f:
+                f.write(b"previa")
+            r2, n2, id2 = EC.crear_video_exclusivo(d, "A_x_120000")
+            self.assertEqual((n1, n2), ("A_x_120000", "A_x_120000_1"))
+            with open(r1, "rb") as f:
+                self.assertEqual(f.read(), b"previa")
+            if os.name == "posix":
+                self.assertEqual(_modo(r2), 0o600)
+            w = cv2.VideoWriter(r2, cv2.VideoWriter_fourcc(*"MJPG"), 30, (320, 240))
+            w.write(np.zeros((240, 320, 3), np.uint8))
+            w.release()
+            self.assertTrue(EC.verificar_video(r2, id2))
+        src = open(os.path.join(ML, "grabar_dataset.py"), encoding="utf-8").read()
+        self.assertIn("finally:", src)
+        self.assertIn("cerrar_toma(ultimo[0] or time.perf_counter(), True)", src)
+        self.assertIn('"origen": ORIGEN_PROPIO', src)
+
+    def test_clases_portaagujas_y_medidas(self):
+        import etiquetas_comun as EC
+        self.assertEqual(EC.CLASES, ["pinza_agarre", "maryland", "tijera", "portaagujas"])
+        g = EC.cargar_geometria()["instrumentos"]
+        self.assertEqual({k: g[k]["pivote_a_punta_mm"] for k in EC.CLASES},
+                         {"pinza_agarre": 21.2, "maryland": 21.2, "tijera": 19.3, "portaagujas": 13.0})
 
     def test_sin_ultralytics(self):
         for nombre in os.listdir(ML):

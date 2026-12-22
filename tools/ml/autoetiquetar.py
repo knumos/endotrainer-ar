@@ -5,7 +5,13 @@ uso:
   python tools/ml/autoetiquetar.py VIDEO.avi [VIDEO2.avi ...] --salida SALIDA_DIR
          [--config config.yaml] [--geometria tools/ml/geometria_instrumentos.json] [--calib calib_camera.json]
          [--meta VIDEO.json] [--instrumento izquierda=pinza_agarre --instrumento derecha=maryland]
-         [--paso 3] [--vistas 12] [--sin-collar]
+         [--paso 3] [--vistas 12] [--sin-collar] [--desidentificado] [--config-junto-al-video]
+
+Privacidad (1.3.73): cada video recibe un ID neutro (caso_0001, caso_0002...) y solo ese ID aparece en los nombres de
+salida, en el JSONL, en el resumen y en los mensajes. El mapa casos.json de la carpeta de salida guarda la huella
+SHA-256 de cada video (no su nombre) para que a_coco.py encuentre sus etiquetas y para reutilizar el mismo ID.
+Las tomas de grabar_dataset.py se reconocen por su JSON; cualquier otro video exige --desidentificado.
+Las salidas se escriben privadas (storage) y --salida dentro del repositorio solo vale en carpetas ignoradas por git.
 
 Para cada cuadro (uno de cada --paso) y cada mano:
   1. FUNDAS de color (HSV de tracking.markers): componentes de la funda -> eje del vastago buscando la linea oscura
@@ -17,8 +23,8 @@ Para cada cuadro (uno de cada --paso) y cada mano:
   3. Aceptacion: funda valida y, si hay collar, eje y sentido compatibles -> "fuerte"; funda sola -> "debil";
      desacuerdo -> descartado. Huecos cortos (<= 5 cuadros muestreados) se propagan con visibilidad 1.
 
-Salida por video: <nombre>.etiquetas.jsonl (formato neutro), <nombre>_mascara_fundas/ (mascaras PNG de las fundas,
-para el aumento que las oculta), vistas_previas/*.png (SOLO revision fuera del simulador) y resumen.json.
+Salida por video: <caso>.etiquetas.jsonl (formato neutro), <caso>_mascara_fundas/ (mascaras PNG de las fundas,
+para el aumento que las oculta), vistas_previas/<caso>_*.png (SOLO revision fuera del simulador) y resumen.json.
 No importa ultralytics ni ningun framework de ML. No modifica el simulador ni ninguna configuracion.
 """
 import argparse
@@ -31,8 +37,10 @@ import cv2
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from etiquetas_comun import (CLASES, FORMATO, KEYPOINTS, MANOS, buscar_config, cargar_geometria, cargar_yaml,  # noqa: E402
-                             collar_ids, escribir_jsonl, intrinsecos, rangos_hsv)
+from etiquetas_comun import (CLASES, FORMATO, KEYPOINTS, MANOS, MAPA_CASOS, asignar_caso, buscar_config,  # noqa: E402
+                             cargar_geometria, cargar_mapa_casos, cargar_yaml, collar_ids, comprobar_desidentificado,
+                             comprobar_salida, escribir_imagen_privada, escribir_json_privado, escribir_jsonl,
+                             huella_video, intrinsecos, preparar_carpeta, rangos_hsv, sha256_archivo)
 
 MIN_AREA = 150
 ESCALA = 0.5
@@ -252,10 +260,10 @@ def leer_meta(path):
     return {}
 
 
-def procesar(video, args, cfg, geom):
+def procesar(video, args, cfg, geom, caso):
     cap = cv2.VideoCapture(video)
     if not cap.isOpened():
-        raise SystemExit(f"no se pudo abrir {video}")
+        raise SystemExit(f"no se pudo abrir el video {caso}")
     W, H = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
     n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     rangos = rangos_hsv(cfg)
@@ -267,12 +275,12 @@ def procesar(video, args, cfg, geom):
     for kv in args.instrumento or []:
         k, v = kv.split("=", 1)
         tipos[k.strip()] = v.strip()
-    base = os.path.splitext(os.path.basename(video))[0]
-    os.makedirs(args.salida, exist_ok=True)
+    base = caso
+    preparar_carpeta(args.salida)
     dir_masks = os.path.join(args.salida, base + "_mascara_fundas")
     dir_prev = os.path.join(args.salida, "vistas_previas")
-    os.makedirs(dir_masks, exist_ok=True)
-    os.makedirs(dir_prev, exist_ok=True)
+    preparar_carpeta(dir_masks)
+    preparar_carpeta(dir_prev)
     stats = {h: {"fuerte": 0, "debil": 0, "descartado": 0, "sin_funda": 0, "collar_visto": 0, "propagado": 0} for h in MANOS}
     motivos = {}
     filas = []
@@ -289,7 +297,7 @@ def procesar(video, args, cfg, geom):
         gray = gris_trabajo(frame)
         cols = collar.detectar(frame) if collar is not None else {}
         mascaras = np.zeros((H, W), np.uint8)
-        fila = {"formato": FORMATO, "video": os.path.basename(video), "i": int(i), "w": W, "h": H,
+        fila = {"formato": FORMATO, "video": caso, "i": int(i), "w": W, "h": H,
                 "bloque": meta.get("bloque"), "instrumentos": []}
         vista = frame.copy() if prev_cada and idx_m % prev_cada == 0 else None
         for mano in MANOS:
@@ -346,14 +354,14 @@ def procesar(video, args, cfg, geom):
                 fila["instrumentos"].append(inst)
                 if vista is not None:
                     dibujar(vista, inst)
-        cv2.imwrite(os.path.join(dir_masks, f"{i:06d}.png"), mascaras)
+        escribir_imagen_privada(os.path.join(dir_masks, f"{i:06d}.png"), mascaras)
         if vista is not None:
-            cv2.imwrite(os.path.join(dir_prev, f"{base}_{i:06d}.png"), vista)
+            escribir_imagen_privada(os.path.join(dir_prev, f"{base}_{i:06d}.png"), vista)
         filas.append(fila)
         idx_m += 1
     cap.release()
     escribir_jsonl(os.path.join(args.salida, base + ".etiquetas.jsonl"), filas)
-    return {"video": os.path.basename(video), "cuadros": n, "muestreados": len(filas), "por_mano": stats,
+    return {"video": caso, "cuadros": n, "muestreados": len(filas), "por_mano": stats,
             "motivos_descarte": motivos, "collar_usado": collar is not None}
 
 
@@ -386,18 +394,30 @@ def main():
     ap.add_argument("--min-contraste", type=float, default=8.0)
     ap.add_argument("--max-desacuerdo-px", type=float, default=12.0)
     ap.add_argument("--propagar-muestras", type=int, default=2)
+    ap.add_argument("--desidentificado", action="store_true",
+                    help="los videos externos ya fueron desidentificados fuera del repositorio (ver tools/ml/README.md)")
+    ap.add_argument("--config-junto-al-video", action="store_true",
+                    help="permite usar un config.yaml que este en la carpeta del video (por defecto se ignora)")
     args = ap.parse_args()
     geom = cargar_geometria(args.geometria)
+    comprobar_salida(args.salida)
+    origenes = comprobar_desidentificado(args.videos, args.desidentificado,
+                                         args.meta if len(args.videos) == 1 else None)
+    preparar_carpeta(args.salida)
+    mapa = cargar_mapa_casos(args.salida)
     resumen = []
-    for v in args.videos:
-        cfgp = buscar_config(args.config, v)
+    for v, origen in zip(args.videos, origenes):
+        caso = asignar_caso(mapa, huella_video(v))
+        escribir_json_privado(os.path.join(args.salida, MAPA_CASOS), mapa)
+        cfgp = buscar_config(args.config, v, args.config_junto_al_video)
         cfg = cargar_yaml(cfgp)
-        r = procesar(v, args, cfg, geom)
+        r = procesar(v, args, cfg, geom, caso)
+        r["origen"] = origen
         r["config"] = os.path.basename(cfgp) if cfgp else None
+        r["config_sha256"] = sha256_archivo(cfgp)
         resumen.append(r)
         print(json.dumps(r, ensure_ascii=False))
-    with open(os.path.join(args.salida, "resumen.json"), "w", encoding="utf-8") as f:
-        json.dump(resumen, f, ensure_ascii=False, indent=1)
+    escribir_json_privado(os.path.join(args.salida, "resumen.json"), resumen)
 
 
 if __name__ == "__main__":

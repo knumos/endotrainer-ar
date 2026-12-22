@@ -39,3 +39,18 @@ ml_dataset/
 *.engine
 *.pt
 runs/
+
+# 1.3.73 (revision de seguridad): videos de grabadoras/torres, etiquetas y registros de entrenamiento; nunca se versionan
+*.avi
+*.AVI
+*.mov
+*.MOV
+*.mkv
+*.MKV
+*.wmv
+*.m4v
+*.jsonl
+datasets/
+labels/
+wandb/
+config.yaml.antes*

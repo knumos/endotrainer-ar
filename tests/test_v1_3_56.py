@@ -170,9 +170,9 @@ class SinPinzaVirtual(unittest.TestCase):
 class VersionYDocs(unittest.TestCase):
     def test_version(self):
         import endotrainer
-        self.assertEqual(endotrainer.__version__, "1.3.72")
+        self.assertEqual(endotrainer.__version__, "1.3.73")
         with open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8") as f:
-            self.assertEqual(json.load(f)["version"], "1.3.72")
+            self.assertEqual(json.load(f)["version"], "1.3.73")
 
     def test_docs(self):
         for name in ("README.md", "FEATURES.md", os.path.join("docs", "GUIA_PRIMER_USO.md"), "config.yaml.example"):

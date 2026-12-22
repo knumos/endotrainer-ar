@@ -3,9 +3,13 @@
 
 uso:
   python tools/ml/a_coco.py SALIDA_ETIQUETAS VIDEO.avi [VIDEO2.avi ...] --salida DATASET_DIR
-         [--solo-fuertes] [--val 0.15 --test 0.15] [--enmascarar 0.5 --semilla 0]
+         [--solo-fuertes] [--val 0.15 --test 0.15] [--enmascarar 0.5 --semilla 0] [--desidentificado]
 
-- Extrae a DATASET_DIR/images/<video>_<cuadro>.jpg solo los cuadros muestreados que tienen alguna etiqueta.
+Privacidad (1.3.73): los cuadros, el COCO, las etiquetas YOLO y el resumen usan el ID neutro (caso_0001...) que
+asigno autoetiquetar.py, guardado en SALIDA_ETIQUETAS/casos.json (huella SHA-256 del video, sin su nombre).
+Los videos externos exigen --desidentificado.
+
+- Extrae a DATASET_DIR/images/<caso>_<cuadro>.jpg solo los cuadros muestreados que tienen alguna etiqueta.
 - Escribe DATASET_DIR/coco_{train,val,test}.json (formato COCO keypoints: bbox, keypoints [x, y, v] x 6, num_keypoints).
 - La division es POR VIDEO (nunca por cuadro): videos distintos van a train / val / test.
 - --enmascarar p: con probabilidad p por cuadro de TRAIN se ocultan las fundas de color (recoloreadas con el fondo
@@ -23,7 +27,9 @@ import cv2
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from etiquetas_comun import CLASES, KEYPOINTS, SKELETON, leer_jsonl  # noqa: E402
+from etiquetas_comun import (CLASES, KEYPOINTS, SKELETON, cargar_mapa_casos,  # noqa: E402
+                             comprobar_desidentificado, comprobar_salida, escribir_imagen_privada,
+                             escribir_json_privado, escribir_privado, huella_video, leer_jsonl, preparar_carpeta)
 
 
 def ocultar_fundas(img, mask):
@@ -57,10 +63,27 @@ def main():
     ap.add_argument("--enmascarar", type=float, default=0.0)
     ap.add_argument("--semilla", type=int, default=0)
     ap.add_argument("--yolo", action="store_true")
+    ap.add_argument("--desidentificado", action="store_true",
+                    help="los videos externos ya fueron desidentificados fuera del repositorio (ver tools/ml/README.md)")
     args = ap.parse_args()
     rng = random.Random(args.semilla)
-    os.makedirs(os.path.join(args.salida, "images"), exist_ok=True)
-    vids = sorted(args.videos, key=lambda v: os.path.basename(v))
+    comprobar_salida(args.salida)
+    comprobar_desidentificado(args.videos, args.desidentificado)
+    mapa = cargar_mapa_casos(args.etiquetas_dir)
+    caso_de = {}
+    faltan = []
+    for v in args.videos:
+        cid = next((c for c, h in mapa.items() if h == huella_video(v)), None)
+        if cid is None or not os.path.exists(os.path.join(args.etiquetas_dir, cid + ".etiquetas.jsonl")):
+            faltan.append(len(caso_de) + len(faltan) + 1)
+            continue
+        caso_de[v] = cid
+    if faltan:
+        raise SystemExit("no hay etiquetas de autoetiquetar.py para el video " + ", ".join(map(str, faltan))
+                         + " de la lista (pasa los mismos videos que se etiquetaron y la misma carpeta de etiquetas)")
+    preparar_carpeta(args.salida)
+    preparar_carpeta(os.path.join(args.salida, "images"))
+    vids = sorted(args.videos, key=lambda v: caso_de[v])
     orden = list(vids)
     rng.shuffle(orden)
     n = len(orden)
@@ -70,7 +93,7 @@ def main():
         n_val, n_test = max(1, n_val), max(1, n_test)
     split_de = {}
     for k, v in enumerate(orden):
-        split_de[os.path.basename(v)] = "test" if k < n_test else ("val" if k < n_test + n_val else "train")
+        split_de[caso_de[v]] = "test" if k < n_test else ("val" if k < n_test + n_val else "train")
     if n < 3:
         print("[aviso] menos de 3 videos: todo va a train; separa por toma cuando haya mas grabaciones")
     coco = {s: {"info": {"description": "Endotrainer AR - puntos clave de instrumentos (autoetiquetado)"},
@@ -80,10 +103,10 @@ def main():
     cuenta = {"train": 0, "val": 0, "test": 0, "enmascarados": 0, "sin_etiqueta": 0}
     permitidas = {"fuerte"} if args.solo_fuertes else {"fuerte", "debil"}
     for video in vids:
-        base = os.path.splitext(os.path.basename(video))[0]
+        base = caso_de[video]
         filas = leer_jsonl(os.path.join(args.etiquetas_dir, base + ".etiquetas.jsonl"))
         cap = cv2.VideoCapture(video)
-        split = split_de[os.path.basename(video)]
+        split = split_de[base]
         for fila in filas:
             insts = [x for x in fila["instrumentos"] if x["calidad"] in permitidas]
             if not insts:
@@ -101,7 +124,7 @@ def main():
                     img = ocultar_fundas(img, cv2.imread(mp, cv2.IMREAD_GRAYSCALE))
                     nombre = f"{base}_{i:06d}_oculto.jpg"
                     cuenta["enmascarados"] += 1
-            cv2.imwrite(os.path.join(args.salida, "images", nombre), img, [cv2.IMWRITE_JPEG_QUALITY, 92])
+            escribir_imagen_privada(os.path.join(args.salida, "images", nombre), img, [cv2.IMWRITE_JPEG_QUALITY, 92])
             img_id += 1
             H, W = img.shape[:2]
             coco[split]["images"].append({"id": img_id, "file_name": "images/" + nombre, "width": W, "height": H, "video": base})
@@ -120,12 +143,11 @@ def main():
             cuenta[split] += 1
         cap.release()
     for s, d in coco.items():
-        with open(os.path.join(args.salida, f"coco_{s}.json"), "w", encoding="utf-8") as f:
-            json.dump(d, f, ensure_ascii=False)
+        escribir_json_privado(os.path.join(args.salida, f"coco_{s}.json"), d, indent=None)
     if args.yolo:
         for s, d in coco.items():
             ld = os.path.join(args.salida, "yolo", "labels", s)
-            os.makedirs(ld, exist_ok=True)
+            preparar_carpeta(ld)
             porimg = {}
             for a in d["annotations"]:
                 porimg.setdefault(a["image_id"], []).append(a)
@@ -141,11 +163,10 @@ def main():
                             kx, ky, kv = 0.0, 0.0, 0      # fuera de la imagen: sin etiquetar en formato YOLO
                         vals += [kx, ky, kv]
                     lineas.append(" ".join(str(round(v, 6)) if isinstance(v, float) else str(v) for v in vals))
-                with open(os.path.join(ld, os.path.splitext(os.path.basename(im["file_name"]))[0] + ".txt"), "w") as f:
-                    f.write("\n".join(lineas) + ("\n" if lineas else ""))
+                escribir_privado(os.path.join(ld, os.path.splitext(os.path.basename(im["file_name"]))[0] + ".txt"),
+                                 "\n".join(lineas) + ("\n" if lineas else ""))
     cuenta["division_por_video"] = split_de
-    with open(os.path.join(args.salida, "resumen_coco.json"), "w", encoding="utf-8") as f:
-        json.dump(cuenta, f, ensure_ascii=False, indent=1)
+    escribir_json_privado(os.path.join(args.salida, "resumen_coco.json"), cuenta)
     print(json.dumps(cuenta, ensure_ascii=False))
 
 

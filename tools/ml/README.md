@@ -12,13 +12,13 @@ No modifican el simulador, ni `config.yaml`, ni `calibracion_pinzas.json` (solo 
 | `grabar_dataset.py` | Grabación guiada con el protocolo por bloques (A–E) en pantalla. Guarda AVI MJPG crudo + JSON por toma en `ml_capturas/AAAAMMDD/`. Abre la cámara por su cuenta; no usa `session.record_video`. |
 | `autoetiquetar.py` | Etiqueta puntos clave por cuadro a partir de las **fundas de color** (HSV de `tracking.markers`) y, si se ve, del **collar ArUco de 3 mm**. Escribe `*.etiquetas.jsonl`, máscaras de fundas, vistas previas de revisión y `resumen.json`. |
 | `a_coco.py` | Extrae los cuadros muestreados y escribe `coco_train/val/test.json` (división **por video**). `--enmascarar p` oculta las fundas en una fracción de los cuadros de entrenamiento; `--yolo` añade el formato de texto YOLO-pose. |
-| `geometria_instrumentos.json` | Medidas con vernier por instrumento (pendientes: `null`). |
+| `geometria_instrumentos.json` | Medidas con vernier por instrumento: pivote-punta medido el 18 dic 2026 (tijera 19,3 mm, portaagujas 13 mm, Maryland 21,2 mm, grasper 21,2 mm); `collar_a_pivote_mm` pendiente (`null`). El portaagujas sustituye al gancho. |
 | `etiquetas_comun.py` | Utilidades compartidas y definición de los puntos clave. |
 
 ## Puntos clave (orden fijo)
 
 `punta`, `pivote`, `mordaza_A`, `mordaza_B`, `vastago_1`, `vastago_2`. Visibilidad COCO: 0 sin etiquetar, 1 oculto pero inferido, 2 visible.
-Con la mordaza abierta, `punta` es el punto medio de las puntas de las dos mordazas. El gancho deja `mordaza_B` sin etiquetar.
+Con la mordaza abierta, `punta` es el punto medio de las puntas de las dos mordazas. El cuarto instrumento es el portaagujas (sustituye al gancho, que Oswaldo no tiene).
 `mordaza_A` es la del lado +perpendicular al eje mirando hacia la punta.
 
 ## Uso
@@ -28,6 +28,9 @@ python tools/ml/grabar_dataset.py
 python tools/ml/autoetiquetar.py ml_capturas/20261218/*.avi --salida ml_trabajo/etiquetas --paso 3
 python tools/ml/a_coco.py ml_trabajo/etiquetas ml_capturas/20261218/*.avi --salida ml_trabajo/dataset --enmascarar 0.5 --yolo
 ```
+
+Para videos externos (no grabados con `grabar_dataset.py`) añade `--desidentificado` a los dos últimos comandos, solo
+después de desidentificarlos (ver «Videos de pacientes»).
 
 Opciones útiles de `autoetiquetar.py`: `--config` (config con los colores calibrados), `--instrumento derecha=maryland`,
 `--meta toma.json` (lo escribe la grabación), `--sin-collar`, `--vistas N`.
@@ -52,8 +55,55 @@ Opciones útiles de `autoetiquetar.py`: `--config` (config con los colores calib
   instrumento virtual en la aplicación.
 - Solo fundas impresas en 3D y collar ArUco impreso; nada de cinta ni termocontraíble.
 
+## Privacidad y salidas (1.3.73, revisión de seguridad)
+
+- **Salidas privadas.** Las tres herramientas crean sus carpetas con `endotrainer/core/storage.py` (0700 en Linux) y sus
+  archivos con creación exclusiva y 0600; no siguen enlaces simbólicos ni junctions. En Windows no hay permisos POSIX:
+  deja las salidas **dentro de tu carpeta de usuario** (`C:\Users\<usuario>\...`), cuya ACL solo deja entrar a tu usuario,
+  SYSTEM y Administradores.
+- **Dónde escribir.** `--salida` puede ser cualquier carpeta fuera del repositorio. Dentro del repositorio solo se acepta
+  `ml_capturas/`, `ml_trabajo/`, `ml_dataset/`, `datasets/` o `labels/`, que git ignora. El repositorio es público: no
+  copies videos, cuadros ni etiquetas a otras carpetas del proyecto.
+- **ID neutro.** Cada video recibe un ID `caso_0001`, `caso_0002`... y solo ese ID aparece en nombres de archivos, JSONL,
+  COCO, YOLO, resumen y mensajes. `ml_trabajo/etiquetas/casos.json` guarda la huella SHA-256 de cada video (no su nombre)
+  para que `a_coco.py` encuentre sus etiquetas y para que repetir el etiquetado use el mismo ID. `a_coco.py` debe recibir
+  los mismos archivos de video que se etiquetaron (si el video se vuelve a codificar, cambia la huella).
+- **Videos externos.** Las tomas grabadas con `grabar_dataset.py` llevan `"origen": "grabar_dataset"` en su JSON y se
+  procesan igual que antes. Cualquier otro video (por ejemplo, de laparoscopia real) se rechaza salvo que se pase
+  `--desidentificado`, que confirma que ya se desidentificó como se explica abajo.
+- **Configuración.** `autoetiquetar.py` ya no lee un `config.yaml` que esté en la carpeta del video (una USB, por ejemplo).
+  Usa `--config archivo.yaml` o, si de verdad quieres el de al lado del video, `--config-junto-al-video`.
+  `resumen.json` anota el nombre y el SHA-256 del config usado.
+- **Grabación.** Si el nombre de una toma ya existe se añade `_1`, `_2`... (nunca se sobrescribe). Si la cámara se pierde
+  o se pulsa Ctrl+C a mitad de una toma, se guarda su JSON con `"interrumpida": true`.
+
+## Videos de pacientes
+
+Las herramientas están pensadas para grabar el **box-trainer** con tu propia cámara. Si algún día se usan videos reales
+de laparoscopia:
+
+1. **Permiso antes de usarlos.** Confirma con el IMSS el permiso institucional y, si aplica, el consentimiento del
+   paciente o la aprobación del comité de ética/investigación. Usa solo videos cuya cesión lo permita.
+2. **Desidentifica fuera del repositorio**, en una carpeta privada:
+   - Renombra la copia con un ID neutro.
+   - Quita los metadatos del contenedor sin recodificar:
+     `ffmpeg -i entrada.mp4 -map 0 -map_metadata -1 -map_chapters -1 -c copy salida.mp4`
+   - Quita el audio (las voces pueden identificar): añade `-an`.
+   - Revisa la imagen: recorta o tapa las franjas o esquinas donde la torre graba nombre, expediente, fecha u hospital
+     (`ffmpeg -vf crop=...` o una máscara negra fija) y revisa a mano una muestra de cuadros.
+   - Después ejecuta `autoetiquetar.py` y `a_coco.py` con `--desidentificado`.
+3. **Guarda los datos fuera del árbol de git**, en una carpeta privada o cifrada (BitLocker), con respaldos también
+   cifrados. Los cuadros, máscaras, vistas previas y etiquetas son datos de pacientes igual que el video.
+4. **Nada en la nube:** ni Ultralytics HUB, ni wandb, Comet, Roboflow, Google Drive o Colab. CVAT o Label Studio solo en
+   instalación local. Si se entrena con Ultralytics (fuera del repositorio), desactiva antes su telemetría, la
+   sincronización y HUB (`yolo settings`).
+5. **Pesos del modelo:** no los publiques ni compartas sin revisar la licencia y la privacidad.
+
 ## English notes
 
 `tools/ml` contains dataset recording and ArUco/sleeve auto-labeling tools for the planned instrument keypoint tracker.
 They depend only on OpenCV, NumPy and PyYAML, never import ultralytics, and export framework-neutral COCO keypoints.
 They do not change the simulator or any configuration file.
+
+Since 1.3.73 the ML tools write private outputs, refuse output folders inside the repository that git does not ignore,
+name outputs with neutral case IDs, and require `--desidentificado` for videos not recorded with `grabar_dataset.py`.

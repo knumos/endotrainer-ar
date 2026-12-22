@@ -195,6 +195,9 @@ La carpeta [`web/`](web/) es un **simulador web anterior, congelado**. Ya no se 
 
 `perfil_171: on` y `perfil_172: on` en `config.yaml` encienden las mejoras propuestas tras las pruebas del 15 dic 2026 (solo con el contexto). `perfil_172` incluye `perfil_171`: el **conducto cístico sigue al cuello** de la vesícula al traccionarla, la **grasa del Calot se abre** con la tracción, aviso de **tienda del colédoco**, **fondo semifijo** que admite tracción craneal y **vástagos de las pinzas reales visibles** con la oclusión. Detalle en [docs/PERFIL_1_3_71.md](docs/PERFIL_1_3_71.md) y [docs/PERFIL_1_3_72.md](docs/PERFIL_1_3_72.md).
 
+### Novedades de la 1.3.73
+- **Seguridad y privacidad de las herramientas ML** (`tools/ml`, revisión de seguridad; el simulador no cambia): salidas privadas (carpetas 0700 y archivos 0600, sin seguir enlaces), `--salida` dentro del repositorio solo en carpetas ignoradas por git, ID neutro `caso_0001`... en lugar del nombre del video, `--desidentificado` obligatorio para videos externos (las tomas de `grabar_dataset.py` siguen igual), sin leer en silencio un `config.yaml` junto al video, tomas que nunca se sobrescriben y JSON guardado también al salir. `.gitignore` ignora `*.avi`, `*.mov`, `*.mkv`, `*.jsonl`, `datasets/`, `labels/`, `wandb/` y `config.yaml.antes*`. Instrumentos: el portaagujas sustituye al gancho, con las medidas pivote-punta del 18 dic 2026. Detalle en [tools/ml/README.md](tools/ml/README.md).
+
 ### Novedades de la 1.3.72
 - **`perfil_172`** (opt-in, apagado; incluye `perfil_171`), tras la prueba en vivo del 15 dic 2026 (ver [docs/PERFIL_1_3_72.md](docs/PERFIL_1_3_72.md)): al traccionar la vesícula el conducto cístico se mueve con el cuello (el extremo del colédoco sigue fijo), la grasa del Calot se arrastra y abre el triángulo, aviso de tienda del colédoco, fondo semifijo con tracción craneal y oclusión que vuelve a mostrar los vástagos reales. Sin el perfil, todo igual que la 1.3.71.
 - Guía de energía en la colecistectomía: `I` / `i` para poner Bipolar o Monopolar/Hook y mantener espacio (ver «Energía y disección en la colecistectomía»).
@@ -349,7 +352,7 @@ La carpeta [`web/`](web/) es un **simulador web anterior, congelado**. Ya no se 
 
 ## English notes for two earlier releases
 
-The documentation is in Spanish. These two short English summaries are kept for reference; see the Spanish «Novedades» sections above for details. For the current release see «Novedades de la 1.3.72» (opt-in `perfil_172`: the cystic duct follows gallbladder traction, Calot fat opens, CBD tenting warning, semi-fixed fundus, real instrument shafts visible again; energy: set the right hand to Bipolar/Monopolar with `I`, then hold space).
+The documentation is in Spanish. These two short English summaries are kept for reference; see the Spanish «Novedades» sections above for details. For the current release see «Novedades de la 1.3.73» (security and privacy fixes for the ML tools in `tools/ml`; the simulator is unchanged from 1.3.72, whose opt-in `perfil_172` makes the cystic duct follows gallbladder traction, Calot fat opens, CBD tenting warning, semi-fixed fundus, real instrument shafts visible again; energy: set the right hand to Bipolar/Monopolar with `I`, then hold space).
 
 ### What's new in 1.3.59
 - **Freeze of the assisting forceps** (hotkey `f` / `F`, or the toolbar button): freezes that hand's grasp and traction; it is released by pressing again or by re-grasping with the real forceps (open and close near the held point, `instrumentos.freeze_reagarre_mm`). Only a small marker is drawn on the tissue, never a virtual forceps.
