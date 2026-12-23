@@ -1,8 +1,15 @@
 #!/bin/sh
 # Hook pre-commit local OPCIONAL de Endotrainer AR (1.3.74). No se activa solo: ver tools/ml/README.md.
-# Rechaza el commit si hay videos, .jsonl o imagenes fuera de docs/, screenshots/ y tools/aruco_placa/.
+# Rechaza el commit si hay videos, .jsonl, comprimidos, arrays o imagenes fuera de docs/, screenshots/ y tools/aruco_placa/.
 raiz="$(git rev-parse --show-toplevel)"
 if [ -x "$raiz/.venv/Scripts/python.exe" ]; then py="$raiz/.venv/Scripts/python.exe"
 elif [ -x "$raiz/.venv/bin/python" ]; then py="$raiz/.venv/bin/python"
-else py="python"; fi
+elif command -v python3 >/dev/null 2>&1; then py="python3"
+elif command -v python >/dev/null 2>&1; then py="python"
+elif command -v py >/dev/null 2>&1; then py="py"
+else
+  echo "pre-commit: no se encontro Python (ni .venv, ni python3, ni python). Instala Python o crea .venv;" >&2
+  echo "pre-commit: el commit se bloquea porque no se pudo comprobar que no haya datos." >&2
+  exit 1
+fi
 exec "$py" "$raiz/tools/check_sin_datos.py"

@@ -59,8 +59,8 @@ class Parametros(unittest.TestCase):
 
     def test_version(self):
         import endotrainer
-        self.assertEqual(endotrainer.__version__, "1.3.74")
-        self.assertEqual(json.load(open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8"))["version"], "1.3.74")
+        self.assertEqual(endotrainer.__version__, "1.3.75")
+        self.assertEqual(json.load(open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8"))["version"], "1.3.75")
 
     def test_glsl_inyeccion(self):
         from endotrainer.sim3d import sangre_vis as SV

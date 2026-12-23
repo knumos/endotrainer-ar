@@ -7,6 +7,7 @@ import math
 import os
 import subprocess
 import sys
+import shutil
 import tempfile
 import unittest
 
@@ -421,6 +422,85 @@ class Seguridad174(Privacidad):
         r = subprocess.run([sys.executable, os.path.join(RAIZ, "tools", "check_sin_datos.py"), "--todos"],
                            capture_output=True, text=True, cwd=RAIZ)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+class Seguridad175(Privacidad):
+    """v1.3.75: revision de Sec sobre 1.3.74 (H-1 .. H-6). Solo herramientas; el simulador no cambia."""
+    def test_sin_pruebas_extra(self):
+        pass
+
+    def _chk(self, *args, cwd=RAIZ, env=None):
+        return subprocess.run([sys.executable, os.path.join(RAIZ, "tools", "check_sin_datos.py"), *args],
+                              capture_output=True, text=True, cwd=cwd, env=env)
+
+    def test_h4_comprimidos_y_arrays(self):
+        sys.path.insert(0, os.path.join(RAIZ, "tools"))
+        import check_sin_datos as C
+        malos = C.revisar(["v173.zip", "a/b.7Z", "c.tar", "d.tar.gz", "e.npy", "f.npz", "docs/ok.png", "x.py"])
+        self.assertEqual([m[0] for m in malos], ["v173.zip", "a/b.7Z", "c.tar", "d.tar.gz", "e.npy", "f.npz"])
+
+    def test_h4_argumento_desconocido(self):
+        r = self._chk("--todo")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("no reconocido", r.stdout)
+
+    def test_h2_git_falla_cerrado(self):
+        with tempfile.TemporaryDirectory() as d:
+            subprocess.run(["git", "init", "-q", d], check=True)
+            with open(os.path.join(d, ".git", "index"), "wb") as f:
+                f.write(b"basura")
+            for args in ((), ("--todos",)):
+                r = self._chk(*args, cwd=d)
+                self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                self.assertNotIn("OK:", r.stdout)
+
+    def test_h1_hook_interprete(self):
+        hook = os.path.join(RAIZ, "tools", "hooks", "pre-commit")
+        self.assertEqual(open(hook, "rb").read().count(b"\r"), 0)
+        with tempfile.TemporaryDirectory() as d:
+            vacio = os.path.join(d, "bin"); os.mkdir(vacio)
+            os.symlink(shutil.which("git"), os.path.join(vacio, "git")) if shutil.which("git") else None
+            env = dict(os.environ, PATH=vacio)
+            r = subprocess.run(["/bin/sh", hook], capture_output=True, text=True, cwd=RAIZ, env=env)
+            if os.name == "posix" and os.path.exists(os.path.join(vacio, "git")):
+                self.assertNotEqual(r.returncode, 0)
+                self.assertIn("no se encontro Python", r.stderr)
+        r = subprocess.run(["/bin/sh", hook], capture_output=True, text=True, cwd=RAIZ)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_h3_toma_antigua_con_fecha(self):
+        import etiquetas_comun as EC
+        orig = EC.RAIZ
+        with tempfile.TemporaryDirectory() as d:
+            cap = os.path.join(d, "ml_capturas"); os.mkdir(cap)
+            try:
+                EC.RAIZ = d
+                for fecha, esperado in (("20261213", "grabacion_propia_antigua"), ("20261217", "grabacion_propia_antigua"),
+                                        ("20261218", None), ("20261222", None)):
+                    v = self._video(cap, f"A_pinza_agarre-maryland_{fecha[-4:]}10.avi")
+                    with open(os.path.splitext(v)[0] + ".json", "w", encoding="utf-8") as f:
+                        json.dump({"bloque": "A", "instrumentos": {}, "marcadores": True, "luz": "x", "cuadros": 1,
+                                   "duracion_s": 1, "fecha": fecha}, f)
+                    self.assertEqual(EC.origen_toma(v), esperado, fecha)
+                # sin fecha en el JSON: se usa la fecha de modificacion del AVI
+                v = self._video(cap, "B_pinza_agarre-maryland_121212.avi")
+                with open(os.path.splitext(v)[0] + ".json", "w", encoding="utf-8") as f:
+                    json.dump({"bloque": "B", "instrumentos": {}, "marcadores": True, "luz": "x", "cuadros": 1,
+                               "duracion_s": 1, "fecha": None}, f)
+                import datetime
+                viejo = datetime.datetime(2026, 12, 15).timestamp()
+                os.utime(v, (viejo, viejo))
+                self.assertEqual(EC.origen_toma(v), "grabacion_propia_antigua")
+                nuevo = datetime.datetime(2026, 12, 20).timestamp()
+                os.utime(v, (nuevo, nuevo))
+                self.assertIsNone(EC.origen_toma(v))
+            finally:
+                EC.RAIZ = orig
+
+    def test_h5_gitignore(self):
+        gi = open(os.path.join(RAIZ, ".gitignore"), encoding="utf-8").read().split()
+        for pat in ("*.zip", "*.7z", "*.tar.gz"):
+            self.assertIn(pat, gi)
+
 
 if __name__ == "__main__":
     unittest.main()

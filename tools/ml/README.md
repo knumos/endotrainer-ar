@@ -85,6 +85,10 @@ Opciones útiles de `autoetiquetar.py`: `--config` (config con los colores calib
 - **Tomas anteriores a 1.3.73** (sin `origen`): se aceptan como propias si están dentro de `ml_capturas/`, su nombre sigue
   el patrón `<bloque>_<izq>-<der>_<HHMMSS>` y su JSON tiene la estructura antigua. Fuera de `ml_capturas/` piden
   `--desidentificado`.
+  Desde 1.3.75 (Sec H-3) solo cuentan como antiguas las tomas **anteriores al 18 dic 2026** (fecha `fecha` del
+  JSON; si falta, fecha de modificación del AVI). Una toma antigua con fecha posterior, o un video externo colocado en
+  `ml_capturas/` con ese nombre y un JSON antiguo copiado, pide `--desidentificado`. Sigue siendo declarativo: la fecha
+  del JSON se puede editar.
 - **Carpetas existentes.** Si la carpeta de salida ya existía, es tuya y otros usuarios podían listarla, se pone 0700
   (solo esa carpeta); si no se puede, aparece un aviso.
 - **Video inexistente.** Si un video no existe o no se puede leer, la herramienta termina con «no se pudo leer el video N»,
@@ -94,7 +98,9 @@ Opciones útiles de `autoetiquetar.py`: `--config` (config con los colores calib
 
 `tools/check_sin_datos.py` revisa los archivos preparados para commit y rechaza videos (`.avi .mp4 .mov .mkv .wmv .m4v
 .mpg .mpeg .mts .m2ts .webm`, y `.dcm`), etiquetas `.jsonl` e imágenes fuera de `docs/`, `screenshots/` y
-`tools/aruco_placa/`. `--todos` revisa todos los archivos versionados.
+`tools/aruco_placa/`. `--todos` revisa todos los archivos versionados. Desde 1.3.75 también rechaza comprimidos
+(`.zip .7z .tar .gz .tgz .bz2 .xz .rar`) y arrays `.npy .npz`, incluye cambios de tipo (`T`), rechaza argumentos
+desconocidos y termina con código 2 si git falla (no da por bueno lo que no pudo revisar).
 
 Para usarlo como hook `pre-commit` local (opcional; los hooks no se versionan en `.git/hooks`):
 
@@ -103,6 +109,10 @@ git config core.hooksPath tools/hooks
 ```
 
 En Linux o macOS, si git no lo ejecuta: `chmod +x tools/hooks/pre-commit`. Para quitarlo: `git config --unset core.hooksPath`.
+
+`core.hooksPath` **sustituye** a `.git/hooks`: si tenías otros hooks locales allí (por ejemplo `commit-msg`), dejarían de
+ejecutarse; cópialos a `tools/hooks` solo si quieres versionarlos, o no actives esta opción. El hook busca el intérprete
+en `.venv`, luego `python3`, `python` y `py`; si no encuentra ninguno, muestra un aviso y bloquea el commit.
 
 ## Videos de pacientes
 

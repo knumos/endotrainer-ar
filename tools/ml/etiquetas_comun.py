@@ -334,6 +334,24 @@ def _dentro_ml_capturas(video):
         return False
 
 
+FECHA_CORTE_TOMAS_ANTIGUAS = "20261218"
+
+
+def _toma_antigua_antes_del_corte(video, meta):
+    """1.3.75 (Sec H-3): una toma antigua (sin 'origen') solo se acepta si es anterior al 18 dic 2026, cuando se anadio la
+    marca de origen. Se usa la fecha del JSON ('fecha', AAAAMMDD) si es valida; si no, la fecha de modificacion del AVI."""
+    import datetime
+    import re
+    f = meta.get("fecha") if isinstance(meta, dict) else None
+    if isinstance(f, str) and re.fullmatch(r"\d{8}", f.strip()):
+        return f.strip() < FECHA_CORTE_TOMAS_ANTIGUAS
+    try:
+        dia = datetime.datetime.fromtimestamp(os.path.getmtime(video)).strftime("%Y%m%d")
+    except OSError:
+        return False
+    return dia < FECHA_CORTE_TOMAS_ANTIGUAS
+
+
 def origen_toma(video):
     """'grabacion_propia', 'grabacion_propia_antigua' o None. 1.3.74 (Sec N-1): solo cuenta el JSON con el mismo nombre
     junto al AVI, con la estructura completa que escribe grabar_dataset.py y con avi_sha256 igual al SHA-256 del AVI.
@@ -350,7 +368,8 @@ def origen_toma(video):
         if isinstance(h, str) and len(h) == 64 and h.lower() == huella_video(video):
             return "grabacion_propia"
         return None
-    if "origen" not in meta and _dentro_ml_capturas(video) and _nombre_toma_antiguo(video):
+    if "origen" not in meta and _dentro_ml_capturas(video) and _nombre_toma_antiguo(video) \
+            and _toma_antigua_antes_del_corte(video, meta):
         return "grabacion_propia_antigua"
     return None
 
