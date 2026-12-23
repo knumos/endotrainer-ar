@@ -28,9 +28,9 @@ def _cfg(lc, proc="colecistectomia"):
 class Version174(unittest.TestCase):
     def test_version(self):
         import endotrainer
-        self.assertEqual(endotrainer.__version__, "1.3.75")
+        self.assertEqual(endotrainer.__version__, "1.3.76")
         with open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8") as f:
-            self.assertEqual(json.load(f)["version"], "1.3.75")
+            self.assertEqual(json.load(f)["version"], "1.3.76")
 
 
 class HaloAyuda174(unittest.TestCase):
@@ -53,7 +53,7 @@ class KeepFatP01(unittest.TestCase):
     def test_zonas_con_contexto(self):
         kf = _cfg({"contexto": "on"})["keep_fat"]
         self.assertEqual(len(kf), 3)
-        self.assertEqual(kf[1]["max"][0], 0.0315)
+        self.assertEqual(kf[1]["max"][0], 0.0312)
         self.assertTrue(kf[2]["label"].startswith("Caudal al cístico"))
 
     def test_contexto_off_zonas_originales(self):

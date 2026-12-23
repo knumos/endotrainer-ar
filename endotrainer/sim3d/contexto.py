@@ -515,7 +515,7 @@ def aplicar(cfg, procedure, local_cfg=None):
 # 1.3.74 (Anat P0-1): la zona 2 de keep_fat (lado caudal de la linea R4U) llegaba hasta x 0,1 y cubria las zonas de clip y corte
 # del cistico: disecar para clipar daba "GRASA A PRESERVAR". Se limita a x <= 0,0315 (coledoco y union cistico-coledociana) y
 # se anade "Caudal al cistico", paralela al cistico y ~6,5 mm caudal a su eje. Solo con el contexto encendido.
-KEEP_FAT_P01_ZONA2_MAX_X = 0.0315
+KEEP_FAT_P01_ZONA2_MAX_X = 0.0312   # 1.3.76: 0,0315 en 1.3.74; en alta un tet de borde (x 31,25 mm) daba aviso a s = 9 mm
 KEEP_FAT_P01_NUEVA = {"label": "Caudal al cístico (hacia duodeno y colédoco)", "min": [0.0315, 0.0, 0.0],
                      "max": [0.1, 0.07, 0.03],
                      "linea": {"a": [0.026, 0.0565], "b": [0.056, 0.0415], "lado": "caudal", "recortar": True, "margen_m": 0.0}}
@@ -630,7 +630,7 @@ def _aplicar_nucleo(c, cfg, nu):
 # contexto de la colecistectomia. APAGADO por defecto (contexto_cfg.perfil_174_contexto_defecto: false). Apagado = 1.3.73 bit a bit.
 # Una clave EXPLICITA de config.yaml (sim3d_gpu.<bloque>.<clave>) manda sobre el perfil.
 DEFECTOS_PERFIL_174 = {
-    "vesicula": {"acople_cistico": True, "calot_arrastre": True, "suelta_infundibulo_u": 0.3, "capsula_viva": True},
+    "vesicula": {"acople_cistico": True, "calot_arrastre": True, "suelta_infundibulo_u": 0.3, "capsula_viva": True, "reduccion_determinista": True},
     "malla": {"proyeccion_solver": True},
 }
 

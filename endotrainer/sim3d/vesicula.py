@@ -333,7 +333,8 @@ def _kernels():
     def k_frame_gpu(x: V3, xp: V3, v: V3, w: F1, kin: I1, tgt: V3, aon: I1, apos: V3, alen: F1, ea: I1, eb: I1, erest: F1, eon: I1, eidx: I2,
                     ha: I1, hb: I1, hrest: F1, hon: I1, hidx: I2, F: I2, gradf: F1, scr: F1, par: F1, ca: V3, cb: V3, cr: F1, cm: I1, ex: I2,
                     non: I1, npos: V3, nlen: F1,
-                    nsub: ti.i32, nit: ti.i32, h: ti.f32, g: ti.f32, damp: ti.f32, a_d: ti.f32, a_b: ti.f32, a_u: ti.f32, a_n: ti.f32, margen: ti.f32):
+                    nsub: ti.i32, nit: ti.i32, h: ti.f32, g: ti.f32, damp: ti.f32, a_d: ti.f32, a_b: ti.f32, a_u: ti.f32, a_n: ti.f32, margen: ti.f32,
+                    det: ti.i32, vf: I2, vfn: I1):
         """1.3.68 GPU (CUDA): todo el cuadro (nsub subpasos) en UN kernel de UN solo bloque de BD_GPU hilos con ti.simt.block.sync() entre
         etapas (el camino por kernels sueltos eran ~136 lanzamientos por cuadro, ~9 ms en la LOQ; los colores de aristas son
         independientes dentro de cada color, asi que el orden de Gauss-Seidel es el mismo). Volumen: reducciones con atomicos
@@ -378,56 +379,144 @@ def _kernels():
                                 if e >= 0 and hon[e] != 0:
                                     _dist(x, w, ha[e], hb[e], hrest[e], a_b)
                         ti.simt.block.sync()
-                # volumen global: centro, volumen y gradiente por reducciones atomicas
-                if tid == 0:
-                    for q in ti.static(range(8)):
-                        scr[q] = 0.0
-                for j in range(nvj):
-                    i = tid + j * BD_GPU
-                    if i < n:
-                        for q in ti.static(range(3)):
-                            gradf[3 * i + q] = 0.0
-                ti.simt.block.sync()
-                sx = ti.Vector([0.0, 0.0, 0.0])
-                for j in range(nvj):
-                    i = tid + j * BD_GPU
-                    if i < n:
-                        sx += x[i]
-                for q in ti.static(range(3)):
-                    ti.atomic_add(scr[q], sx[q])
-                ti.simt.block.sync()
-                c0 = ti.Vector([scr[0], scr[1], scr[2]]) / n
-                vl = 0.0
-                for j in range(nfj):
-                    f = tid + j * BD_GPU
-                    if f < nf:
-                        i0 = F[f, 0]; i1 = F[f, 1]; i2 = F[f, 2]
-                        a = x[i0] - c0; b = x[i1] - c0; d = x[i2] - c0
-                        vl += a.dot(b.cross(d)) / 6.0
-                        g0 = b.cross(d) / 6.0; g1 = d.cross(a) / 6.0; g2 = a.cross(b) / 6.0
-                        for q in ti.static(range(3)):
-                            ti.atomic_add(gradf[3 * i0 + q], g0[q]); ti.atomic_add(gradf[3 * i1 + q], g1[q]); ti.atomic_add(gradf[3 * i2 + q], g2[q])
-                ti.atomic_add(scr[3], vl)
-                ti.simt.block.sync()
-                vol = scr[3]
-                if tid == 0:
-                    par[3] = vol
-                if par[2] > 0.5:
-                    sw = 0.0
+                # 1.3.76: det != 0 (solo con perfil_174) -> reduccion determinista y paralela, sin atomicos: cada hilo suma en
+                # serie un bloque fijo de indices; el hilo 0 suma los parciales en orden de hilo; el gradiente de cada vertice
+                # suma sus caras incidentes (vf) en orden de cara. Mismo resultado en cada corrida de GPU.
+                if det != 0:
+                    if tid == 0:
+                        for q in ti.static(range(8)):
+                            scr[q] = 0.0
                     for j in range(nvj):
                         i = tid + j * BD_GPU
                         if i < n:
-                            gv = ti.Vector([gradf[3 * i], gradf[3 * i + 1], gradf[3 * i + 2]])
-                            sw += w[i] * gv.dot(gv)
-                    ti.atomic_add(scr[4], sw)
+                            for q in ti.static(range(3)):
+                                gradf[3 * i + q] = 0.0
                     ti.simt.block.sync()
-                    swt = scr[4]
-                    if swt > 1e-30:
-                        lam = -(vol - par[0]) / (swt * (1.0 + par[1]))
-                        for j in range(nvj):
-                            i = tid + j * BD_GPU
+                    cvd = (n + BD_GPU - 1) // BD_GPU
+                    sxd = ti.Vector([0.0, 0.0, 0.0])
+                    for j in range(cvd):
+                        i = tid * cvd + j
+                        if i < n:
+                            sxd += x[i]
+                    for q in ti.static(range(3)):
+                        scr[8 + 4 * tid + q] = sxd[q]
+                    ti.simt.block.sync()
+                    if tid == 0:
+                        c0d = ti.Vector([0.0, 0.0, 0.0])
+                        for tb in range(BD_GPU):
+                            c0d += ti.Vector([scr[8 + 4 * tb], scr[8 + 4 * tb + 1], scr[8 + 4 * tb + 2]])
+                        c0d /= n
+                        for q in ti.static(range(3)):
+                            scr[q] = c0d[q]
+                    ti.simt.block.sync()
+                    c0 = ti.Vector([scr[0], scr[1], scr[2]])
+                    cfd = (nf + BD_GPU - 1) // BD_GPU
+                    vld = 0.0
+                    for j in range(cfd):
+                        f = tid * cfd + j
+                        if f < nf:
+                            a = x[F[f, 0]] - c0; b = x[F[f, 1]] - c0; d = x[F[f, 2]] - c0
+                            vld += a.dot(b.cross(d)) / 6.0
+                    scr[8 + 4 * tid + 3] = vld
+                    for j in range(nvj):
+                        i = tid + j * BD_GPU
+                        if i < n:
+                            gi = ti.Vector([0.0, 0.0, 0.0])
+                            for k in range(vfn[i]):
+                                f = vf[i, k] // 4; c = vf[i, k] % 4
+                                a = x[F[f, 0]] - c0; b = x[F[f, 1]] - c0; d = x[F[f, 2]] - c0
+                                if c == 0:
+                                    gi += b.cross(d) / 6.0
+                                elif c == 1:
+                                    gi += d.cross(a) / 6.0
+                                else:
+                                    gi += a.cross(b) / 6.0
+                            for q in ti.static(range(3)):
+                                gradf[3 * i + q] = gi[q]
+                    ti.simt.block.sync()
+                    if tid == 0:
+                        vs = 0.0
+                        for tb in range(BD_GPU):
+                            vs += scr[8 + 4 * tb + 3]
+                        scr[3] = vs
+                        par[3] = vs
+                    ti.simt.block.sync()
+                    vol = scr[3]
+                    if par[2] > 0.5:
+                        swd = 0.0
+                        for j in range(cvd):
+                            i = tid * cvd + j
                             if i < n:
-                                x[i] += w[i] * lam * ti.Vector([gradf[3 * i], gradf[3 * i + 1], gradf[3 * i + 2]])
+                                gv = ti.Vector([gradf[3 * i], gradf[3 * i + 1], gradf[3 * i + 2]])
+                                swd += w[i] * gv.dot(gv)
+                        scr[8 + 4 * tid + 3] = swd
+                        ti.simt.block.sync()
+                        if tid == 0:
+                            sws = 0.0
+                            for tb in range(BD_GPU):
+                                sws += scr[8 + 4 * tb + 3]
+                            scr[4] = sws
+                        ti.simt.block.sync()
+                        swt = scr[4]
+                        if swt > 1e-30:
+                            lam = -(vol - par[0]) / (swt * (1.0 + par[1]))
+                            for j in range(nvj):
+                                i = tid + j * BD_GPU
+                                if i < n:
+                                    x[i] += w[i] * lam * ti.Vector([gradf[3 * i], gradf[3 * i + 1], gradf[3 * i + 2]])
+                if det == 0:
+                  # volumen global: centro, volumen y gradiente por reducciones atomicas
+                  if tid == 0:
+                    for q in ti.static(range(8)):
+                          scr[q] = 0.0
+                  for j in range(nvj):
+                      i = tid + j * BD_GPU
+                      if i < n:
+                          for q in ti.static(range(3)):
+                              gradf[3 * i + q] = 0.0
+                  ti.simt.block.sync()
+                  sx = ti.Vector([0.0, 0.0, 0.0])
+                  for j in range(nvj):
+                      i = tid + j * BD_GPU
+                      if i < n:
+                          sx += x[i]
+                  for q in ti.static(range(3)):
+                      ti.atomic_add(scr[q], sx[q])
+                  ti.simt.block.sync()
+                  c0 = ti.Vector([scr[0], scr[1], scr[2]]) / n
+                  vl = 0.0
+                  for j in range(nfj):
+                      f = tid + j * BD_GPU
+                      if f < nf:
+                          i0 = F[f, 0]; i1 = F[f, 1]; i2 = F[f, 2]
+                          a = x[i0] - c0; b = x[i1] - c0; d = x[i2] - c0
+                          vl += a.dot(b.cross(d)) / 6.0
+                          g0 = b.cross(d) / 6.0; g1 = d.cross(a) / 6.0; g2 = a.cross(b) / 6.0
+                          for q in ti.static(range(3)):
+                              ti.atomic_add(gradf[3 * i0 + q], g0[q]); ti.atomic_add(gradf[3 * i1 + q], g1[q]); ti.atomic_add(gradf[3 * i2 + q], g2[q])
+                  ti.atomic_add(scr[3], vl)
+                  ti.simt.block.sync()
+                  vol = scr[3]
+                  if tid == 0:
+                      par[3] = vol
+                  if par[2] > 0.5:
+                      sw = 0.0
+                      for j in range(nvj):
+                          i = tid + j * BD_GPU
+                          if i < n:
+                              gv = ti.Vector([gradf[3 * i], gradf[3 * i + 1], gradf[3 * i + 2]])
+                              sw += w[i] * gv.dot(gv)
+                      ti.atomic_add(scr[4], sw)
+                      ti.simt.block.sync()
+                      swt = scr[4]
+                      if swt > 1e-30:
+                          lam = -(vol - par[0]) / (swt * (1.0 + par[1]))
+                          for j in range(nvj):
+                              i = tid + j * BD_GPU
+                              if i < n:
+                                  x[i] += w[i] * lam * ti.Vector([gradf[3 * i], gradf[3 * i + 1], gradf[3 * i + 2]])
+                if det != 0:
+                    ti.simt.block.sync()         # 1.3.76: todos los hilos ven x tras la reduccion en serie
                 # colision unidireccional y velocidades (por vertice: sin sincronizacion)
                 for j in range(nvj):
                     i = tid + j * BD_GPU
@@ -502,6 +591,10 @@ class Vesicula:
         self.cm0 = self.cm.astype(bool); self._caps_sync(forzar=True)
         # 1.3.74 (Phys P1-2) vesicula.capsula_viva (OFF): la grasa choca con la vesicula DEFORMADA, no con su forma de reposo
         self.caps_viva = _on(p.get("capsula_viva", False)); self._cv = None; self._cv_ult = None
+        self._cv_host = None; self._cv_host_ok = False; self._cv_sync_hecho = False
+        # 1.3.76: vesicula.reduccion_determinista (OFF; perfil_174 lo enciende): en GPU el volumen de la vesicula se reduce en
+        # serie (orden fijo) en vez de con atomicos, para que perfil_174 de el mismo resultado en corridas repetidas.
+        self.reduccion_det = _on(p.get("reduccion_determinista", False))
         if self.caps_viva:
             self._cv_preparar()
         marg = float(p["margen_mm"]) * 1e-3
@@ -530,10 +623,19 @@ class Vesicula:
         self.g_F = mat(self.F); self.g_ex = mat(ex); self.g_cm = sca(self.cm, i32)
         self.g_ca, self.g_cb = vec(self.ca), vec(self.cb); self.g_cr = sca(self.cr, f32)
         self.par = np.array([self.v0, p["alpha_vol"], 1.0, self.v0], np.float32); self.g_par = sca(self.par, f32)
+        # 1.3.76: caras incidentes por vertice, en orden de cara (reduccion determinista del gradiente de volumen en GPU)
+        _inc = [[] for _ in range(n)]
+        for _f in range(len(self.F)):
+            for _c in range(3):
+                _inc[int(self.F[_f, _c])].append(4 * _f + _c)
+        _km = max(1, max(len(q) for q in _inc)); _vf = np.zeros((n, _km), np.int32)
+        for _i, _l in enumerate(_inc):
+            _vf[_i, :len(_l)] = _l
+        self.g_vf = mat(_vf); self.g_vfn = sca(np.array([len(q) for q in _inc], np.int32), i32)
         self.K = _kernels()
         self._fus = bool(self.K.get("gpu1") is not None and p.get("fusion_gpu", True)); self._kin_up = None
         if self._fus:                                    # 1.3.68: gradiente plano y escalares de reduccion del kernel fusionado de GPU
-            self.g_gradf = sca(np.zeros(3 * n), f32); self.g_scr = sca(np.zeros(8), f32)
+            self.g_gradf = sca(np.zeros(3 * n), f32); self.g_scr = sca(np.zeros(8 + 4 * 512), f32)   # 1.3.76: parciales por hilo (reduccion determinista)
         self.grabs = {}; self.dormida = False; self._quieto = 0; self._t_ant = None
         self.F_vis = self.F; self._vis_ver = 0
         self.max_stretch = 1.0; self.tgt = self.x.copy()
@@ -579,8 +681,13 @@ class Vesicula:
         for k, (idx, c0, r0) in self._cv["rings"].items():
             c = x[idx].mean(0)
             cur[k] = (c, c - c0, float(np.linalg.norm(x[idx] - c, axis=1).mean()) / max(r0, 1e-9))
-        sa = sv.sa.to_numpy(); sb = sv.sb.to_numpy(); sr = sv.sr.to_numpy()
-        sa0 = sa.copy(); sb0 = sb.copy(); sr0 = sr.copy()
+        # 1.3.76: copia en el host de sa/sb/sr mientras nadie mas las escriba (mismo valor bit a bit que releerlas de la GPU;
+        # evita 3 lecturas de GPU por cuadro). Si otro codigo las escribe (_caps_sync ve un cambio), se releen.
+        hc = getattr(self, "_cv_host", None)
+        if hc is not None and self._cv_host_ok and getattr(self, "_cv_sync_hecho", False):
+            sa, sb, sr = (q.copy() for q in hc)
+        else:
+            sa = sv.sa.to_numpy(); sb = sv.sb.to_numpy(); sr = sv.sr.to_numpy()
         base = getattr(self.T.solver, "_cv_base", None)
         if base is None:
             base = self.T.solver._cv_base = (sa.copy(), sb.copy(), sr.copy())
@@ -591,10 +698,17 @@ class Vesicula:
         if key != self._cv_ult:
             self._cv_ult = key
             sv.sa.from_numpy(sa); sv.sb.from_numpy(sb); sv.sr.from_numpy(sr)
+        self._cv_host = (sa.copy(), sb.copy(), sr.copy()); self._cv_host_ok = bool(getattr(self, "_cv_sync_hecho", False))
+        self._cv_sync_hecho = False
 
     def _caps_sync(self, forzar=False):
         sv = self.T.solver; ca, cb, cr = sv.sa.to_numpy(), sv.sb.to_numpy(), sv.sr.to_numpy()
         cambio = forzar or not (np.array_equal(ca, self.ca) and np.array_equal(cb, self.cb) and np.array_equal(cr, self.cr))
+        if getattr(self, "caps_viva", False):
+            self._cv_sync_hecho = True
+            if self._cv_host_ok and not (np.array_equal(ca, self._cv_host[0]) and np.array_equal(cb, self._cv_host[1])
+                                         and np.array_equal(cr, self._cv_host[2])):
+                self._cv_host_ok = False      # 1.3.76: otro codigo cambio las capsulas del solver
         if cambio:
             self.ca, self.cb, self.cr = ca.copy(), cb.copy(), cr.copy()
             if hasattr(self, "g_ca"):
@@ -673,7 +787,8 @@ class Vesicula:
                           self.g_erest, self.g_eon, self.g_eidx, self.g_ha, self.g_hb, self.g_hrest, self.g_hon, self.g_hidx, self.g_F, self.g_gradf,
                           self.g_scr, self.g_par, self.g_ca, self.g_cb, self.g_cr, self.g_cm, self.g_ex, self.g_non, self.g_npos, self.g_nlen, ns,
                           int(p["iter_dist"]), h, float(p["gravedad_m_s2"]), float(p["amortiguamiento_1_s"]), float(p["alpha_dist"]),
-                          float(p["alpha_flex"]), float(p["alpha_union"]), self._a_n(), mg)
+                          float(p["alpha_flex"]), float(p["alpha_union"]), self._a_n(), mg,
+                          1 if _on(p.get("reduccion_determinista", False)) else 0, self.g_vf, self.g_vfn)
                 return
             except Exception as e:                       # el kernel fusionado no compilo / no lanzo: kernels sueltos (como 1.3.67)
                 self._fus = False; self.fusion_error = repr(e)[:300]

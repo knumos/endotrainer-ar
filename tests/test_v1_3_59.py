@@ -238,9 +238,9 @@ class FlagsDeteccion(unittest.TestCase):
 class VersionYDocs(unittest.TestCase):
     def test_version_y_docs(self):
         import endotrainer
-        self.assertEqual(endotrainer.__version__, "1.3.75")
+        self.assertEqual(endotrainer.__version__, "1.3.76")
         data = json.load(open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8"))
-        self.assertEqual(data["version"], "1.3.75")
+        self.assertEqual(data["version"], "1.3.76")
         readme = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
         self.assertIn("Novedades de la 1.3.59", readme); self.assertIn("What's new in 1.3.59", readme)
         self.assertIn("drill_recorrer_intestino", readme); self.assertIn("drill_cateter", readme)
