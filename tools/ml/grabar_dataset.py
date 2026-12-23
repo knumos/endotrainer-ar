@@ -29,7 +29,8 @@ import cv2
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from etiquetas_comun import (CLASES, ORIGEN_PROPIO, RAIZ, buscar_config, cargar_yaml, comprobar_salida,  # noqa: E402
-                             crear_video_exclusivo, escribir_json_privado, preparar_carpeta, verificar_video)
+                             crear_video_exclusivo, escribir_json_privado, preparar_carpeta, sha256_archivo,
+                             verificar_video)
 
 BLOQUES = [
     ("A", "limpio, marcadores visibles: barrido lento, abrir/cerrar cada ~3 s, giro +-90, cerca/lejos, inclinaciones"),
@@ -98,7 +99,8 @@ def main():
             return
         meta = {"bloque": bl, "instrumentos": dict(instr), "marcadores": marcadores, "luz": LUCES[luz],
                 "cuadros": n_toma, "duracion_s": round(ahora - t0, 1), "fecha": dia,
-                "origen": ORIGEN_PROPIO, "interrumpida": bool(interrumpida)}
+                "origen": ORIGEN_PROPIO, "interrumpida": bool(interrumpida),
+                "avi_sha256": sha256_archivo(ruta)}   # 1.3.74 (Sec N-1): huella del AVI, se comprueba al leer la toma
         escribir_json_privado(os.path.join(carpeta, nombre + ".json"), meta, reemplazar=False)
         print("guardada" + (" (interrumpida)" if interrumpida else ""), nombre, meta)
         escritor, toma, tomas = None, None, tomas + 1

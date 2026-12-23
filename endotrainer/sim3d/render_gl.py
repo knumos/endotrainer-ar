@@ -701,6 +701,7 @@ class LapRenderer:
         if getattr(self, "realista", False):  # 1.3.54: primero (solo inserta; las anclas de los demas siguen unicas)
             from . import shader_realista as SR
             vs = SR.inject_vs(vs); fs = SR.inject_fs(fs)
+            fs = SR.perfil_174_visual(fs, self.cfg)   # 1.3.74 (Anat P1-7, P2-3): solo con perfil_174; si no, el mismo texto
             if getattr(self, "_vp", None) is not None:
                 fs = SR.inject_vaso(fs)        # 1.3.61 F2: segS (solo con vaso_proc.on)
             fa = getattr(self, "f6_act", {}) or {}

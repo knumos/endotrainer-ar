@@ -162,6 +162,7 @@ class Tissue3D:
                 print("[aviso] vesicula.on ignorado:", e)
         self.cvs_at = None; self.cvs_blocked = 0; self._last_cvs_block = {}          # G5
         self.keep_fat_hits = 0; self._last_keep = {}                                  # G7
+        self._reloj_sim = str((self.cfg.get("tear") or {}).get("reloj_sim", False)).strip().lower() in ("1", "true", "on", "yes", "si", "sí")
         self.p1 = None
         from . import practica_p1 as P1                # 1.3.68 (Anat P1/P2): modo tarea, alerta de traccion, lecho (OFF: ningun objeto)
         _fl1 = P1.activo(self.cfg)
@@ -604,6 +605,8 @@ class Tissue3D:
         """tools: {mano: {"pos": xyz punta (m) o None, "jaw": ABIERTA|CERRADA|None, "cautery": bool}}"""
         now = self.t + dt if now is None else now
         self.t = now
+        self._dt_paso = float(dt)
+        self._t_sim = getattr(self, "_t_sim", 0.0) + float(dt)     # 1.3.74 (Phys P1-1): reloj de simulacion
         tdt = event_dt(self.timers, dt, now, self._t_last); self._t_last = now   # temporizadores de eventos (no el solver)
         cfg = self.cfg; gc = cfg["grasp"]
         if self.fluido is not None:                     # 1.3.62 F3: la canula (rol succion) no agarra ni da energia
@@ -786,11 +789,12 @@ class Tissue3D:
                 fx.force(c, now, hand)          # 1.3.51: halo rojo de traccion excesiva
             if m > tc["warn_stretch"] and m <= tc["stretch"] and self.banner is None:
                 self._banner("TRACCIÓN EXCESIVA", now, 0.6)
+            tnow = self._t_sim if self._reloj_sim else now          # 1.3.74 (Phys P1-1, OFF): tiempo de simulacion
             if m > tc["stretch"]:
-                g.setdefault("over_t0", now)
+                g.setdefault("over_t0", tnow)
             else:
                 g.pop("over_t0", None)
-            if m > tc["stretch"] and now - g["over_t0"] >= tc.get("hold_s", 0.15):
+            if m > tc["stretch"] and tnow - g["over_t0"] >= tc.get("hold_s", 0.15):
                 near = np.zeros(len(st), bool); near[cand[nc]] = True
                 self._tear_at(hand, g, m, st, near, self._centroids(), now)
                 continue
@@ -803,11 +807,12 @@ class Tissue3D:
         gc = self.cfg["grasp"]
         if not str(gc.get("slip", False)).strip().lower() in ("1", "true", "on", "yes", "si", "sí"):
             return
+        tnow = self._t_sim if getattr(self, "_reloj_sim", False) else now     # 1.3.74 (Phys P1-1, OFF)
         if m > float(gc.get("slip_stretch", 1.65)):
-            g.setdefault("slip_t0", now)
+            g.setdefault("slip_t0", tnow)
         else:
             g.pop("slip_t0", None); return
-        if now - g["slip_t0"] < float(gc.get("slip_s", 0.3)):
+        if tnow - g["slip_t0"] < float(gc.get("slip_s", 0.3)):
             return
         g.pop("slip_t0", None)
         idx = g["idx"]; c = x[idx].mean(0)

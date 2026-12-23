@@ -143,7 +143,7 @@ def comprobar_salida(salida):
             partes = [] if rel == "." else rel.split(os.sep)
             if not partes or os.path.normcase(partes[0]) not in {os.path.normcase(c) for c in CARPETAS_IGNORADAS}:
                 raise SystemExit("la carpeta de salida esta dentro del repositorio y git no la ignora; usa ml_capturas/, "
-                                 "ml_trabajo/, ml_dataset/ o una carpeta fuera del repositorio")
+                                 "ml_trabajo/, ml_dataset/, datasets/, labels/ o una carpeta fuera del repositorio")
             break
     p = sal
     while True:
@@ -179,7 +179,26 @@ def preparar_carpeta(path):
     motivo = storage.check_private_dir(path)
     if motivo:
         raise SystemExit(f"carpeta de salida no apta: {motivo}")
+    if not faltan:
+        _restringir_existente(path)
     return path
+
+
+def _restringir_existente(path):
+    """1.3.74 (Sec N-2): una carpeta de salida que YA existia puede tener 0755. Si es del usuario, se pone 0700 (solo esa
+    carpeta, sin recursion); si no se puede, se avisa. En Windows no hay bits POSIX (protege la ACL del perfil)."""
+    if os.name != "posix":
+        return
+    st = os.lstat(path)
+    if not stat.S_IMODE(st.st_mode) & 0o077:
+        return
+    if st.st_uid != os.geteuid():
+        print("AVISO: la carpeta de salida ya existia, no es del usuario y otros usuarios pueden listarla")
+        return
+    try:
+        os.chmod(path, 0o700)
+    except OSError:
+        print("AVISO: no se pudo poner 0700 en la carpeta de salida que ya existia; otros usuarios podrian listarla")
 
 
 def _quitar_previo(path):
@@ -284,8 +303,10 @@ def asignar_caso(mapa, huella):
 
 
 def leer_meta_toma(video, meta=None):
-    p = meta or os.path.splitext(video)[0] + ".json"
-    if p and os.path.exists(p):
+    """JSON de la toma: SIEMPRE el que tiene el mismo nombre junto al AVI. 1.3.74 (Sec N-1): 'meta' se ignora como prueba
+    de origen (--meta sigue sirviendo solo para leer los instrumentos en autoetiquetar.py)."""
+    p = os.path.splitext(video)[0] + ".json"
+    if p and os.path.exists(p) and not _es_enlace(p):
         try:
             with open(p, encoding="utf-8") as f:
                 return json.load(f) or {}
@@ -294,17 +315,73 @@ def leer_meta_toma(video, meta=None):
     return {}
 
 
+CAMPOS_TOMA = ("bloque", "instrumentos", "marcadores", "luz", "cuadros", "duracion_s", "fecha")
+BLOQUES_TOMA = ("A", "B", "C", "D", "E")
+_NOMBRE_TOMA = None
+
+
+def _nombre_toma_antiguo(video):
+    import re
+    base = os.path.splitext(os.path.basename(video))[0]
+    return re.fullmatch(r"[A-E]_[A-Za-z_]+-[A-Za-z_]+_\d{6}(_\d+)?", base) is not None
+
+
+def _dentro_ml_capturas(video):
+    try:
+        cap = os.path.realpath(os.path.join(RAIZ, "ml_capturas"))
+        return os.path.normcase(os.path.commonpath([os.path.realpath(video), cap])) == os.path.normcase(cap)
+    except ValueError:
+        return False
+
+
+def origen_toma(video):
+    """'grabacion_propia', 'grabacion_propia_antigua' o None. 1.3.74 (Sec N-1): solo cuenta el JSON con el mismo nombre
+    junto al AVI, con la estructura completa que escribe grabar_dataset.py y con avi_sha256 igual al SHA-256 del AVI.
+    1.3.74 (Sec N-4): una toma anterior a 1.3.73 (sin 'origen') se acepta si esta dentro de ml_capturas/, su nombre sigue
+    el patron <bloque>_<izq>-<der>_<HHMMSS> y su JSON tiene la estructura antigua. Es una comprobacion DECLARATIVA: quien
+    ejecuta sigue siendo responsable de no procesar videos de pacientes sin desidentificar."""
+    meta = leer_meta_toma(video)
+    if not isinstance(meta, dict) or not all(k in meta for k in CAMPOS_TOMA):
+        return None
+    if meta.get("bloque") not in BLOQUES_TOMA or not isinstance(meta.get("instrumentos"), dict):
+        return None
+    if meta.get("origen") == ORIGEN_PROPIO:
+        h = meta.get("avi_sha256")
+        if isinstance(h, str) and len(h) == 64 and h.lower() == huella_video(video):
+            return "grabacion_propia"
+        return None
+    if "origen" not in meta and _dentro_ml_capturas(video) and _nombre_toma_antiguo(video):
+        return "grabacion_propia_antigua"
+    return None
+
+
+def comprobar_videos_legibles(videos):
+    """1.3.74 (Sec N-3): cada video debe existir y poder leerse; si no, salida limpia con solo su numero de orden."""
+    for k, v in enumerate(videos, 1):
+        try:
+            if not os.path.isfile(v):
+                raise OSError("no es un archivo")
+            with open(v, "rb") as f:
+                f.read(1)
+        except OSError:
+            raise SystemExit(f"no se pudo leer el video {k} de la lista (revisa que exista y que se pueda leer)")
+
+
 def comprobar_desidentificado(videos, desidentificado, meta=None):
     """Los videos externos (no grabados con grabar_dataset.py) solo se procesan con --desidentificado.
-    Las tomas propias se reconocen por la marca "origen": "grabar_dataset" de su JSON (junto al AVI o --meta)."""
+    'meta' se acepta por compatibilidad pero NO prueba el origen (1.3.74, Sec N-1)."""
+    comprobar_videos_legibles(videos)
     origenes = []
     for k, v in enumerate(videos, 1):
-        propio = leer_meta_toma(v, meta).get("origen") == ORIGEN_PROPIO
+        try:
+            propio = origen_toma(v)
+        except OSError:
+            raise SystemExit(f"no se pudo leer el video {k} de la lista (revisa que exista y que se pueda leer)")
         if not propio and not desidentificado:
             raise SystemExit(f"el video {k} no es una grabacion propia de grabar_dataset.py. Si es un video externo "
                              "(p. ej. de laparoscopia real), desidentificalo primero fuera del repositorio (ver "
                              "tools/ml/README.md, 'Videos de pacientes') y vuelve a ejecutarlo con --desidentificado")
-        origenes.append("grabacion_propia" if propio else "externo_desidentificado")
+        origenes.append(propio or "externo_desidentificado")
     return origenes
 
 

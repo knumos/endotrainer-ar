@@ -137,7 +137,13 @@ class ContextoGL:
         W, H = cfg["field_m"]; self.centro = (float(W) / 2, float(H) / 2)
         self.halo_on = bool(cc.get("halo", True))
         self.res = []
-        self.p_ctx = ctx.program(vertex_shader=VS_CTX, fragment_shader=FS_CTX); self.res.append(self.p_ctx)
+        fs_ctx = FS_CTX
+        if cc.get("perfil_174_visual"):     # 1.3.74 (Anat P1-5c y P1-7), solo con perfil_174: lobulillos del higado desde detalle >= 1
+            for a_, b_ in (("if (detalle >= 2) { float l = noise(wp * 700.0);", "if (detalle >= 1) { float l = noise(wp * 700.0);"),
+                           ("wp * (detalle >= 2 ? 260.0 : 160.0)", "wp * (detalle >= 2 ? 520.0 : 420.0)")):
+                if a_ in fs_ctx:
+                    fs_ctx = fs_ctx.replace(a_, b_)
+        self.p_ctx = ctx.program(vertex_shader=VS_CTX, fragment_shader=fs_ctx); self.res.append(self.p_ctx)
         V, N, C, M, S, F = contexto.V, contexto.N, contexto.C, contexto.M, contexto.S, contexto.F
         bufs = [(ctx.buffer(np.ascontiguousarray(V, np.float32).tobytes()), "3f", "pos"),
                 (ctx.buffer(np.ascontiguousarray(N, np.float32).tobytes()), "3f", "nrm"),

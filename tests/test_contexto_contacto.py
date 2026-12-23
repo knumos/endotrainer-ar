@@ -299,7 +299,8 @@ class Integracion(unittest.TestCase):
             sim.renderer.release()
 
     def test_encendido_dibuja_puntua_y_libera(self):
-        sim = self._sim({"contexto": "on"})
+        # 1.3.74 (Oswaldo): el halo de proximidad solo se dibuja con la capa de ayuda (contexto_ayuda)
+        sim = self._sim({"contexto": "on", "contexto_ayuda": "on"})
         try:
             self.assertTrue(sim.contexto_on); r = sim.renderer
             self.assertIsNotNone(r.ctxgl); self.assertIsNotNone(sim.tissue.ctx_contacto)

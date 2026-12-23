@@ -596,7 +596,7 @@ class _GLFrame:
 GL_FRAME = _GLFrame()
 
 
-OVERRIDES_SIM3D_GPU = ("vaso_proc", "vaso", "retorno", "amort", "soporte", "sangrado_proc", "sangrado", "succion", "clip", "grasp", "vesicula", "clear", "proxy")
+OVERRIDES_SIM3D_GPU = ("malla", "tear", "vaso_proc", "vaso", "retorno", "amort", "soporte", "sangrado_proc", "sangrado", "succion", "clip", "grasp", "vesicula", "clear", "proxy")
 
 
 def overrides_sim3d_gpu(c, local_cfg):

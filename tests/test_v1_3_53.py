@@ -575,8 +575,8 @@ class VersionYDocs(unittest.TestCase):
 
     def test_version_y_docs(self):
         import endotrainer
-        self.assertEqual(endotrainer.__version__, "1.3.73")
-        self.assertEqual(json.load(open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8"))["version"], "1.3.73")
+        self.assertEqual(endotrainer.__version__, "1.3.74")
+        self.assertEqual(json.load(open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8"))["version"], "1.3.74")
         for rel in ("README.md", "FEATURES.md"):
             txt = self._read(rel)
             self.assertIn("1.3.53", txt, rel)

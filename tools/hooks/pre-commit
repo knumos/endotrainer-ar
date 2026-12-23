@@ -1,0 +1,8 @@
+#!/bin/sh
+# Hook pre-commit local OPCIONAL de Endotrainer AR (1.3.74). No se activa solo: ver tools/ml/README.md.
+# Rechaza el commit si hay videos, .jsonl o imagenes fuera de docs/, screenshots/ y tools/aruco_placa/.
+raiz="$(git rev-parse --show-toplevel)"
+if [ -x "$raiz/.venv/Scripts/python.exe" ]; then py="$raiz/.venv/Scripts/python.exe"
+elif [ -x "$raiz/.venv/bin/python" ]; then py="$raiz/.venv/bin/python"
+else py="python"; fi
+exec "$py" "$raiz/tools/check_sin_datos.py"

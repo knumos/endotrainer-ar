@@ -305,3 +305,17 @@ def inject_post(fs_post):
     head, sep, tail = fs_post.partition(A_FS_MAIN)
     head = head.replace("#version 330\n", "#version 330\nuniform float real_on;\n", 1)
     return head + GLSL_POST_FUN + sep + tail.replace(A_POST_TONE, GLSL_POST_TONE)
+
+
+def perfil_174_visual(fs, cfg):
+    """1.3.74 (Anat P1-7 y P2-3), solo con perfil_174 (contexto_cfg.perfil_174_visual): globulos/lobulos de grasa mas pequenos
+    (Pw*260 -> 420, P*75 -> 110) y especular de la vesicula ~30 % menor (kS 2,2 -> 1,55; kB 1,4 -> 0,98). Sin el perfil
+    devuelve el mismo texto."""
+    if not (cfg.get("contexto_cfg") or {}).get("perfil_174_visual"):
+        return fs
+    for a, b in (("rcellv(Pw * 260.0, r1)", "rcellv(Pw * 420.0, r1)"), ("rcellv(P * 75.0 + 7.3, r2)", "rcellv(P * 110.0 + 7.3, r2)"),
+                 ("0.0016 * 1.3 * 260.0 / dome", "0.0016 * 1.3 * 420.0 / dome"), ("0.0012 * 1.1 * 75.0 / dome2", "0.0012 * 1.1 * 110.0 / dome2"),
+                 ("rS = 0.060; kS = 2.2; rB = 0.30; kB = 1.4;", "rS = 0.060; kS = 1.55; rB = 0.30; kB = 0.98;")):
+        if a in fs:
+            fs = fs.replace(a, b)
+    return fs

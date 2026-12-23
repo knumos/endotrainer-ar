@@ -12,6 +12,7 @@ Primitivas:
   lamina     o (esquina), u, v (aristas; v se ortogonaliza contra u), e (semiespesor): rectangulo barrido por una esfera
              de radio e; SDF EXACTO (1.3.45, falciforme: un elipsoide aplanado daba 3-9 mm de error malla/SDF)
 Geometria y posiciones APROXIMADAS (docentes, revisables por Anat). Sin assets externos."""
+import copy
 import math
 import time
 
@@ -454,6 +455,10 @@ def aplicar(cfg, procedure, local_cfg=None):
         c["virtual_scope"] = {**cfg.get("virtual_scope", {}), **p["virtual_scope_contexto"]}
     if local_cfg is not None and "contexto_ayuda" in local_cfg:
         cc["ayuda_didactica"] = _on(local_cfg["contexto_ayuda"])
+    # 1.3.74 (Oswaldo, 22 dic 2026, Anat P2-4): el halo de proximidad de las criticas pasa a la capa de ayuda didactica
+    # (contexto_ayuda, APAGADA por defecto): sin ella no hay halo. contexto_halo: false lo sigue apagando aunque haya ayuda.
+    # Solo con el contexto encendido; apagado = golden sin cambios.
+    cc["halo"] = _on(cc.get("halo", True)) and _on(cc.get("ayuda_didactica", False))
     nu = p.get("nucleo")
     if nu:
         _aplicar_nucleo(c, cfg, nu)
@@ -498,8 +503,32 @@ def aplicar(cfg, procedure, local_cfg=None):
         cc["perfil_172_efectivo"] = True
     if _on((c.get("vesicula") or {}).get("on", False)):      # 1.3.67 F5: la vesicula deformable sustituye al dibujo de la pieza
         c["contexto"] = [({**o, "dibujar": False} if o.get("material") == "vesicula" else o) for o in c["contexto"]]
+    p174_ = (local_cfg or {}).get("perfil_174")
+    if _on(cc.get("perfil_174_contexto_defecto", False) if p174_ is None else p174_):   # 1.3.74: opt-in, APAGADO por defecto
+        _aplicar_perfil_174(c, cc, local_cfg)
+    if procedure == "colecistectomia" and c.get("keep_fat"):   # 1.3.74 (Anat P0-1; Oswaldo lo aprobo ON por defecto con el contexto)
+        c["keep_fat"] = keep_fat_p01(c["keep_fat"])
     c["contexto_activo"] = True
     return c
+
+
+# 1.3.74 (Anat P0-1): la zona 2 de keep_fat (lado caudal de la linea R4U) llegaba hasta x 0,1 y cubria las zonas de clip y corte
+# del cistico: disecar para clipar daba "GRASA A PRESERVAR". Se limita a x <= 0,0315 (coledoco y union cistico-coledociana) y
+# se anade "Caudal al cistico", paralela al cistico y ~6,5 mm caudal a su eje. Solo con el contexto encendido.
+KEEP_FAT_P01_ZONA2_MAX_X = 0.0315
+KEEP_FAT_P01_NUEVA = {"label": "Caudal al cístico (hacia duodeno y colédoco)", "min": [0.0315, 0.0, 0.0],
+                     "max": [0.1, 0.07, 0.03],
+                     "linea": {"a": [0.026, 0.0565], "b": [0.056, 0.0415], "lado": "caudal", "recortar": True, "margen_m": 0.0}}
+
+
+def keep_fat_p01(kf):
+    zs = [dict(z) for z in (kf if isinstance(kf, list) else [kf])]
+    if len(zs) < 2 or "linea" not in zs[1] or any(str(z.get("label", "")).startswith("Caudal al cístico") for z in zs):
+        return kf
+    zs[1] = {**zs[1], "label": "Por debajo de la línea R4U (colédoco y unión cístico-coledociana)",
+             "max": [KEEP_FAT_P01_ZONA2_MAX_X] + list(zs[1]["max"])[1:]}
+    zs.insert(2, {**KEEP_FAT_P01_NUEVA, "linea": dict(KEEP_FAT_P01_NUEVA["linea"])})
+    return zs
 
 
 ANAT_P1_CLAVES = ("cistico_oblicuo", "peritoneo", "duodeno_grasa", "alerta_traccion", "modo_tarea", "lecho", "fondo_fijo")
@@ -594,3 +623,71 @@ def _aplicar_nucleo(c, cfg, nu):
         c["realista_contexto"] = nu["realista"]
     if nu.get("zonas_clip"):                   # 1.3.61 F2 (Anat P1): zonas invisibles de clip/corte (vaso_proc)
         c["vaso_zonas"] = nu["zonas_clip"]
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# 1.3.74: PERFIL PROPUESTO perfil_174 (revisiones de Anat y Phys de v1.3.72). Opt-in: config.yaml perfil_174: on, solo con el
+# contexto de la colecistectomia. APAGADO por defecto (contexto_cfg.perfil_174_contexto_defecto: false). Apagado = 1.3.73 bit a bit.
+# Una clave EXPLICITA de config.yaml (sim3d_gpu.<bloque>.<clave>) manda sobre el perfil.
+DEFECTOS_PERFIL_174 = {
+    "vesicula": {"acople_cistico": True, "calot_arrastre": True, "suelta_infundibulo_u": 0.3, "capsula_viva": True},
+    "malla": {"proyeccion_solver": True},
+}
+
+
+def _aplicar_perfil_174(c, cc, local_cfg):
+    lg_ = (local_cfg or {}).get("sim3d_gpu") or {}
+    for blq_, kv_ in DEFECTOS_PERFIL_174.items():
+        lb_ = lg_.get(blq_) if isinstance(lg_.get(blq_), dict) else {}
+        c[blq_] = {**(c.get(blq_) or {}), **{k_: v_ for k_, v_ in kv_.items() if k_ not in lb_}}
+    cc["perfil_174_efectivo"] = True
+    if (local_cfg or {}).get("_p174_sin_visual"):
+        return
+    # --- Anat P1-1..P1-3: cubrimiento de grasa de la A. hepatica comun/propia, la A. cistica y el hepatico derecho
+    fh = c.get("fat_huella")
+    if isinstance(fh, dict):
+        fh = copy.deepcopy(fh)
+        cub = [dict(x) for x in fh.get("cubrir", [])]
+        for x in cub:
+            if str(x.get("prefijo", "")).startswith("Conducto hepático derecho"):
+                x["margen_m"] = 0.0025                                   # P1-3
+        pref = {str(x.get("prefijo", "")) for x in cub}
+        if not any(k.startswith("A. hepática común") for k in pref):
+            cub.append({"prefijo": "A. hepática común", "margen_m": 0.002, "ancho_m": 0.004, "caida_m": 0.016})   # P1-1
+        if not any(k.startswith("A. cística") for k in pref):
+            cub.append({"prefijo": "A. cística", "margen_m": 0.0015, "ancho_m": 0.003, "caida_m": 0.010})        # P1-2
+        fh["cubrir"] = cub
+        c["fat_huella"] = fh
+    # --- Anat P1-4: bolsa de Hartmann (abombamiento infero-medial)
+    sts = []
+    for st in c.get("structures", []):
+        nm = str(st.get("name", ""))
+        if nm.startswith("Vesícula: bolsa de Hartmann"):
+            st = {**st, "pts": [[0.0585, 0.0335, 0.0165], [0.0600, 0.0320, 0.0175]], "radius": 0.010}
+        elif nm.startswith("Vena porta"):                                  # Anat P2-1
+            st = {**st, "radius": 0.0055, "pts": [[q[0], q[1], 0.0] for q in st["pts"]]}
+        sts.append(st)
+    c["structures"] = sts
+    # --- Anat P1-5a, P1-6, P2-3: piezas del contexto
+    ctx = []
+    for o in c.get("contexto", []):
+        nm = str(o.get("nombre", ""))
+        if nm.startswith("Hígado: falda de la cara inferior"):
+            o = {**o, "dibujar": True, "semirrigido": True}              # P1-5a: falda continua visible (tapa huecos entre lobulos)
+        elif nm.startswith("Ligamento falciforme"):                        # P2-2: material peritoneo -> tono graso amarillento en la base
+            o = {**o, "color": [0.80, 0.68, 0.42]}
+        ctx.append(o)
+    ctx.append({"nombre": "Riñón derecho bajo peritoneo (receso de Morison)", "clase": "pared", "material": "peritoneo",
+                "primitivas": [{"tipo": "elipsoide", "c": [0.12, 0.07, -0.012], "r": [0.035, 0.05, 0.015]}]})   # P1-6
+    c["contexto"] = ctx
+    mats = copy.deepcopy(cc.get("materiales") or {})
+    if "peritoneo" in mats:
+        mats["peritoneo"] = {**mats["peritoneo"], "color": [0.66, 0.42, 0.38]}   # P1-6
+        cc["materiales"] = mats
+    vc = cc.get("vesicula_color")
+    if isinstance(vc, dict):
+        cc["vesicula_color"] = {**vc, "rosa_frac": 0.20}                    # P2-3
+    cc["perfil_174_visual"] = True                                          # P1-5c, P1-7, P2-3 (shaders)
+    ves = vesicula_color(cc, local_cfg)
+    cc["vesicula_color_efectivo"] = ves
+    c["contexto"] = [_con_color_vesicula(o, ves) for o in c["contexto"]]

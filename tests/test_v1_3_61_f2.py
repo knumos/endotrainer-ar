@@ -230,8 +230,8 @@ class TestTejido(unittest.TestCase):
 class TestVersion(unittest.TestCase):
     def test_version(self):
         import endotrainer, json
-        self.assertEqual(endotrainer.__version__, "1.3.73")
-        self.assertEqual(json.load(open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8"))["version"], "1.3.73")
+        self.assertEqual(endotrainer.__version__, "1.3.74")
+        self.assertEqual(json.load(open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8"))["version"], "1.3.74")
 
 
 if __name__ == "__main__":

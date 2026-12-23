@@ -120,6 +120,7 @@ def fat_top(x, y, cfg):
 class Scene:
     def __init__(self, cfg, preset="media"):
         self.cfg = cfg
+        self._proy_solver = _on_flag((cfg.get("malla") or {}).get("proyeccion_solver", False))   # 1.3.74 (Phys P0-1), OFF
         # neo-Hookean estable en reposo (C_D = |F| - sqrt3, C_H = det F - 1): el reposo es equilibrio exacto. La forma
         # antigua (C_D=|F|, C_H=det F-1-mu/lambda) arrancaba en transitorio y con la pared rectal 10x mas rigida (TAMIS)
         # dejaba ~35 tets invertidos permanentes en media/alta/ultra (J -0,58/-0,41/-0,34).
@@ -174,6 +175,8 @@ class Scene:
         # tets aplanados sobre una capsula (vertice proyectado + volumen pequeño): la grasa de encima los aplasta
         # al asentarse en el primer frame (hemicolectomia_der alta/ultra: J -1e-4 junto a la AMS/a. colica dcha.)
         ok &= ~((vol < cfg.get("min_proj_tet_vol", 0.0) * nominal) & proj[T].any(1))
+        if self._proy_solver and cfg.get("fat_huella"):   # 1.3.74 (Phys P0-1, OFF): astillas de la grasa del contexto, proyectadas o no
+            ok &= ~(qual < float((cfg.get("malla") or {}).get("calidad_astilla", 0.025)))
         T = T[ok]; cube = cube[ok]
         deg = np.bincount(T.ravel(), minlength=len(self.X))
         ok = (deg[T] >= 2).all(1)          # sin astillas colgando de un solo tet
@@ -260,6 +263,23 @@ class Scene:
         proj = np.zeros(len(self.X), bool)
         for st in self.structures:
             P = st["pts"]
+            if st.get("radii") is not None and self._proy_solver:   # 1.3.74 (Phys P0-1, OFF): mismos subsegmentos y radio MEDIO que el solver
+                segs = _subsegmentos_solver(st)
+                for _ in range(2):
+                    best = None
+                    for a_, b_, r_ in segs:
+                        d, t = seg_dist(self.X, a_, b_)
+                        q = a_ + t[:, None] * (b_ - a_)
+                        sd = d - r_
+                        best = (sd, q, np.full(len(d), r_)) if best is None else (np.where(sd < best[0], sd, best[0]),
+                                np.where((sd < best[0])[:, None], q, best[1]), np.where(sd < best[0], r_, best[2]))
+                    inside = best[0] < 0
+                    q, rr = best[1], best[2]
+                    dirv = self.X[inside] - q[inside]; L = np.linalg.norm(dirv, axis=1, keepdims=True)
+                    dirv = np.where(L > 1e-9, dirv / np.maximum(L, 1e-12), np.array([0, 0, 1.0]))
+                    self.X[inside] = q[inside] + dirv * rr[inside][:, None] * float((self.cfg.get("malla") or {}).get("proyeccion_factor", 1.0))
+                    proj |= inside
+                continue
             if st.get("radii") is not None:    # 1.3.60: radio variable
                 for _ in range(2):
                     ds, q, rr = sdist_estructura(self.X, st); inside = ds < 0
@@ -368,3 +388,18 @@ def color_tets(T, n_verts):
     counts = np.bincount(col)
     starts = np.concatenate([[0], np.cumsum(counts)])
     return {"order": order.astype(np.int32), "starts": starts.astype(np.int32), "n": int(len(counts))}
+
+
+def _on_flag(v):
+    return v if isinstance(v, bool) else str(v).strip().lower() in ("1", "true", "on", "yes", "si", "sí")
+
+
+def _subsegmentos_solver(st):
+    """1.3.74 (Phys P0-1): la MISMA division en subsegmentos de radio medio que XPBDSolver (xpbd.py) usa para colisionar."""
+    P = np.asarray(st["pts"], float); R = np.asarray(st["radii"], float); out = []
+    for i in range(len(P) - 1):
+        k = int(min(8, max(1, np.ceil(abs(R[i + 1] - R[i]) / 0.001))))
+        for j in range(k):
+            t0, t1 = j / k, (j + 1) / k
+            out.append((P[i] + t0 * (P[i + 1] - P[i]), P[i] + t1 * (P[i + 1] - P[i]), R[i] + 0.5 * (t0 + t1) * (R[i + 1] - R[i])))
+    return out

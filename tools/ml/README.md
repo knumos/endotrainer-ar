@@ -77,6 +77,33 @@ Opciones útiles de `autoetiquetar.py`: `--config` (config con los colores calib
 - **Grabación.** Si el nombre de una toma ya existe se añade `_1`, `_2`... (nunca se sobrescribe). Si la cámara se pierde
   o se pulsa Ctrl+C a mitad de una toma, se guarda su JSON con `"interrumpida": true`.
 
+- **Origen declarativo (1.3.74).** Una toma cuenta como grabación propia solo si el JSON **con el mismo nombre junto al
+  AVI** tiene la estructura completa que escribe `grabar_dataset.py` y el `avi_sha256` que esa herramienta guarda al
+  terminar coincide con el SHA-256 del AVI. `--meta` ya no sirve como prueba de origen (sigue leyendo los instrumentos).
+  Aun así es una comprobación **declarativa**: no impide que alguien fabrique ese JSON, y la responsabilidad de
+  desidentificar cualquier video de pacientes es de quien ejecuta las herramientas.
+- **Tomas anteriores a 1.3.73** (sin `origen`): se aceptan como propias si están dentro de `ml_capturas/`, su nombre sigue
+  el patrón `<bloque>_<izq>-<der>_<HHMMSS>` y su JSON tiene la estructura antigua. Fuera de `ml_capturas/` piden
+  `--desidentificado`.
+- **Carpetas existentes.** Si la carpeta de salida ya existía, es tuya y otros usuarios podían listarla, se pone 0700
+  (solo esa carpeta); si no se puede, aparece un aviso.
+- **Video inexistente.** Si un video no existe o no se puede leer, la herramienta termina con «no se pudo leer el video N»,
+  sin mostrar la ruta ni el nombre.
+
+## Comprobar que no se publican datos (opcional)
+
+`tools/check_sin_datos.py` revisa los archivos preparados para commit y rechaza videos (`.avi .mp4 .mov .mkv .wmv .m4v
+.mpg .mpeg .mts .m2ts .webm`, y `.dcm`), etiquetas `.jsonl` e imágenes fuera de `docs/`, `screenshots/` y
+`tools/aruco_placa/`. `--todos` revisa todos los archivos versionados.
+
+Para usarlo como hook `pre-commit` local (opcional; los hooks no se versionan en `.git/hooks`):
+
+```
+git config core.hooksPath tools/hooks
+```
+
+En Linux o macOS, si git no lo ejecuta: `chmod +x tools/hooks/pre-commit`. Para quitarlo: `git config --unset core.hooksPath`.
+
 ## Videos de pacientes
 
 Las herramientas están pensadas para grabar el **box-trainer** con tu propia cámara. Si algún día se usan videos reales

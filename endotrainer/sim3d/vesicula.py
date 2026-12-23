@@ -469,6 +469,8 @@ class Vesicula:
         if volumen(X, F) < 0:                     # orientacion hacia afuera (el volumen firmado debe ser > 0)
             F = F[:, ::-1].copy()
         self.n = n = len(X); self.F = F.astype(np.int32); self.u = u; self.L = L
+        # 1.3.74 (Phys P1-1) tear.reloj_sim (OFF): desgarro, resbalon y perforacion cuentan tiempo de simulacion (dt por cuadro)
+        self.reloj_sim = _on(((getattr(tissue, "cfg", None) or {}).get("tear") or {}).get("reloj_sim", False))
         self.x0 = X.astype(np.float32); self.x = self.x0.copy(); self.xprev = self.x0.copy()
         self.E, self.H, self.ef, self.Hi = aristas_y_bisagras(F)
         ce, nce = colorear(self.E, n); ch, nch = colorear(self.H, n)
@@ -498,6 +500,10 @@ class Vesicula:
             if tissue.scene.structures[si].get("kind") == "vesicula":
                 self.cm[n0:n0 + k] = 0
         self.cm0 = self.cm.astype(bool); self._caps_sync(forzar=True)
+        # 1.3.74 (Phys P1-2) vesicula.capsula_viva (OFF): la grasa choca con la vesicula DEFORMADA, no con su forma de reposo
+        self.caps_viva = _on(p.get("capsula_viva", False)); self._cv = None; self._cv_ult = None
+        if self.caps_viva:
+            self._cv_preparar()
         marg = float(p["margen_mm"]) * 1e-3
         ex = np.zeros((n, self.ns), np.int32)
         for s in range(self.ns):
@@ -539,6 +545,53 @@ class Vesicula:
         self.ms = []; self._cull(); self.calentar(); self._asentar()
 
     # ------------------------------------------------------------ capsulas del solver
+    def _cv_preparar(self):
+        """Para cada subsegmento del solver de las estructuras kind == vesicula: anillo u del cascaron mas cercano a cada
+        extremo, en reposo (centroide y radio medio del anillo)."""
+        sv = self.T.solver; sts = self.T.scene.structures
+        u = np.asarray(self.u, float); X0 = self.x0.astype(float)
+        bins = np.clip(np.round(u * 40).astype(int), 0, 40)
+        rings = {}
+        for b in np.unique(bins):
+            m = bins == b
+            c = X0[m].mean(0)
+            rings[int(b)] = (np.nonzero(m)[0], c, float(np.linalg.norm(X0[m] - c, axis=1).mean()))
+        keys = sorted(rings)
+        cen = np.array([rings[k][1] for k in keys])
+        sa = sv.sa.to_numpy().astype(float); sb = sv.sb.to_numpy().astype(float)
+        segs = []
+        for si, st in enumerate(sts):
+            if st.get("kind") == "vesicula" and si in sv.seg_ini:
+                n0, k = sv.seg_ini[si]
+                for s_ in range(n0, n0 + k):
+                    ia = keys[int(np.argmin(np.linalg.norm(cen - sa[s_], axis=1)))]
+                    ib = keys[int(np.argmin(np.linalg.norm(cen - sb[s_], axis=1)))]
+                    segs.append((s_, ia, ib))
+        self._cv = {"segs": segs, "rings": rings}
+
+    def _capsula_viva(self):
+        """Cada cuadro: extremos = centroide actual del anillo + (extremo de reposo - centroide de reposo); radio = radio de
+        reposo x (radio medio actual / de reposo) del anillo. Escribe sa/sb/sr solo si cambiaron."""
+        if not self._cv or not self._cv["segs"]:
+            return
+        sv = self.T.solver; x = self.x.astype(float)
+        cur = {}
+        for k, (idx, c0, r0) in self._cv["rings"].items():
+            c = x[idx].mean(0)
+            cur[k] = (c, c - c0, float(np.linalg.norm(x[idx] - c, axis=1).mean()) / max(r0, 1e-9))
+        sa = sv.sa.to_numpy(); sb = sv.sb.to_numpy(); sr = sv.sr.to_numpy()
+        sa0 = sa.copy(); sb0 = sb.copy(); sr0 = sr.copy()
+        base = getattr(self.T.solver, "_cv_base", None)
+        if base is None:
+            base = self.T.solver._cv_base = (sa.copy(), sb.copy(), sr.copy())
+        for s_, ia, ib in self._cv["segs"]:
+            sa[s_] = base[0][s_] + cur[ia][1]; sb[s_] = base[1][s_] + cur[ib][1]
+            sr[s_] = base[2][s_] * 0.5 * (cur[ia][2] + cur[ib][2])
+        key = (sa.tobytes(), sb.tobytes(), sr.tobytes())
+        if key != self._cv_ult:
+            self._cv_ult = key
+            sv.sa.from_numpy(sa); sv.sb.from_numpy(sb); sv.sr.from_numpy(sr)
+
     def _caps_sync(self, forzar=False):
         sv = self.T.solver; ca, cb, cr = sv.sa.to_numpy(), sv.sb.to_numpy(), sv.sr.to_numpy()
         cambio = forzar or not (np.array_equal(ca, self.ca) and np.array_equal(cb, self.cb) and np.array_equal(cr, self.cr))
@@ -801,13 +854,19 @@ class Vesicula:
         sx_ = _on(self.p.get("suelta_exceso", False)) and bool(self.grabs)
         if sx_:                                             # 1.3.71 (OFF): suelta antes de perforar
             if st[e] > float(self.p.get("suelta_stretch", 1.65)):
-                self._sx_t = getattr(self, "_sx_t", 0.0) + (max(now - self._t_st, 0.0) if self._t_st is not None else 0.0)
+                if self.reloj_sim:                  # 1.3.74 (Phys P1-1, OFF)
+                    self._sx_t = getattr(self, "_sx_t", 0.0) + float(getattr(self, "_dt_cuadro", 1.0 / 60.0))
+                else:
+                    self._sx_t = getattr(self, "_sx_t", 0.0) + (max(now - self._t_st, 0.0) if self._t_st is not None else 0.0)
                 if self._sx_t >= float(self.p.get("suelta_s", 0.1)):
                     self._sx_t = 0.0; self._suelta_exceso(now, "estiramiento")
             else:
                 self._sx_t = 0.0
         if st[e] > float(self.p["perf_stretch"]):          # sostenido perf_stretch_s (los picos de un cuadro no perforan)
-            self._over_t += max(now - self._t_st, 0.0) if self._t_st is not None else 0.0
+            if self.reloj_sim:                      # 1.3.74 (Phys P1-1, OFF): tiempo de simulacion, no de pared
+                self._over_t += float(getattr(self, "_dt_cuadro", 1.0 / 60.0))
+            else:
+                self._over_t += max(now - self._t_st, 0.0) if self._t_st is not None else 0.0
             if self._over_t >= float(self.p["perf_stretch_s"]):
                 for e in np.nonzero(st > float(self.p["perf_stretch"]))[0][:8]:
                     self._perforar(0.5 * (self.x[self.E[e, 0]] + self.x[self.E[e, 1]]).astype(float), now, "traccion", int(e))
@@ -825,12 +884,19 @@ class Vesicula:
                 if ou is None or len(ou) != len(ln):
                     ou = self._un_over = np.zeros(len(ln))
                 tu = self.__dict__.get("_un_t"); self._un_t = now
-                dtu = 0.0 if tu is None else min(max(now - tu, 0.0), 0.25)
+                if self.reloj_sim:                  # 1.3.74 (Phys P1-1, OFF): mismo tope de 0,25 s
+                    dtu = 0.0 if tu is None else min(float(getattr(self, "_dt_cuadro", 1.0 / 60.0)), 0.25)
+                else:
+                    dtu = 0.0 if tu is None else min(max(now - tu, 0.0), 0.25)
                 sobre = act & (ln > float(self.p["union_stretch"]))
                 ou[sobre] += dtu; ou[~sobre] = 0.0
                 rotas = np.nonzero(sobre & (ou >= hold))[0]
-                if _on(self.p.get("suelta_exceso", False)) and self.grabs and sobre.any() \
-                        and float(ou[sobre].max()) >= min(float(self.p.get("suelta_union_s", 0.15)), hold):
+                sobre_s = sobre
+                u_inf = float(self.p.get("suelta_infundibulo_u", 0.0) or 0.0)
+                if u_inf > 0.0:                     # 1.3.74 (Anat P0-2, 0 = OFF): las uniones del infundibulo (u < u_inf) no
+                    sobre_s = sobre & (np.asarray(self.u) >= u_inf)   # disparan la suelta por union_lecho; la rotura no cambia
+                if _on(self.p.get("suelta_exceso", False)) and self.grabs and sobre_s.any() \
+                        and float(ou[sobre_s].max()) >= min(float(self.p.get("suelta_union_s", 0.15)), hold):
                     self._suelta_exceso(now, "union_lecho")     # 1.3.71 (OFF): suelta ANTES de que la union se rompa
                     ou[:] = 0.0; rotas = rotas[:0]
             tope = float(self.p.get("union_traccion_max_pct", 0.0))
@@ -848,6 +914,7 @@ class Vesicula:
         dt = float(min(max(dt, 0.0), 1.0 / 30.0))
         if dt <= 0.0:
             return
+        self._dt_cuadro = float(dt)
         capcambio = self._caps_sync() if (getattr(self.T, "vasos_proc", None) is not None or getattr(self.T, "vloop", None) is not None) else False
         if capcambio:
             self.dormida = False; self._quieto = 0
@@ -885,6 +952,8 @@ class Vesicula:
             self.dormida = True
         self.volumen = volumen(self.x, self.F) if self._fus else float(self.g_par.to_numpy()[3])   # GPU fusionada: sin lectura extra de par
         self._stretch(now)
+        if self.caps_viva:                          # 1.3.74 (Phys P1-2, OFF): capsulas del solver = vesicula deformada
+            self._capsula_viva()
         self.ms.append((_t.perf_counter() - t0) * 1000.0)
 
     def estado(self):

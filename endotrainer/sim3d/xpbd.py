@@ -4,6 +4,7 @@ Material neo-Hookeano estable como dos restricciones por tet (Macklin & Muller 2
 'Small steps' (Macklin 2019): muchos subpasos con 1 iteracion. Gauss-Seidel paralelo por bloques: 8 colores de
 cubos que no comparten vertices; cada hilo resuelve en serie los tets de su cubo -> sin carreras ni atomicos,
 determinista, 3 lanzamientos de kernel por subpaso. Colisiones con vasos/nervio/ureter (capsulas cinematicas) y con la punta del instrumento."""
+import os
 import numpy as np
 import taichi as ti
 
@@ -97,6 +98,12 @@ class XPBDSolver:
         # resto del desplazamiento es < fin_frac; el tejido vecino las sigue de forma cuasi estatica (sin rebote ni undershoot).
         rt = cfg.get("retorno") or {}
         self.rel_on = _on(rt.get("on", False))
+        # 1.3.74 (Phys P0-2): corregir tets invertidos en la restriccion hidrostatica (J acotado a max(J, -0,2) y, si J < 0,
+        # gradiente del volumen con signo). OFF: ti.static lo elimina y el kernel es el de 1.3.73 bit a bit.
+        self.desinv_on = _on((cfg.get("malla") or {}).get("desinvertir", False))
+        # 1.3.74 (Phys P1-3): tear.medida = "lambda_max" (OFF: "frob" = ||F||_F / sqrt3, bit a bit). Umbrales de tear/grasp en
+        # lambda_max: APROXIMADO (ver README 1.3.74).
+        self.lmax_on = str((cfg.get("tear") or {}).get("medida", "frob")).strip().lower() in ("lambda_max", "lmax")
         self.rel_tau = float(min(0.4, max(0.05, float(rt.get("tau_s", 0.12)))))
         self.rel_fin = float(min(0.1, max(0.002, float(rt.get("fin_frac", 0.012)))))
         self._rel_age = None
@@ -221,6 +228,18 @@ class XPBDSolver:
                     self.x[i] += self.v[i] * dt
 
     @ti.func
+    def _lambda_max(self, F):
+        """1.3.74 (Phys P1-3): raiz del autovalor mayor de F^T F (metodo trigonometrico para 3x3 simetrica)."""
+        C = F.transpose() @ F
+        q = C.trace() / 3.0
+        A = C - q * ti.Matrix.identity(ti.f32, 3)
+        p2 = (A[0, 0] ** 2 + A[1, 1] ** 2 + A[2, 2] ** 2 + 2.0 * (A[0, 1] ** 2 + A[0, 2] ** 2 + A[1, 2] ** 2)) / 6.0
+        p = ti.sqrt(ti.max(p2, 1e-20))
+        detB = (A / p).determinant()
+        phi = ti.acos(ti.min(1.0, ti.max(-1.0, detB / 2.0))) / 3.0
+        return ti.sqrt(ti.max(q + 2.0 * p * ti.cos(phi), 0.0))
+
+    @ti.func
     def _project(self, t, dt2):
         idx = self.tet[t]
         x0, x1, x2, x3 = self.x[idx[0]], self.x[idx[1]], self.x[idx[2]], self.x[idx[3]]
@@ -237,10 +256,16 @@ class XPBDSolver:
                 r = ti.sqrt((F.transpose() @ F).trace())
                 C = r - (1.7320508 if ti.static(self.rs) else 0.0); dF = F / ti.max(r, 1e-6); alpha = 1.0 / (self.mu[t] * V * dt2)
                 self.stretch[t] = r / 1.7320508
+                if ti.static(self.lmax_on):     # 1.3.74 (Phys P1-3, OFF): estiramiento principal maximo (solo traccion)
+                    self.stretch[t] = self._lambda_max(F)
             else:
                 f0 = ti.Vector([F[0, 0], F[1, 0], F[2, 0]]); f1 = ti.Vector([F[0, 1], F[1, 1], F[2, 1]])
                 f2 = ti.Vector([F[0, 2], F[1, 2], F[2, 2]])
-                C = F.determinant() - 1.0 - (0.0 if ti.static(self.rs) else self.mu[t] / self.lam[t])
+                J = F.determinant()
+                if ti.static(self.desinv_on):
+                    C = ti.max(J, -0.2) - 1.0 - (0.0 if ti.static(self.rs) else self.mu[t] / self.lam[t])
+                else:
+                    C = J - 1.0 - (0.0 if ti.static(self.rs) else self.mu[t] / self.lam[t])
                 dF = ti.Matrix.cols([f1.cross(f2), f2.cross(f0), f0.cross(f1)])
                 alpha = 1.0 / (self.lam[t] * V * dt2)
             H = dF @ Dmi.transpose()
@@ -465,7 +490,9 @@ class XPBDSolver:
 
     # ------------------------------------------- 1.3.61 (revision de Phys de F1): soporte local
     def asentar_home(self, substeps, frames=60, dt=1 / 60):
-        """Asienta el tejido sin home (gravedad + elasticidad) y usa ese reposo como ancla de home (xh). Solo con soporte."""
+        """Asienta el tejido y usa ese reposo como ancla de home (xh). Solo con soporte.
+        1.3.74 (Phys P1-4): el comentario decia "sin home", pero home SI actua: step() recalcula home en el primer cuadro
+        (_home_h es None tras reset). Se asienta CON home; el comportamiento no cambia (el xh entra en la cache y los tests)."""
         if self._home_tau is None:
             return
         import hashlib
@@ -473,7 +500,17 @@ class XPBDSolver:
         # 1.3.63 (Phys): cache del reposo asentado por estado de entrada (~1,9 s por reset): mismo resultado bit a bit
         import json as _json
         h_ = hashlib.sha1(repr((int(substeps), int(frames), float(dt))).encode())
-        h_.update(_json.dumps(self.cfg, sort_keys=True, default=str).encode())     # amort, materiales, etc.
+        if os.environ.get("ENDOTRAINER_XH_CLAVE_ANCHA") == "1":
+            h_.update(_json.dumps(self.cfg, sort_keys=True, default=str).encode())     # clave antigua (todo cfg)
+        else:
+            # 1.3.74 (Phys): solo lo que influye en el asentado. El solver lee de cfg gravity, damping, amort, retorno, malla y
+            # fisica_perf; soporte fija home (tau y mascara, que se hashea abajo). Textos, colores, render, HUD o perfiles ya no
+            # invalidan la cache. Mismo xh bit a bit (solo cambia la clave).
+            h_.update(_json.dumps({k_: self.cfg.get(k_) for k_ in ("gravity", "damping", "amort", "retorno", "malla",
+                                                                    "fisica_perf", "soporte")},
+                                  sort_keys=True, default=str).encode())
+            h_.update(np.ascontiguousarray(self.home.to_numpy()).tobytes())
+            h_.update(repr((bool(self.rs), bool(self.csr))).encode())
         for f_ in (self.x, self.v, self.w, self.tet, self.mu, self.lam, self.active, self.sa, self.sb, self.sr):
             h_.update(np.ascontiguousarray(f_.to_numpy()).tobytes())
         key = h_.hexdigest(); hit = _XH_CACHE.get(key)

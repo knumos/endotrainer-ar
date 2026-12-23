@@ -170,7 +170,12 @@ class Privacidad(unittest.TestCase):
         w.release()
         if propio:
             with open(os.path.splitext(vid)[0] + ".json", "w", encoding="utf-8") as f:
-                json.dump({"bloque": "A", "origen": "grabar_dataset"}, f)
+                import hashlib
+                with open(vid, "rb") as g:
+                    h = hashlib.sha256(g.read()).hexdigest()
+                json.dump({"bloque": "A", "instrumentos": {"izquierda": "pinza_agarre", "derecha": "pinza_agarre"},
+                           "marcadores": True, "luz": "LED coaxial normal", "cuadros": n, "duracion_s": 0.3,
+                           "fecha": "20261222", "origen": "grabar_dataset", "interrumpida": False, "avi_sha256": h}, f)
         return vid
 
     def _run(self, *args):
@@ -322,6 +327,100 @@ class Privacidad(unittest.TestCase):
                     self.assertNotIn("ultralytics", linea.lower())
         self.assertNotIn("ultralytics", open(os.path.join(RAIZ, "requirements.txt"), encoding="utf-8").read().lower())
 
+
+
+@unittest.skipUnless(OK, "OpenCV con aruco no disponible")
+class Seguridad174(Privacidad):
+    """v1.3.74: re-revision de Sec (N-1 .. N-6) y tools/check_sin_datos.py."""
+
+    def test_sin_pruebas_extra(self):
+        pass
+
+    def _auto(self, vid, sal, *extra):
+        return self._run(os.path.join(ML, "autoetiquetar.py"), vid, "--salida", sal, "--paso", "4", "--vistas", "0", *extra)
+
+    def test_n1_json_falso_y_meta_no_prueban_origen(self):
+        with tempfile.TemporaryDirectory() as d:
+            vid = self._video(d)
+            with open(os.path.splitext(vid)[0] + ".json", "w", encoding="utf-8") as f:
+                json.dump({"origen": "grabar_dataset"}, f)
+            r = self._auto(vid, os.path.join(d, "e1"))
+            self.assertNotEqual(r.returncode, 0); self.assertIn("--desidentificado", r.stdout + r.stderr)
+            # estructura completa pero huella que no coincide
+            meta = {"bloque": "A", "instrumentos": {}, "marcadores": True, "luz": "x", "cuadros": 1, "duracion_s": 1,
+                    "fecha": "20261222", "origen": "grabar_dataset", "avi_sha256": "0" * 64}
+            with open(os.path.splitext(vid)[0] + ".json", "w", encoding="utf-8") as f:
+                json.dump(meta, f)
+            self.assertNotEqual(self._auto(vid, os.path.join(d, "e2")).returncode, 0)
+            # --meta con una toma valida no cuenta: el video no tiene JSON propio valido
+            otro = self._video(d, "otra.avi", propio=True)
+            os.remove(os.path.splitext(vid)[0] + ".json")
+            r = self._auto(vid, os.path.join(d, "e3"), "--meta", os.path.splitext(otro)[0] + ".json")
+            self.assertNotEqual(r.returncode, 0)
+            # toma valida: pasa; si el AVI cambia despues, ya no
+            ok = self._video(d, "A_pinza_agarre-pinza_agarre_101010.avi", propio=True)
+            self.assertEqual(self._auto(ok, os.path.join(d, "e4")).returncode, 0)
+            with open(ok, "ab") as f:
+                f.write(b"\0")
+            self.assertNotEqual(self._auto(ok, os.path.join(d, "e5")).returncode, 0)
+
+    def test_n2_carpeta_existente_0700(self):
+        if os.name != "posix":
+            self.skipTest("bits POSIX")
+        with tempfile.TemporaryDirectory() as d:
+            sal = os.path.join(d, "etiq"); os.mkdir(sal); os.chmod(sal, 0o755)
+            vid = self._video(d, propio=True)
+            r = self._auto(vid, sal)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(os.stat(sal).st_mode & 0o777, 0o700)
+
+    def test_n3_video_inexistente_sin_ruta(self):
+        with tempfile.TemporaryDirectory() as d:
+            vid = os.path.join(d, "Paciente_Inexistente_999.avi")
+            for tool in ("autoetiquetar.py",):
+                r = self._run(os.path.join(ML, tool), vid, "--salida", os.path.join(d, "e"), "--desidentificado")
+                self.assertNotEqual(r.returncode, 0)
+                txt = r.stdout + r.stderr
+                self.assertIn("no se pudo leer el video 1", txt)
+                self.assertNotIn("Paciente", txt); self.assertNotIn("Traceback", txt)
+            r = self._run(os.path.join(ML, "a_coco.py"), d, vid, "--salida", os.path.join(d, "ds"), "--desidentificado")
+            self.assertNotEqual(r.returncode, 0)
+            self.assertNotIn("Paciente", r.stdout + r.stderr); self.assertNotIn("Traceback", r.stdout + r.stderr)
+
+    def test_n4_toma_antigua_en_ml_capturas(self):
+        import etiquetas_comun as EC
+        with tempfile.TemporaryDirectory() as d:
+            vid = self._video(d, "A_pinza_agarre-maryland_101010.avi")
+            with open(os.path.splitext(vid)[0] + ".json", "w", encoding="utf-8") as f:
+                json.dump({"bloque": "A", "instrumentos": {}, "marcadores": True, "luz": "x", "cuadros": 1,
+                           "duracion_s": 1, "fecha": "20261213"}, f)
+            self.assertIsNone(EC.origen_toma(vid))                 # fuera de ml_capturas no cuenta
+            orig = EC.RAIZ
+            try:
+                EC.RAIZ = d
+                os.rename(d, d)  # no-op
+                cap = os.path.join(d, "ml_capturas")
+                os.mkdir(cap)
+                v2 = os.path.join(cap, os.path.basename(vid))
+                os.rename(vid, v2); os.rename(os.path.splitext(vid)[0] + ".json", os.path.splitext(v2)[0] + ".json")
+                self.assertEqual(EC.origen_toma(v2), "grabacion_propia_antigua")
+            finally:
+                EC.RAIZ = orig
+
+    def test_n5_gitignore(self):
+        gi = open(os.path.join(RAIZ, ".gitignore"), encoding="utf-8").read().split()
+        for pat in ("*.mpg", "*.mpeg", "*.mts", "*.m2ts", "*.webm", "lightning_logs/"):
+            self.assertIn(pat, gi)
+
+    def test_check_sin_datos(self):
+        sys.path.insert(0, os.path.join(RAIZ, "tools"))
+        import check_sin_datos as C
+        malos = C.revisar(["a.AVI", "x/b.mp4", "c.jsonl", "tools/foto.png", "docs/ok.png", "screenshots/s.jpg",
+                           "tools/aruco_placa/p.png", "endotrainer/x.py", "v.m2ts"])
+        self.assertEqual([m[0] for m in malos], ["a.AVI", "x/b.mp4", "c.jsonl", "tools/foto.png", "v.m2ts"])
+        r = subprocess.run([sys.executable, os.path.join(RAIZ, "tools", "check_sin_datos.py"), "--todos"],
+                           capture_output=True, text=True, cwd=RAIZ)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
 if __name__ == "__main__":
     unittest.main()

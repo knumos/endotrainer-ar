@@ -54,3 +54,15 @@ datasets/
 labels/
 wandb/
 config.yaml.antes*
+# 1.3.74 (revision de seguridad, N-5): mas formatos de video de grabadoras y registros de entrenamiento
+*.mpg
+*.MPG
+*.mpeg
+*.MPEG
+*.mts
+*.MTS
+*.m2ts
+*.M2TS
+*.webm
+*.WEBM
+lightning_logs/
