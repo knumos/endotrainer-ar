@@ -507,8 +507,12 @@ def aplicar(cfg, procedure, local_cfg=None):
     if _on(cc.get("perfil_174_contexto_defecto", False) if p174_ is None else p174_):   # 1.3.74: opt-in, APAGADO por defecto
         _aplicar_perfil_174(c, cc, local_cfg)
     p177_ = (local_cfg or {}).get("perfil_177")
-    if _on(False if p177_ is None else p177_):   # 1.3.77: opt-in, APAGADO por defecto
+    if _on(False if p177_ is None else p177_):   # 1.3.77: opt-in (desde 1.3.78 redundante: ya es el defecto)
         _aplicar_perfil_177(c, cc, local_cfg)
+    # 1.3.78 (Oswaldo, 26 dic 2026, 9:35: aprobadas ON por defecto): las tres mejoras de 1.3.77 ENCENDIDAS por defecto,
+    # SOLO con el contexto de la colecistectomia (aplicar solo corre con el contexto). Una clave EXPLICITA de config.yaml
+    # manda: false apaga cada una. Sin el contexto nada cambia (el golden sigue igual).
+    _aplicar_defecto_178(c, local_cfg)
     if procedure == "colecistectomia" and c.get("keep_fat"):   # 1.3.74 (Anat P0-1; Oswaldo lo aprobo ON por defecto con el contexto)
         c["keep_fat"] = keep_fat_p01(c["keep_fat"])
     c["contexto_activo"] = True
@@ -714,3 +718,19 @@ def _aplicar_perfil_177(c, cc, local_cfg):
     if not lp_explicito:
         c["peritoneo"] = {**(c.get("peritoneo") or {}), "lamina_calot": True}
     cc["perfil_177_efectivo"] = True
+
+
+# 1.3.78: vesicula.malla_dibujo_fina, render.areolar y peritoneo.lamina_calot ON por defecto SOLO con el contexto.
+# Misma regla que perfil_177: una clave EXPLICITA de config.yaml manda (false la apaga). No toca perfil_177_efectivo.
+def _aplicar_defecto_178(c, local_cfg):
+    lg_ = (local_cfg or {}).get("sim3d_gpu") or {}
+    lv_ = lg_.get("vesicula") if isinstance(lg_.get("vesicula"), dict) else {}
+    if "malla_dibujo_fina" not in lv_:
+        c["vesicula"] = {**(c.get("vesicula") or {}), "malla_dibujo_fina": True}
+    lr_ = (local_cfg or {}).get("render") if isinstance((local_cfg or {}).get("render"), dict) else {}
+    if "areolar" not in lr_:
+        c["render"] = {**(c.get("render") or {}), "areolar": True}
+    lp_ = (local_cfg or {}).get("peritoneo")
+    lp_explicito = lp_ is not None and (not isinstance(lp_, dict) or "lamina_calot" in lp_)
+    if not lp_explicito:
+        c["peritoneo"] = {**(c.get("peritoneo") or {}), "lamina_calot": True}

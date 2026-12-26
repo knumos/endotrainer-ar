@@ -210,7 +210,9 @@ class Integracion(unittest.TestCase):
 def _sim_ves(on, w=320, h=180, extra=None):
     from endotrainer.sim3d import app3d
     lc = {"render": {"realista_procs": "todos"}, **(extra or {})}
-    lc["sim3d_gpu"] = {"vesicula": {"on": bool(on)}}          # 1.3.68 (2): por defecto ON con el contexto; None/False = OFF explicito
+    lc["sim3d_gpu"] = {"vesicula": {"on": bool(on),
+                                   "malla_dibujo_fina": False}}   # 1.3.68 (2): por defecto ON con el contexto; None/False = OFF explicito
+    # 1.3.78: malla_dibujo_fina ON por defecto con el contexto; aqui OFF explicito para contar los indices de la malla base
     return app3d.Sim3D(w, h, "test", "cpu", local_cfg=lc, verbose=False, procedure="colecistectomia")
 
 

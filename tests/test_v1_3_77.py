@@ -1,4 +1,5 @@
-"""v1.3.77: tres propuestas P0 opcionales (apagadas por defecto): vesicula.malla_dibujo_fina, render.areolar y
+"""v1.3.77: tres propuestas P0 opcionales (en 1.3.77 apagadas por defecto; desde 1.3.78 ENCENDIDAS por defecto con el contexto,
+ver tests/test_v1_3_78.py. Aqui las comparaciones con el estado apagado usan las tres claves explicitas en false): vesicula.malla_dibujo_fina, render.areolar y
 peritoneo.lamina_calot, y el perfil opt-in perfil_177 que las enciende juntas. Apagadas = 1.3.76 bit a bit."""
 import hashlib
 import os
@@ -9,6 +10,9 @@ import numpy as np
 os.environ.setdefault("ENDOTRAINER_XH_DISCO", "0")
 DT = 1.0 / 60.0
 HART = np.array([0.060, 0.031, 0.026])
+# 1.3.78: las tres apagadas de forma explicita (= estado por defecto de 1.3.77)
+OFF3 = {"sim3d_gpu": {"vesicula": {"malla_dibujo_fina": False}}, "render": {"areolar": False},
+        "peritoneo": {"lamina_calot": False}}
 
 
 def _cfg(lc):
@@ -55,11 +59,12 @@ class BanderasApagadas(unittest.TestCase):
     def test_version(self):
         import json
         import endotrainer
-        self.assertEqual(endotrainer.__version__, "1.3.77")
+        self.assertEqual(endotrainer.__version__, "1.3.78")
 
     def test_apagadas_por_defecto(self):
+        # 1.3.78: por defecto estan encendidas con el contexto; apagadas explicitamente siguen apagadas, y sin contexto siempre.
         from endotrainer.sim3d import areolar as AR, lamina_calot as LC, malla_fina as MF
-        for lc in ({"contexto": "on"}, {"contexto": "off"}, {"contexto": "on", "perfil_174": "on"}):
+        for lc in ({"contexto": "on", **OFF3}, {"contexto": "off"}, {"contexto": "on", "perfil_174": "on", **OFF3}):
             c = _cfg(lc)
             self.assertFalse(MF.malla_fina_on(c), lc)
             self.assertFalse(AR.areolar_on(c), lc)
@@ -96,12 +101,12 @@ class MallaDibujoFina(unittest.TestCase):
         self.assertEqual(len(m.caras(fon)), 4 * (len(F) - 10))
 
     def test_off_identico_y_on_cambia_solo_el_dibujo(self):
-        s0, h0, i0 = _correr({"contexto": "on"})
+        s0, h0, i0 = _correr({"contexto": "on", **OFF3})
         try:
             self.assertIsNone(s0.renderer.vesgl.fina)
         finally:
             s0.renderer.release()
-        s1, h1, i1 = _correr({"contexto": "on"})
+        s1, h1, i1 = _correr({"contexto": "on", **OFF3})
         s1.renderer.release()
         self.assertEqual((h0, i0), (h1, i1))
         s2, h2, i2 = _correr({"contexto": "on", "sim3d_gpu": {"vesicula": {"malla_dibujo_fina": True}}})
@@ -128,8 +133,8 @@ class Areolar(unittest.TestCase):
         self.assertIs(AR.inject_fs(fs, {"render": {"areolar": False}}), fs)
 
     def test_off_identico_on_cambia_imagen(self):
-        s0, h0, i0 = _correr({"contexto": "on"}); s0.renderer.release()
-        s1, h1, i1 = _correr({"contexto": "on", "render": {"areolar": False}}); s1.renderer.release()
+        s0, h0, i0 = _correr({"contexto": "on", **OFF3}); s0.renderer.release()
+        s1, h1, i1 = _correr({"contexto": "on", **OFF3, "render": {"areolar": False}}); s1.renderer.release()
         self.assertEqual((h0, i0), (h1, i1))
         s2, h2, i2 = _correr({"contexto": "on", "render": {"areolar": True}})
         try:
@@ -148,17 +153,17 @@ class Areolar(unittest.TestCase):
 
 class LaminaCalot(unittest.TestCase):
     def test_off_sin_objeto_e_identico(self):
-        s0, h0, i0 = _correr({"contexto": "on"})
+        s0, h0, i0 = _correr({"contexto": "on", **OFF3})
         try:
             self.assertIsNone(s0.tissue.lamina)
             self.assertIsNone(getattr(s0.renderer, "lamgl", None))
         finally:
             s0.renderer.release()
-        s1, h1, i1 = _correr({"contexto": "on", "peritoneo": {"lamina_calot": False}}); s1.renderer.release()
+        s1, h1, i1 = _correr({"contexto": "on", **OFF3, "peritoneo": {"lamina_calot": False}}); s1.renderer.release()
         self.assertEqual((h0, i0), (h1, i1))
 
     def test_on_estable_y_no_toca_la_fisica(self):
-        s0, h0, i0 = _correr({"contexto": "on"}); s0.renderer.release()
+        s0, h0, i0 = _correr({"contexto": "on", **OFF3}); s0.renderer.release()
         s1, h1, i1 = _correr({"contexto": "on", "peritoneo": {"lamina_calot": True}})
         try:
             L = s1.tissue.lamina

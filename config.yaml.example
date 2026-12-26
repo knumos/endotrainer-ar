@@ -378,16 +378,18 @@ entrenamiento:
 # colecistectomia. Una clave explicita de config.yaml manda.
 # perfil_174: on
 
-# 1.3.77 (propuestas P0 de modelo y fisica): tres banderas opcionales, APAGADAS por defecto. Apagadas = 1.3.76 bit a bit.
-# perfil_177: on   -> enciende las tres juntas, solo con el contexto de la colecistectomia. No forma parte de perfil_174.
+# 1.3.77 (propuestas P0 de modelo y fisica). Desde 1.3.78 (aprobado por Oswaldo, 26 dic 2026) las tres estan
+# ENCENDIDAS por defecto, solo con el contexto de la colecistectomia. Sin el contexto nada cambia.
+# perfil_177: on   -> en 1.3.77 encendia las tres juntas; desde 1.3.78 es redundante (ya es el defecto). Sigue funcionando.
+# Para apagar alguna, pon su clave explicita en false:
 #   sim3d_gpu:
 #     vesicula:
-#       malla_dibujo_fina: true   # subdivision de Loop solo de dibujo (642 -> 2562 vertices de dibujo); la fisica no cambia
+#       malla_dibujo_fina: false  # subdivision de Loop solo de dibujo (642 -> 2562 vertices de dibujo); la fisica no cambia
 #   render:
-#     areolar: true               # material areolar translucido en GLSL sobre la grasa del triangulo de Calot
+#     areolar: false              # material areolar translucido en GLSL sobre la grasa del triangulo de Calot
 #   peritoneo:
-#     lamina_calot: true          # lamina peritoneal deformable sobre el triangulo; se abre con la diseccion y la traccion
-# Una clave explicita manda sobre perfil_177.
+#     lamina_calot: false         # lamina peritoneal deformable sobre el triangulo; se abre con la diseccion y la traccion
+# Una clave explicita manda sobre el defecto y sobre perfil_177. Con las tres en false = 1.3.77 apagada bit a bit.
 #   -> sim3d_gpu.vesicula:  acople_cistico: true (el conducto cistico sigue al cuello; cuello_correa_mm 7, cuello_alpha_acople 300),
 #                           calot_arrastre: true (grasa del Calot: calot_radio_mm 10, calot_ganancia 0.8, calot_max_mm 6),
 #                           tienda_coledoco: true (aviso con anat_p1.alerta_traccion: tienda_stretch 1.30 durante tienda_s 0.5),

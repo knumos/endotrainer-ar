@@ -28,9 +28,9 @@ def _cfg(lc, proc="colecistectomia"):
 class Version174(unittest.TestCase):
     def test_version(self):
         import endotrainer
-        self.assertEqual(endotrainer.__version__, "1.3.77")
+        self.assertEqual(endotrainer.__version__, "1.3.78")
         with open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8") as f:
-            self.assertEqual(json.load(f)["version"], "1.3.77")
+            self.assertEqual(json.load(f)["version"], "1.3.78")
 
 
 class HaloAyuda174(unittest.TestCase):
