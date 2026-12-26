@@ -633,6 +633,11 @@ class Sim3D:
         if lrd:
             self.c["render_d"] = {**(self.c.get("render_d") or {}), **lrd}
         _lr6 = local_cfg.get("render") if isinstance(local_cfg.get("render"), dict) else {}
+        _lp77 = local_cfg.get("peritoneo")                  # 1.3.77: peritoneo.lamina_calot de config.yaml (OFF por defecto)
+        if _lp77 is not None:
+            self.c["peritoneo"] = {**(self.c.get("peritoneo") or {}), **(_lp77 if isinstance(_lp77, dict) else {"lamina_calot": _lp77})}
+        if "areolar" in _lr6:                               # 1.3.77: render.areolar de config.yaml (OFF por defecto)
+            self.c["render"] = {**self.c["render"], "areolar": _lr6["areolar"]}
         if isinstance(_lr6.get("f6"), dict):                # 1.3.66 Bloque D F6: render.f6 de config.yaml (todo off por defecto)
             self.c["render"] = {**self.c["render"], "f6": {**((self.c["render"].get("f6") or {})), **_lr6["f6"]}}
         # fisica-perf (fisica_perf.py): config.yaml sim3d_gpu.fisica_perf; kill switches, defaults en codigo

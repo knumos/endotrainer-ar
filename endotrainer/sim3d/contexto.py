@@ -506,6 +506,9 @@ def aplicar(cfg, procedure, local_cfg=None):
     p174_ = (local_cfg or {}).get("perfil_174")
     if _on(cc.get("perfil_174_contexto_defecto", False) if p174_ is None else p174_):   # 1.3.74: opt-in, APAGADO por defecto
         _aplicar_perfil_174(c, cc, local_cfg)
+    p177_ = (local_cfg or {}).get("perfil_177")
+    if _on(False if p177_ is None else p177_):   # 1.3.77: opt-in, APAGADO por defecto
+        _aplicar_perfil_177(c, cc, local_cfg)
     if procedure == "colecistectomia" and c.get("keep_fat"):   # 1.3.74 (Anat P0-1; Oswaldo lo aprobo ON por defecto con el contexto)
         c["keep_fat"] = keep_fat_p01(c["keep_fat"])
     c["contexto_activo"] = True
@@ -691,3 +694,23 @@ def _aplicar_perfil_174(c, cc, local_cfg):
     ves = vesicula_color(cc, local_cfg)
     cc["vesicula_color_efectivo"] = ves
     c["contexto"] = [_con_color_vesicula(o, ves) for o in c["contexto"]]
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# 1.3.77: PERFIL PROPUESTO perfil_177 (propuestas P0 de la referencia de modelo y fisica). Opt-in: config.yaml
+# perfil_177: on, solo con el contexto de la colecistectomia. APAGADO por defecto. Apagado = 1.3.76 bit a bit.
+# Enciende las tres banderas nuevas: vesicula.malla_dibujo_fina, render.areolar y peritoneo.lamina_calot.
+# Una clave EXPLICITA de config.yaml manda sobre el perfil. No forma parte de perfil_174 ni lo modifica.
+def _aplicar_perfil_177(c, cc, local_cfg):
+    lg_ = (local_cfg or {}).get("sim3d_gpu") or {}
+    lv_ = lg_.get("vesicula") if isinstance(lg_.get("vesicula"), dict) else {}
+    if "malla_dibujo_fina" not in lv_:
+        c["vesicula"] = {**(c.get("vesicula") or {}), "malla_dibujo_fina": True}
+    lr_ = (local_cfg or {}).get("render") if isinstance((local_cfg or {}).get("render"), dict) else {}
+    if "areolar" not in lr_:
+        c["render"] = {**(c.get("render") or {}), "areolar": True}
+    lp_ = (local_cfg or {}).get("peritoneo")
+    lp_explicito = lp_ is not None and (not isinstance(lp_, dict) or "lamina_calot" in lp_)
+    if not lp_explicito:
+        c["peritoneo"] = {**(c.get("peritoneo") or {}), "lamina_calot": True}
+    cc["perfil_177_efectivo"] = True

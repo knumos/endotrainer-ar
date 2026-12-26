@@ -136,8 +136,8 @@ class TestCodigo(unittest.TestCase):
 
     def test_version(self):
         import endotrainer, json
-        self.assertEqual(endotrainer.__version__, "1.3.76")
-        self.assertEqual(json.load(open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8"))["version"], "1.3.76")
+        self.assertEqual(endotrainer.__version__, "1.3.77")
+        self.assertEqual(json.load(open(os.path.join(ROOT, "shared", "endotrainer_data.json"), encoding="utf-8"))["version"], "1.3.77")
 
 
 @unittest.skipUnless(HAVE_SIM, "requiere taichi + moderngl")

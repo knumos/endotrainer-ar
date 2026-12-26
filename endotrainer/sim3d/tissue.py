@@ -154,6 +154,7 @@ class Tissue3D:
         if GP.contra_on(self.cfg):
             self.contra = GP.Contratraccion(self.cfg)
         self.vesicula = None
+        self.lamina = None                         # 1.3.77 (peritoneo.lamina_calot, OFF)
         from . import vesicula as VS               # 1.3.67 F5: vesicula deformable (OFF por defecto: ningun objeto ni kernel)
         if VS.vesicula_on(self.cfg):
             try:
@@ -175,6 +176,12 @@ class Tissue3D:
                 self.acople = AC.AcopleCistico(self)
             except ValueError as e:
                 print("[aviso] vesicula.acople_cistico ignorado:", e)
+        from . import lamina_calot as LC               # 1.3.77 (OFF por defecto: ningun objeto ni llamada)
+        if LC.lamina_on(self.cfg) and self.vesicula is not None:
+            try:
+                self.lamina = LC.LaminaCalot(self, self.cfg)
+            except Exception as e:                     # noqa
+                print("[aviso] peritoneo.lamina_calot ignorado:", e)
         if getattr(self, "ctx_contacto", None) is not None:
             self.ctx_contacto.reset()
         ex = self.cfg.get("excision")
@@ -694,6 +701,8 @@ class Tissue3D:
         if self.p1 is not None:                         # 1.3.68: practica P1 (lee la vesicula y los vasos)
             self.p1.update(now, tools, dt)
         paso_solver(self, dt, tips, tr, owners)          # sim_ms (con solape_gpu: al sincronizar)
+        if self.lamina is not None:                     # 1.3.77 (OFF): lamina peritoneal; solo lee tejido y vesicula
+            self.lamina.paso(dt)
         if self.grab:
             self._check_tear(now)
         if self.contra is not None:                     # 1.3.64 F4: metrica de contratraccion (solo lee)

@@ -377,6 +377,17 @@ entrenamiento:
 # 1.3.74 (revisiones de Anat y Phys de v1.3.72): perfil PROPUESTO, APAGADO por defecto. Solo con el contexto de la
 # colecistectomia. Una clave explicita de config.yaml manda.
 # perfil_174: on
+
+# 1.3.77 (propuestas P0 de modelo y fisica): tres banderas opcionales, APAGADAS por defecto. Apagadas = 1.3.76 bit a bit.
+# perfil_177: on   -> enciende las tres juntas, solo con el contexto de la colecistectomia. No forma parte de perfil_174.
+#   sim3d_gpu:
+#     vesicula:
+#       malla_dibujo_fina: true   # subdivision de Loop solo de dibujo (642 -> 2562 vertices de dibujo); la fisica no cambia
+#   render:
+#     areolar: true               # material areolar translucido en GLSL sobre la grasa del triangulo de Calot
+#   peritoneo:
+#     lamina_calot: true          # lamina peritoneal deformable sobre el triangulo; se abre con la diseccion y la traccion
+# Una clave explicita manda sobre perfil_177.
 #   -> sim3d_gpu.vesicula:  acople_cistico: true (el conducto cistico sigue al cuello; cuello_correa_mm 7, cuello_alpha_acople 300),
 #                           calot_arrastre: true (grasa del Calot: calot_radio_mm 10, calot_ganancia 0.8, calot_max_mm 6),
 #                           tienda_coledoco: true (aviso con anat_p1.alerta_traccion: tienda_stretch 1.30 durante tienda_s 0.5),

@@ -293,13 +293,56 @@ def clip_mesh(p, d, r_vaso, largo=0.009, r_alambre=0.00035, abre=0.0007):
         Vs.append(V); Ns.append(N); Fs.append(F + o); o += len(V)
     return np.concatenate(Vs).astype(np.float32), np.concatenate(Ns).astype(np.float32), np.concatenate(Fs)
 
+class LaminaGL:
+    """1.3.77 (peritoneo.lamina_calot, OFF): malla dinamica de la lamina peritoneal del triangulo de Calot. Solo tejido:
+    no dibuja ningun instrumento. Se dibuja por las dos caras con el programa de malla (material grasa/areolar)."""
+
+    def __init__(self, ctx, prog, lam, color=(0.86, 0.74, 0.58)):
+        self.ctx = ctx; n = lam.n
+        self.b_pos = ctx.buffer(reserve=n * 12, dynamic=True); self.b_nrm = ctx.buffer(reserve=n * 12, dynamic=True)
+        self.b_col = ctx.buffer(np.tile(np.asarray(color, np.float32), (n, 1)).astype("f4").tobytes())
+        self.b_bld = ctx.buffer(b"\x00" * (n * 4))
+        self.b_rp = ctx.buffer(np.ascontiguousarray(lam.X0, np.float32).tobytes())
+        self.b_idx = ctx.buffer(reserve=max(1, len(lam.F)) * 2 * 12, dynamic=True)
+        self.vao = ctx.vertex_array(prog, [(self.b_pos, "3f", "pos"), (self.b_nrm, "3f", "nrm"), (self.b_col, "3f", "col"),
+                                           (self.b_bld, "1f", "blood"), (self.b_rp, "3f", "rp_r")], self.b_idx, skip_errors=True)
+        self._ver = -1; self._n_idx = 0; self.draws = 0
+
+    def draw(self, lam):
+        if lam is None:
+            return
+        if lam.ver != self._ver:
+            from .vesicula import normales
+            x = np.asarray(lam.x, np.float64)
+            F = np.asarray(lam.caras(), np.int64)
+            self.b_pos.write(np.ascontiguousarray(x, np.float32).tobytes())
+            nrm = normales(x, lam.F) if len(lam.F) else np.zeros_like(x)
+            self.b_nrm.write(np.ascontiguousarray(nrm, np.float32).tobytes())
+            Fd = np.concatenate([F, F[:, ::-1]]) if len(F) else F          # dos caras
+            self.b_idx.write(np.ascontiguousarray(Fd, np.int32).tobytes()); self._n_idx = int(Fd.size); self._ver = lam.ver
+        if self._n_idx:
+            self.vao.render(vertices=self._n_idx); self.draws += 1
+
+    def release(self):
+        for o in (self.vao, self.b_pos, self.b_nrm, self.b_col, self.b_bld, self.b_rp, self.b_idx):
+            try:
+                o.release()
+            except Exception:
+                pass
+
+
 class VesiculaGL:
     """1.3.67 F5 (solo con vesicula.on): malla dinamica de la vesicula (642 vertices), VBO propios y UN draw call con el programa
     de malla (en el realista, material vesicula). Normales por vertice en el host (642 v: ~0,1 ms). Las caras de una arista
     perforada no se dibujan (agujero)."""
 
-    def __init__(self, ctx, prog, ves, color):
+    def __init__(self, ctx, prog, ves, color, fina=False):
         self.ctx = ctx; n = ves.n; self.n = n; self.ncap = len(ves.F)
+        # 1.3.77 (vesicula.malla_dibujo_fina, OFF): subdivision de Loop solo para dibujar; la fisica no cambia
+        self.fina = None
+        if fina:
+            from .malla_fina import MallaFina
+            self.fina = MallaFina(ves.F); n = self.fina.n; self.ncap = 4 * len(ves.F)
         self.b_pos = ctx.buffer(reserve=n * 12, dynamic=True); self.b_nrm = ctx.buffer(reserve=n * 12, dynamic=True)
         self.b_col = ctx.buffer(np.tile(np.asarray(color, np.float32), (n, 1)).astype("f4").tobytes())
         self.b_bld = ctx.buffer(b"\x00" * (n * 4)); self.b_idx = ctx.buffer(reserve=self.ncap * 12, dynamic=True)
@@ -309,6 +352,18 @@ class VesiculaGL:
 
     def draw(self, ves):
         if ves is None or ves.n != self.n:
+            return
+        if self.fina is not None:              # 1.3.77: dibujo subdividido (solo con vesicula.malla_dibujo_fina)
+            if ves.x is not self._x:
+                from .vesicula import normales
+                xf = self.fina.posiciones(ves.x)
+                self.b_pos.write(np.ascontiguousarray(xf, np.float32).tobytes())
+                self.b_nrm.write(normales(xf, self.fina.F4).astype(np.float32).tobytes()); self._x = ves.x
+            if ves._vis_ver != self._ver or self._n_idx == 0:
+                fon = None if ves.F_vis is ves.F else ves.fon
+                F = np.ascontiguousarray(self.fina.caras(fon), np.int32); self.b_idx.write(F.tobytes()); self._n_idx = int(F.size); self._ver = ves._vis_ver
+            if self._n_idx:
+                self.vao.render(vertices=self._n_idx); self.draws += 1
             return
         if ves.x is not self._x:
             from .vesicula import normales
@@ -385,6 +440,8 @@ class LapRenderer:
                     self.rd_avisos.append(f"render_d.{e_} desactivado: fallo al crear {que}")
         # 1.3.54: shader realista (render.shader_realista; Sim3D lo resuelve por procedimiento). OFF = sin inyeccion.
         self.realista = bool(self.rc.get("shader_realista", False)); self.real_on = self.realista
+        from . import areolar as _AR
+        self.areolar_on = False                # 1.3.77: se activa abajo solo si el shader realista esta compilado
         from .render_f6 import activos as _f6_activos           # 1.3.66 Bloque D F6 (todo off por defecto)
         self.f6_act, self.f6_motivos = _f6_activos(cfg, self.realista); self.f6 = None
         self._vs_mesh_src, fs = self._mesh_sources()
@@ -409,6 +466,9 @@ class LapRenderer:
                     self.f6_act[e_] = False; self.f6_motivos[e_] = "shader fallo"
             self._vs_mesh_src = VS_MESH; self._fs_mesh_src = inject(FS_MESH) if self._sombra_on else FS_MESH
             self.p_mesh = ctx.program(vertex_shader=VS_MESH, fragment_shader=self._fs_mesh_src)
+        self.areolar_on = bool(_AR.areolar_on(self.cfg) and self.realista)   # 1.3.77: necesita el shader realista (coordenadas de reposo)
+        if _AR.areolar_on(self.cfg) and not self.realista:
+            self.rd_avisos.append("render.areolar sin efecto: requiere render.shader_realista")
         self.sombra_last = None                # (n, A, B, P) del ultimo frame (tests y capturas)
         self.p_pts = ctx.program(vertex_shader=VS_PTS, fragment_shader=FS_PTS)
         self.p_post = ctx.program(vertex_shader=VS_POST, fragment_shader=self._fs_post())
@@ -438,9 +498,13 @@ class LapRenderer:
                 vao, bufs = self._mesh_vao(V, N, np.tile(gray, (len(V), 1)), np.zeros(len(V), np.float32), F)
                 self.static_done[s["name"]] = vao; self._static_bufs.extend(bufs)
         self.vesgl = None                      # 1.3.67 F5: vesicula deformable (solo con vesicula.on; sin ella ni un objeto GL)
+        self.lamgl = None                      # 1.3.77 (solo con peritoneo.lamina_calot; sin ella ni un objeto GL)
+        if getattr(tissue, "lamina", None) is not None:
+            self.lamgl = LaminaGL(ctx, self.p_mesh, tissue.lamina)
         if getattr(tissue, "vesicula", None) is not None:
             _cv = (((cfg.get("contexto_cfg") or {}).get("vesicula_color_efectivo") or {}).get("media")) or colors.get("vesicula", (0.8, 0.8, 0.8))
-            self.vesgl = VesiculaGL(ctx, self.p_mesh, tissue.vesicula, _cv)
+            from .malla_fina import malla_fina_on
+            self.vesgl = VesiculaGL(ctx, self.p_mesh, tissue.vesicula, _cv, fina=malla_fina_on(cfg))
             self._vmid_ves = None
         if self.smap is not None:              # F4: proyectores estaticos (solo posicion), una vez
             self._init_smap_estaticas(tissue)
@@ -702,6 +766,8 @@ class LapRenderer:
             from . import shader_realista as SR
             vs = SR.inject_vs(vs); fs = SR.inject_fs(fs)
             fs = SR.perfil_174_visual(fs, self.cfg)   # 1.3.74 (Anat P1-7, P2-3): solo con perfil_174; si no, el mismo texto
+            from . import areolar as AR
+            fs = AR.inject_fs(fs, self.cfg)    # 1.3.77 (render.areolar, OFF): solo inserta si esta encendido; si no, el mismo texto
             if getattr(self, "_vp", None) is not None:
                 fs = SR.inject_vaso(fs)        # 1.3.61 F2: segS (solo con vaso_proc.on)
             fa = getattr(self, "f6_act", {}) or {}
@@ -1177,6 +1243,9 @@ class LapRenderer:
                 _u(pm, "real_on", 1.0 if self.real_on else 0.0); _u(pm, "use_rest", 0.0)
             if self.f6 is not None:            # 1.3.66 F6: wet, luz casi coaxial, fuentes de isquemia, velo
                 self.f6.uniforms(pm, t, now, R)
+            if getattr(self, "areolar_on", False):   # 1.3.77 (render.areolar, OFF)
+                from . import areolar as AR
+                AR.uniforms(pm, self.cfg)
         with tm.cpu("cpu_sombra"):             # incluye el heightmap del tejido si nadie lo calculo antes en el frame
             if self._sombra_on:                # sombra sobre estructuras estaticas y tejido; nunca sobre instrumentos
                 from .sombra import project_tools
@@ -1231,6 +1300,12 @@ class LapRenderer:
                         self._vmid_ves = next((self._smid[i_] for i_, s_ in enumerate(t.scene.structures) if s_.get("kind") == "vesicula"), 2.0)
                     _u(pm, "mid", float(self._vmid_ves)); _u(pm, "self_id", -1.0)
                 self.vesgl.draw(getattr(t, "vesicula", None))
+            if getattr(self, "lamgl", None) is not None:   # 1.3.77 (OFF): lamina peritoneal del triangulo de Calot
+                if self.realista:
+                    _u(pm, "mid", 3.0); _u(pm, "self_id", -1.0); _u(pm, "use_rest", 1.0)
+                self.lamgl.draw(getattr(t, "lamina", None))
+                if self.realista:
+                    _u(pm, "mid", 0.0); _u(pm, "use_rest", 0.0)
         if self.ctxgl is not None:             # 1.3.44: organos de contexto (programa propio, un draw call)
             with tm.pase("contexto"):
                 self.ctxgl.draw(mvp, eye, self.rc["light_power"], self.ctxgl.tips_uniform(getattr(t.ctx_contacto, "ultimo", None)))
